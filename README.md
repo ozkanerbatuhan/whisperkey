@@ -13,6 +13,7 @@ Local, offline, free. No account, no API key, nothing leaves the machine.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Platform: Windows](https://img.shields.io/badge/platform-windows-lightgrey.svg)](#requirements)
+[![Good first issues](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
 </div>
 
@@ -368,10 +369,12 @@ tested without a GUI or audio hardware.
 
 ## Contributing
 
-Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
-The nearest open items are in [docs/ROADMAP.md](docs/ROADMAP.md); automatic
-start/stop on silence is the big one, and read-aloud voices for more languages
-are next.
+Issues and pull requests are welcome, including ones written with AI tools —
+see [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents: read
+[AGENTS.md](AGENTS.md) first. Small, testable tasks are labelled
+[good first issue](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22);
+many need no microphone or GPU. Larger open items are in
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License
 

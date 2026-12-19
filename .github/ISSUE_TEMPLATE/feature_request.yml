@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest a feature or an improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What goes wrong today, or what you keep doing by hand.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: How it would work. Which part of the app it touches, if you know.
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to implement this myself.
