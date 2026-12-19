@@ -31,6 +31,26 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_separates_identifier_words_inside_and_outside_backticks():
+    assert clean("Set `speech_rms` to 450 and see my_config_file.") == (
+        "Set speech rms to 450 and see my config file."
+    )
+    assert clean("v2__limit and 输入_设备") == "v2 limit and 输入 设备"
+
+
+def test_clean_keeps_literal_operators_and_unmatched_markers():
+    assert clean("2 * 3 * 4 = 24") == "2 * 3 * 4 = 24"
+    assert clean("x*y, ~5 and a * here") == "x*y, ~5 and a * here"
+    assert clean("* item: 2 * 3") == "item: 2 * 3"
+
+
+def test_clean_strips_paired_markers_around_text():
+    assert clean("_italic_ **bold** ~~strike~~ and *a phrase*.") == (
+        "italic bold strike and a phrase."
+    )
+    assert clean("**speech_rms** and _my_config_file_") == "speech rms and my config file"
+
+
 def test_whisper_outro_is_dropped():
     from whisperkey.reading import drop_hallucinations
 
