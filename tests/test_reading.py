@@ -127,3 +127,17 @@ def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
 def test_leading_newline_does_not_repeat_heading_in_body():
     raw = "\n## Title\nbody text.\n\n## Two\nmore."
     assert chapters(raw) == [("Title", "body text."), ("Two", "more.")]
+
+
+def test_titles_and_reference_abbreviations_stay_with_their_text():
+    assert sentences("Prof. Smith came. Ok.") == ["Prof. Smith came.", "Ok."]
+    assert sentences("Doç. Dr. Ali geldi. Tamam.") == ["Doç. Dr. Ali geldi.", "Tamam."]
+    assert sentences("Bkz. bölüm 3. Son.") == ["Bkz. bölüm 3.", "Son."]
+    assert sentences("Approx. 5 items. Fig. 2 shows it.") == [
+        "Approx. 5 items.", "Fig. 2 shows it.",
+    ]
+
+
+def test_no_is_an_abbreviation_only_before_a_number():
+    assert sentences("No. 5 is here. Yes.") == ["No. 5 is here.", "Yes."]
+    assert sentences("No. I won't.") == ["No.", "I won't."]
