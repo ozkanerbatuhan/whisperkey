@@ -57,6 +57,7 @@ def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
     text = _without_fences(text)
     text = _drop_indented_code(text)
+    text = _drop_setext_underlines(text)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
@@ -137,6 +138,25 @@ def sentences(text: str) -> list[str]:
     return [p.strip() for p in parts if re.search(r"\w", p)]
 
 
+# A setext underline: a line of only "=" or only "-" right below the heading text.
+_SETEXT_UNDERLINE = re.compile(r"^[ \t]*(?:=+|-+)[ \t]*$")
+
+
+def _drop_setext_underlines(text: str) -> str:
+    """Remove the underline of a setext heading, keeping the heading text.
+
+    Only an underline directly below a non-empty line counts, so a "---" that
+    stands alone after a blank line (a thematic break) is left as it is.
+    """
+    lines = text.splitlines()
+    kept = []
+    for i, line in enumerate(lines):
+        if i > 0 and _SETEXT_UNDERLINE.match(line) and lines[i - 1].strip():
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
 _HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
 _LABEL = re.compile(r"^\s*(?:[-*+]\s+)?\*\*([^*\n]{1,48}?)[:.]?\*\*[:.]?\s*")
 
@@ -155,9 +175,19 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     for para in re.split(r"\n\s*\n", raw):
         first = para.lstrip().splitlines()[0] if para.strip() else ""
         head = _HEADING.match(first)
+        lines = para.lstrip().splitlines()
+        setext = (
+            len(lines) >= 2
+            and bool(lines[0].strip())
+            and not head
+            and bool(_SETEXT_UNDERLINE.match(lines[1]))
+        )
         label = _LABEL.match(para)
         if head:
             out.append([clean(head.group(1)), para.lstrip().partition("\n")[2]])
+            marked = True
+        elif setext:
+            out.append([clean(lines[0]), "\n".join(lines[2:])])
             marked = True
         elif label:
             out.append([clean(label.group(1)), para[label.end():]])
