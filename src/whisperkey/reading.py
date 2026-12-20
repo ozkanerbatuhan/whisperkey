@@ -16,6 +16,13 @@ def clean(text: str) -> str:
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    # A reference definition can contain a URL or an angle-bracketed path.
+    # Remove it before stripping either, leaving [^note]: lines for the footnote rule.
+    text = re.sub(
+        r"^[ \t]*\[(?!\^)[^\[\]\n]+\]:[ \t]*(?:<[^<>\n]*>|[^\s<>]+)"
+        r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^\n)]*\)))?[ \t]*(?:\n|$)""",
+        "", text, flags=re.M,
+    )
     # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
     text = re.sub(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>", "", text)
     text = html.unescape(text).replace("\xa0", " ")
@@ -23,6 +30,7 @@ def clean(text: str) -> str:
     text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
+    text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
