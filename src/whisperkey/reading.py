@@ -8,6 +8,11 @@ from __future__ import annotations
 import html
 import re
 
+_BLOCK_TAGS = frozenset(
+    "address article aside blockquote br dd details dialog div dl dt fieldset figcaption "
+    "figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main menu nav ol p pre "
+    "section summary table tbody td tfoot th thead tr ul".split()
+)
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
@@ -74,7 +79,12 @@ def clean(text: str) -> str:
     # and the URL rule would leave the closing ">" behind: drop the whole link.
     text = re.sub(r"<(?:https?://|mailto:)[^>\s]+>", " ", text, flags=re.I)
     # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
-    text = re.sub(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>", "", text)
+    # Block boundaries separate words, but inline markup can split a single word.
+    text = re.sub(
+        r"</?([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?/?>",
+        lambda m: " " if m.group(1).lower() in _BLOCK_TAGS else "",
+        text,
+    )
     text = html.unescape(text).replace("\xa0", " ")
     # Images before links: the link rule would leave the leading "!" behind.
     # The destination may hold one level of balanced parentheses, as in Wikipedia URLs.

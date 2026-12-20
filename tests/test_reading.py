@@ -228,3 +228,13 @@ def test_unclosed_fences_hide_the_rest_of_a_partial_reply():
 def test_inline_markers_do_not_swallow_following_lines():
     assert "still here" in clean("before ~~~ example\nstill here")
     assert "still here" in clean("```inline```\nstill here")
+
+
+def test_block_tags_separate_words():
+    assert clean("<details><summary>More</summary>hidden</details>") == "More hidden"
+    assert clean('<DIV class="item">one</DIV><p>two<br/>three</p>') == "one two\nthree"
+    assert clean("<tr><td>first</td><td>second</td></tr>") == "first second"
+
+
+def test_inline_tags_keep_word_parts_together():
+    assert clean("<b>bold</b>er and <em>fast</em>est") == "bolder and fastest"
