@@ -31,7 +31,7 @@ def _worker(conn, cfg_dict: dict) -> None:
     cfg.idle_unload_sec = 0  # unloading is handled by killing the process
 
     try:
-        engine = Engine(cfg)
+        engine = Engine(cfg, on_fallback=lambda warning: conn.send(("fallback", warning)))
         engine.load()
         conn.send(("ready", engine.backend))
     except Exception as exc:
@@ -48,12 +48,15 @@ def _worker(conn, cfg_dict: dict) -> None:
         if message[0] != "job":
             continue
         _, audio, language = message
+        backend = engine.backend
         try:
             result = engine.transcribe(audio, language)
-            conn.send(("ok", result.text, result.language, result.audio_sec,
-                       result.elapsed))
+            reply = ("ok", result.text, result.language, result.audio_sec, result.elapsed)
         except Exception as exc:
-            conn.send(("fail", f"{exc}"))
+            reply = ("fail", f"{exc}")
+        if engine.backend != backend:
+            conn.send(("backend", engine.backend))
+        conn.send(reply)
 
 
 class EngineProxy:
@@ -65,6 +68,7 @@ class EngineProxy:
         self._proc: mp.Process | None = None
         self._conn = None
         self._backend = "idle"
+        self._cpu_fallback = False
         self._lock = threading.RLock()
         self._last_use = 0.0
         self._stop = threading.Event()
@@ -91,13 +95,16 @@ class EngineProxy:
             self._teardown()
             self.on_state("loading", "loading the model")
             parent, child = mp.Pipe()
+            cfg_dict = asdict(self.cfg)
+            if self._cpu_fallback:
+                cfg_dict.update(device="cpu", compute_type="int8")
             proc = mp.Process(
-                target=_worker, args=(child, asdict(self.cfg)),
+                target=_worker, args=(child, cfg_dict),
                 name="whisperkey-engine", daemon=True,
             )
             proc.start()
             child.close()
-            kind, payload = parent.recv()
+            kind, payload = self._receive(parent)
             if kind != "ready":
                 parent.close()
                 proc.terminate()
@@ -107,6 +114,19 @@ class EngineProxy:
             # the child's own output never reaches the parent console; report the
             # backend here or a fallback to the CPU passes unnoticed
             print(f"[whisperkey] engine up: {payload} (pid {proc.pid})")
+
+    def _receive(self, conn):
+        while True:
+            reply = conn.recv()
+            if reply[0] == "backend":
+                self._backend = reply[1]
+                continue
+            if reply[0] != "fallback":
+                return reply
+            # Keep the fallback across idle process restarts.
+            self._cpu_fallback = True
+            self._backend = "cpu/int8"
+            print(reply[1])
 
     def start_async(self) -> None:
         """Called when recording starts, so loading overlaps with speech."""
@@ -171,7 +191,7 @@ class EngineProxy:
             self.start()
             try:
                 self._conn.send(("job", audio, lang))
-                reply = self._conn.recv()
+                reply = self._receive(self._conn)
             except (EOFError, OSError) as exc:
                 self._teardown()
                 raise RuntimeError(f"the engine process died: {exc}") from exc

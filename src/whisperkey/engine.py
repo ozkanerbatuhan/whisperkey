@@ -74,11 +74,24 @@ def free_vram_mb() -> float:
         return -1.0
 
 
+def _out_of_memory(exc: Exception) -> bool:
+    return isinstance(exc, (RuntimeError, OSError)) and "out of memory" in str(exc).lower()
+
+
+def _cuda_error(exc: Exception) -> bool:
+    return isinstance(exc, (RuntimeError, OSError)) and (
+        _out_of_memory(exc)
+        or any(name in str(exc).lower() for name in ("cuda", "cudnn", "cublas"))
+    )
+
+
 class Engine:
-    def __init__(self, cfg: Config, on_state=None):
+    def __init__(self, cfg: Config, on_state=None, on_fallback=print):
         self.cfg = cfg
         self.on_state = on_state or (lambda *a: None)
         self._model = None
+        self._cpu_fallback = False
+        self._on_fallback = on_fallback
         self._lock = threading.RLock()
         self._last_use = 0.0
         self._device = "?"
@@ -107,6 +120,8 @@ class Engine:
         float16 - it halves the load time; on a busy GPU (a game, 3D CAD) we
         drop to the smaller one.
         """
+        if self._cpu_fallback:
+            return "cpu", "int8"
         device = self.cfg.device
         compute = self.cfg.compute_type
         if device == "auto":
@@ -124,28 +139,40 @@ class Engine:
                 self._last_use = time.time()
                 return
 
-            device, compute = self._pick_backend()
-            self.on_state("loading", f"loading the model ({device})")
-            t0 = time.time()
+            self._load_backend(*self._pick_backend())
+
+    def _load_backend(self, device: str, compute: str) -> None:
+        self.on_state("loading", f"loading the model ({device})")
+        t0 = time.time()
+        while True:
             try:
                 model = self._open(device, compute)
             except Exception as exc:
                 if device != "cuda":
                     raise
-                # not enough VRAM: try lower precision, then the CPU
-                print(f"[warning] {compute} did not start ({exc})")
-                try:
+                unsupported_compute = (
+                    isinstance(exc, ValueError) and "compute type" in str(exc).lower()
+                )
+                if compute != "int8_float16" and (_out_of_memory(exc) or unsupported_compute):
                     compute = "int8_float16"
-                    model = self._open(device, compute)
-                except Exception as exc2:
-                    print(f"[warning] CUDA did not start ({exc2}); falling back to the CPU")
+                    print(f"[warning] retrying with {compute} after {exc}")
+                elif _cuda_error(exc):
+                    self._fall_back(exc)
                     device, compute = "cpu", "int8"
-                    model = self._open(device, compute)
-            self._model = model
-            self._device, self._compute = device, compute
-            self._last_use = time.time()
-            print(f"[whisperkey] model ready: {self.cfg.model} {device}/{compute} "
-                  f"({time.time() - t0:.1f} s)")
+                else:
+                    raise
+            else:
+                break
+        self._model = model
+        self._device, self._compute = device, compute
+        self._last_use = time.time()
+        print(f"[whisperkey] model ready: {self.cfg.model} {device}/{compute} "
+              f"({time.time() - t0:.1f} s)")
+
+    def _fall_back(self, exc: Exception) -> None:
+        self._cpu_fallback = True
+        reason = " ".join(str(exc).splitlines())
+        self._on_fallback(f"[warning] CUDA failed ({reason}); falling back to the CPU")
 
     def _open(self, device: str, compute: str):
         """Open the model. Local files first - keeps it from hanging when offline."""
@@ -154,7 +181,9 @@ class Engine:
         try:
             return WhisperModel(self.cfg.model, device=device, compute_type=compute,
                                 download_root=str(MODEL_DIR), local_files_only=True)
-        except Exception:
+        except Exception as exc:
+            if device == "cuda" and _cuda_error(exc):
+                raise
             print(f"[whisperkey] downloading {self.cfg.model}...")
             return WhisperModel(self.cfg.model, device=device, compute_type=compute,
                                 download_root=str(MODEL_DIR))
@@ -177,19 +206,43 @@ class Engine:
         lang = language if language is not None else self.cfg.language
         lang = None if lang == "auto" else lang
         audio_sec = len(audio) / self.cfg.samplerate
-        self.load()
-        t0 = time.time()
         with self._lock:
-            segments, info = self._model.transcribe(
-                audio,
-                language=lang,
-                beam_size=self.cfg.beam_size,
-                vad_filter=self.cfg.vad,
-                condition_on_previous_text=False,
-                initial_prompt=self.cfg.initial_prompt or None,
-            )
-            text = "".join(s.text for s in segments).strip()
-            self._last_use = time.time()
+            self.load()
+            t0 = time.time()
+            while True:
+                try:
+                    text, info = self._decode(audio, lang)
+                except Exception as exc:
+                    if self._device != "cuda" or not _cuda_error(exc):
+                        raise
+                    if self._compute != "int8_float16" and _out_of_memory(exc):
+                        device, compute = "cuda", "int8_float16"
+                        print(f"[warning] retrying with {compute} after {exc}")
+                    else:
+                        self._fall_back(exc)
+                        device, compute = "cpu", "int8"
+                else:
+                    return self._result(text, info, audio_sec, t0)
+
+                # Leave the exception handler before freeing the failed model,
+                # so the traceback cannot keep the transcription alive.
+                self.unload()
+                self._load_backend(device, compute)
+
+    def _decode(self, audio, lang):
+        segments, info = self._model.transcribe(
+            audio,
+            language=lang,
+            beam_size=self.cfg.beam_size,
+            vad_filter=self.cfg.vad,
+            condition_on_previous_text=False,
+            initial_prompt=self.cfg.initial_prompt or None,
+        )
+        # CUDA errors can surface only when faster-whisper's generator is consumed.
+        return "".join(s.text for s in segments).strip(), info
+
+    def _result(self, text, info, audio_sec, t0) -> Result:
+        self._last_use = time.time()
         return Result(
             text=text,
             language=getattr(info, "language", "?") or "?",
