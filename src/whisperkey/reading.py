@@ -117,13 +117,15 @@ def clean(text: str) -> str:
         return f"{open_tok}{idx}{close_tok}"
 
     text = _ESCAPED_OR_CODE.sub(_protect, text)
+    # Strip only quote markers on the current line, before unwrapping inline code.
+    text = re.sub(r"^[ \t]*(?:>[ \t]*)+", "", text, flags=re.M)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
     list_marker = r"(?:[-*+]|\d+[.)])"
     text = re.sub(rf"^([ \t]*{list_marker}[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)
     text = re.sub(r"^[ \t]*\[\^[^\]\s]+\]:[ \t]*", "", text, flags=re.M)
     text = re.sub(r"\[\^[^\]\s]+\]", "", text)
-    text = re.sub(rf"^\s*(#+|>|{list_marker})\s+", "", text, flags=re.M)
+    text = re.sub(rf"^\s*(#+|{list_marker})\s+", "", text, flags=re.M)
     # Speak each word in an identifier before looking for surrounding emphasis.
     text = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", text)
     # Only paired markers touching their contents are markup. Keep the * in 2 * 3.
