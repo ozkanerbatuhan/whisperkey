@@ -40,12 +40,14 @@ CAPTURE_BEFORE = 2.5                # s of audio kept from before the name was r
 CAPTURE_GRACE = 1.5                 # s to start talking after a bare name
 CAPTURE_PAUSE = 0.8                 # s of quiet that ends the command sentence
 CAPTURE_MAX = 5.0                   # s, longest command sentence
+VERIFICATION_MAX_AGE = 3.0          # s, maximum wait before verifying a completed capture
 
 
 class Listener:
     def __init__(self, model_path: str, on_command, device=None, log_path=None,
                  transcript_dir=None, command_model: str = "", model_dir=None,
-                 language: str = "tr", command_device: str = "cpu"):
+                 language: str = "tr", command_device: str = "cpu",
+                 start_limit: int = 3, rejection_limit: int = 12, limit_window: float = 600.0):
         self.model_path = model_path
         # second stage: a small Whisper on the CPU reads the sentence after
         # the wake name ("" = first stage only)
@@ -55,6 +57,11 @@ class Listener:
         self.language = language
         self._model = None
         self._model_lock = threading.Lock()
+        self._verification_lock = threading.Lock()
+        self._rate_lock = threading.Lock()
+        self._limit_window = limit_window
+        self._limits = {"start": start_limit, "rejection": rejection_limit}
+        self._events = {kind: deque() for kind in self._limits}
         self._ring: deque = deque(maxlen=int(CAPTURE_BEFORE * 100))   # 10 ms frames
         self._capture = None
         self._capture_done = None
@@ -206,7 +213,9 @@ class Listener:
                         and commands.addresses_me(text)):
                     # "<name> ...": hand the sentence to Whisper (second stage)
                     self._start_capture(result)
-                elif text in commands.phrases(self.state):
+                elif (text in commands.phrases(self.state)
+                      and (commands.phrases(self.state)[text] != "dictate"
+                           or not self._blocked(text, self.state))):
                     # the grammar recognizer finishes first; give the free one a
                     # moment to finish the same words before judging
                     self._pending = (time.monotonic(), result)
@@ -252,11 +261,48 @@ class Listener:
             else:
                 self._loud_frames = 0
 
+    # ------------------------------------------------------------ rate limits
+
+    def _limited(self, kind: str) -> bool:
+        events = self._events[kind]
+        now = time.monotonic()
+        while events and now - events[0] >= self._limit_window:
+            events.popleft()
+        limit = self._limits[kind]
+        return self._limit_window > 0 and limit > 0 and len(events) >= limit
+
+    def _record_event(self, kind: str) -> None:
+        if self._limit_window <= 0 or self._limits[kind] <= 0 or self._limited(kind):
+            return
+        self._events[kind].append(time.monotonic())
+        if self._limited(kind):
+            message = ("Voice dictation start limit reached" if kind == "start"
+                       else "Voice command rejection limit reached")
+            self._log("rate_limit", message, kind)
+            self.on_command("rate_limit", message)
+
+    def _blocked(self, phrase: str, state: str) -> bool:
+        with self._rate_lock:
+            return self._limited("rejection") or (
+                commands.phrases(state).get(phrase) == "dictate" and self._limited("start"))
+
+    def _dispatch(self, action: str, text: str) -> None:
+        if action != "dictate":
+            self.on_command(action, text)
+            return
+        with self._rate_lock:
+            if not (self._limited("start") or self._limited("rejection")):
+                if self.on_command(action, text):
+                    self._record_event("start")
+
     # ------------------------------------------------------------ second stage
 
     def _start_capture(self, result: dict) -> None:
         """The name was heard: keep the last seconds (the name and whatever
         followed it is already in the past) and listen on until a pause."""
+        if (self._verification_lock.locked()
+                or self._blocked(result.get("text", ""), self.state)):
+            return
         self._attention(result, force=True)
         self.on_command("wake", result.get("text", ""))
         self._capture = list(self._ring)[-int(CAPTURE_BEFORE * 100):]
@@ -283,11 +329,22 @@ class Listener:
     def _second_stage(self, audio, result: dict, state: str, free) -> None:
         """Whisper reads the captured sentence; the verb in it is the command.
         If Whisper finds none, the first stage's own verdict still applies."""
+        deadline = time.monotonic() + VERIFICATION_MAX_AGE
         heard = " ".join(t for at, t in self._recent if time.monotonic() - at < 6.0)
         heard += " " + json.loads(free.PartialResult()).get("partial", "")
 
         def work():
-            text = self._whisper(audio)
+            try:
+                verify()
+            finally:
+                self._verification_lock.release()
+
+        def verify():
+            if self._blocked(result.get("text", ""), state):
+                return
+            text = self._whisper(audio, deadline=deadline)
+            if text is None:
+                return
             action = commands.intent(text, state) if text else None
             phrase = result.get("text", "")
             conf = [w.get("conf", 1.0) for w in result.get("result", [])]
@@ -298,14 +355,26 @@ class Listener:
             self._log("whisper", text, action or "", conf)
             if action:
                 self._recent.clear()
-                self.on_command(action, text)
+                self._dispatch(action, text)
             else:
+                with self._rate_lock:
+                    self._record_event("rejection")
                 self.on_command("unheard", text)
 
-        threading.Thread(target=work, daemon=True).start()
+        # Reserve the worker before spawning it so old commands cannot queue up.
+        if not self._verification_lock.acquire(blocking=False):
+            return
+        try:
+            threading.Thread(target=work, daemon=True).start()
+        except RuntimeError:
+            self._verification_lock.release()
+            raise
 
-    def _whisper(self, audio) -> str:
+    def _whisper(self, audio, deadline: float | None = None) -> str | None:
         with self._model_lock:
+            # Only waiting counts toward expiry; a cold model may take longer to load.
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
             if self._model is None:
                 from faster_whisper import WhisperModel
 
@@ -405,4 +474,4 @@ class Listener:
         self._log("accepted" if ok else "rejected", heard.strip(), phrase, conf)
         if ok:
             self._recent.clear()
-            self.on_command(table[phrase], phrase)
+            self._dispatch(table[phrase], phrase)

@@ -112,6 +112,9 @@ class Config:
     voice_silence: float = 2.5      # spoken dictation ends after this much silence
     voice_start_timeout: float = 8.0  # cancel if no speech starts within this many seconds
     voice_max_duration: float = 300.0  # finish spoken dictation after this many seconds
+    voice_start_limit: int = 3      # 0 = unlimited
+    voice_rejection_limit: int = 12 # 0 = unlimited
+    voice_limit_window: float = 600.0  # seconds; 0 = disable both limits
     voice_phrases: dict = field(default_factory=dict)   # action -> [phrases]; empty = defaults
     # write everything the listener hears to transcripts/<date>.txt (rough,
     # small-model text; off by default - the microphone is always open)

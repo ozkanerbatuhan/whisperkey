@@ -378,6 +378,7 @@ Worth knowing:
 | `voice`, `voice_name`, `voice_model` | voice commands on/off, the wake name (asked on first start) and the Vosk model folder (its language picks the phrase templates). |
 | `voice_silence`, `voice_phrases` | silence (s) that ends a spoken dictation; `{"action": ["phrase", ...]}` overrides — only what differs from the defaults is stored. |
 | `voice_start_timeout`, `voice_max_duration` | cancel a spoken dictation if no speech starts within 8 s; finish it after at most 300 s (both in seconds, configurable). |
+| `voice_start_limit`, `voice_rejection_limit`, `voice_limit_window` | Rolling limits on spoken dictation starts (3) and rejected second-stage commands (12) per 600 seconds. A full rejection limit pauses wake verification; a full start limit pauses spoken dictation starts. Each limit warns once when reached and can warn again as events expire. Set either count to 0 to disable it, or the window to 0 to disable both. |
 | `voice_target` | JSON file naming the session (`pid`) that spoken dictation is typed into in the background; empty = paste into the focused window. |
 
 Whisper sometimes invents a subtitle credit on trailing silence ("Altyazı
