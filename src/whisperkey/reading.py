@@ -16,6 +16,8 @@ def clean(text: str) -> str:
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    # Match a whole break before list cleanup can turn "* * *" into "* *".
+    text = re.sub(r"^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*(?:\n|$)", "", text, flags=re.M)
     # A reference definition can contain a URL or an angle-bracketed path.
     # Remove it before stripping either, leaving [^note]: lines for the footnote rule.
     text = re.sub(
