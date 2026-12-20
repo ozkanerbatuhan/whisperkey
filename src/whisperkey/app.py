@@ -25,7 +25,7 @@ from . import commands, console
 from .audio import MicError, Recorder
 from .config import DATA_DIR, MODEL_DIR, Config
 from .engine_proc import EngineProxy
-from .hotkeys import Hotkeys, KeyCapture, pretty, split_hotkey
+from .hotkeys import Hotkeys, KeyCapture, copy_only_modifier, pretty
 from .listener import Listener
 from .paster import copy_only as clip_only
 from .paster import paste
@@ -124,9 +124,8 @@ class App:
     def _on_down(self) -> None:
         action = self.machine.key_down(time.time())
         if action is Action.START:
-            # if the shortcut itself contains Ctrl, Ctrl no longer means copy-only
-            mods, _ = split_hotkey(self.cfg.hotkey)
-            self._copy_only = "ctrl" not in mods and Hotkeys.ctrl_held()
+            mod = copy_only_modifier(self.cfg.hotkey, self.cfg.copy_modifier)
+            self._copy_only = mod is not None and Hotkeys.modifier_held(mod)
             self._start()
         elif action is Action.STOP:
             self._stop()
