@@ -25,7 +25,7 @@ python -m pytest tests -q
 ruff check src tests tools
 ```
 
-CI runs both on Windows, Python 3.10 and 3.12. Only `pytest`, `ruff` and `keyboard` are installed
+CI runs both on Windows, Python 3.10, 3.12, 3.13 and 3.14. Only `pytest`, `ruff` and `keyboard` are installed
 there, so a test must not import audio, CUDA or tkinter modules.
 
 ## Rules

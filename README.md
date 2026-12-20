@@ -392,6 +392,15 @@ tested without a GUI or audio hardware.
 - Python 3.10+
 - NVIDIA GPU with CUDA — optional; without one it falls back to the CPU
 
+## How it's built
+
+whisperkey is developed with [Claude Code](https://claude.com/product/claude-code).
+The maintainer decides what gets built and checks it by hand on Windows,
+and Claude Code helps with implementation, tests and pull request reviews.
+Commits it helped with carry a `Co-Authored-By: Claude` line, starting in
+December 2026. The read-aloud and voice-command features are also used to
+talk to Claude Code sessions (see [Read aloud](#read-aloud)).
+
 ## Contributing
 
 Issues and pull requests are welcome, including ones written with AI tools —
