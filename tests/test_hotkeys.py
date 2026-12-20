@@ -38,6 +38,22 @@ def test_bare_letter_is_rejected():
     assert check_hotkey("ctrl") is not None
 
 
+def test_two_main_keys_are_rejected():
+    # split_hotkey keeps only the last one, so the first key would be lost
+    assert check_hotkey("ctrl+f9+f10") is not None
+    assert check_hotkey("f9+f10") is not None
+
+
+def test_empty_parts_are_rejected():
+    assert check_hotkey("+f9") is not None
+    assert check_hotkey("ctrl++f9") is not None
+
+
+def test_one_main_key_with_modifiers_still_passes():
+    assert check_hotkey("ctrl+shift+f9") is None
+    assert check_hotkey("alt+f10") is None
+
+
 def test_pretty_reads_like_a_shortcut():
     assert pretty("ctrl+shift+f9") == "Ctrl + Shift + F9"
     assert pretty("f9") == "F9"
