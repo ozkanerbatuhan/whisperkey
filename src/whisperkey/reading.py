@@ -41,6 +41,8 @@ def clean(text: str) -> str:
 
 
 _ABBREVIATIONS = {"e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn."}
+_DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
+_CLOSERS = "\"'”’)]}"
 
 
 def sentences(text: str) -> list[str]:
@@ -49,12 +51,16 @@ def sentences(text: str) -> list[str]:
     for line in text.splitlines():
         start = 0
         for token in re.finditer(r"\S+", line):
-            word = token.group()
-            if word[-1] not in ".!?:;":
+            word = token.group().rstrip(_CLOSERS)
+            if not word or word[-1] not in ".!?:;":
                 continue
             if word.endswith("."):
                 word = word.lstrip("([\"'“‘")
-                if word.lower() in _ABBREVIATIONS or (len(word) == 2 and word[0].isupper()):
+                if (
+                    word.lower() in _ABBREVIATIONS
+                    or _DOTTED_ABBREVIATION.fullmatch(word)
+                    or (len(word) == 2 and word[0].isupper())
+                ):
                     continue
             parts.append(line[start:token.end()])
             start = token.end()
