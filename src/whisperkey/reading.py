@@ -5,6 +5,7 @@ Pure and dependency free (like `states.py`), so it is tested without audio.
 
 from __future__ import annotations
 
+import html
 import re
 
 
@@ -12,6 +13,12 @@ def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
+    # Before the arrow rule, which would turn the closing "-->" into ", ".
+    text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
+    text = re.sub(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>", "", text)
+    text = html.unescape(text).replace("\xa0", " ")
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"https?://\S+", " ", text)
