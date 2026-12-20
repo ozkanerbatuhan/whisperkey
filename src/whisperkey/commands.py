@@ -17,6 +17,18 @@ from difflib import SequenceMatcher
 # action -> phrase templates per language; {name} is the wake name the user
 # picks on first start. The language must match the Vosk model's.
 TEMPLATES = {
+    "pl": {
+        "dictate": ["{name} dyktuj"],
+        "read": ["{name} przeczytaj"],
+        "next": ["następny", "następny fragment"],
+        "prev": ["poprzedni rozdział", "poprzedni", "wróć"],
+        "pause": ["zatrzymaj", "pauza", "{name} zatrzymaj"],
+        "resume": ["wznów", "kontynuuj"],
+        "done": ["{name} gotowe"],
+        "send": ["{name} wyślij"],
+        "cancel": ["{name} anuluj"],
+        "close": ["{name} zamknij", "{name} zamknij sesję"],
+    },
     "tr": {
         "dictate": ["{name} dinle"],
         "read": ["{name} oku"],
@@ -49,6 +61,7 @@ DICTATING_ACTIONS = ("done", "send", "cancel")
 WAKE: dict[str, str] = {}
 READING: dict[str, str] = {}
 DICTATING: dict[str, str] = {}
+_LANGUAGE = "tr"
 
 
 def language_of(model_path: str) -> str:
@@ -69,6 +82,9 @@ def defaults(name: str, lang: str = "tr") -> dict[str, list[str]]:
 def configure(mapping: dict | None = None, name: str = "", lang: str = "tr") -> None:
     """Load phrases: the language's templates with `name`, then overrides
     (action -> list of phrases) from the config."""
+    global _LANGUAGE
+
+    _LANGUAGE = lang if lang in TEMPLATES else "en"
     table = defaults(name, lang)
     for action, items in (mapping or {}).items():
         if action in table:
@@ -174,6 +190,9 @@ def intent(text: str, state: str) -> str | None:
         want = [w for w in phrase.split() if w not in names]
         if not want or len(want) <= best_len:
             continue
+        if _LANGUAGE == "pl" and action in {"next", "prev"} and len(want) == 1:
+            if len(words) != 1 or similar(want[0], words[0]) < 0.75:
+                continue
         i = 0
         for w in words:
             if i < len(want) and similar(want[i], w) >= 0.75:
