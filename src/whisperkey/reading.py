@@ -22,8 +22,25 @@ def clean(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
+_ABBREVIATIONS = {"e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn."}
+
+
 def sentences(text: str) -> list[str]:
-    parts = re.split(r"(?<=[.!?:;])\s+|\n+", text)
+    parts = []
+    # A line break still ends a sentence, even after an abbreviation.
+    for line in text.splitlines():
+        start = 0
+        for token in re.finditer(r"\S+", line):
+            word = token.group()
+            if word[-1] not in ".!?:;":
+                continue
+            if word.endswith("."):
+                word = word.lstrip("([\"'“‘")
+                if word.lower() in _ABBREVIATIONS or (len(word) == 2 and word[0].isupper()):
+                    continue
+            parts.append(line[start:token.end()])
+            start = token.end()
+        parts.append(line[start:])
     return [p.strip() for p in parts if re.search(r"\w", p)]
 
 
