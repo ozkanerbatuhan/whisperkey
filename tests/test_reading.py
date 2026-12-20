@@ -228,3 +228,13 @@ def test_unclosed_fences_hide_the_rest_of_a_partial_reply():
 def test_inline_markers_do_not_swallow_following_lines():
     assert "still here" in clean("before ~~~ example\nstill here")
     assert "still here" in clean("```inline```\nstill here")
+
+
+def test_clean_unescapes_ascii_punctuation_without_treating_it_as_markup():
+    assert clean(r"a \*literal\* star") == "a *literal* star"
+    assert clean(r"\_not italic\_ and \#not heading") == "_not italic_ and #not heading"
+    assert clean(r"\# Heading text") == "# Heading text"
+    assert clean(r"**bold** and \*literal\*") == "bold and *literal*"
+    assert clean(r"a \\*bold* b") == r"a \bold b"
+    assert clean(r"C:\Users\name") == r"C:\Users\name"
+    assert clean(r"see `a\*b` and \*c\*") == r"see a\*b and *c*"
