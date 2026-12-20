@@ -73,6 +73,7 @@ class App:
         self.listener: Listener | None = None
         self._voice_dictation = False   # the running dictation was started by voice
         self._voice_started = 0.0
+        self._recording_lock = threading.RLock()
         self._voice_send = False
         self._onboarding = False        # the wake-name dialog is open
         self._voice_ended = 0.0         # when the last spoken dictation stopped
@@ -122,26 +123,30 @@ class App:
     # ---------------------------------------------------------------- hotkeys
 
     def _on_down(self) -> None:
-        action = self.machine.key_down(time.time())
-        if action is Action.START:
-            mod = copy_only_modifier(self.cfg.hotkey, self.cfg.copy_modifier)
-            self._copy_only = mod is not None and Hotkeys.modifier_held(mod)
-            self._start()
-        elif action is Action.STOP:
-            self._stop()
+        with self._recording_lock:
+            action = self.machine.key_down(time.time())
+            if action is Action.START:
+                mod = copy_only_modifier(self.cfg.hotkey, self.cfg.copy_modifier)
+                self._copy_only = mod is not None and Hotkeys.modifier_held(mod)
+                self._start()
+            elif action is Action.STOP:
+                self._stop()
 
     def _on_up(self) -> None:
-        action = self.machine.key_up(time.time())
-        if action is Action.STOP:
-            self._stop()
-        elif self.machine.mode is Mode.TOGGLE:
-            self._show(f"listening ({pretty(self.cfg.hotkey)} ends it)", T.LIVE)
+        with self._recording_lock:
+            action = self.machine.key_up(time.time())
+            if action is Action.STOP:
+                self._stop()
+            elif self.machine.mode is Mode.TOGGLE:
+                self._show(f"listening ({pretty(self.cfg.hotkey)} ends it)", T.LIVE)
 
     def _on_cancel(self) -> None:
-        if self.machine.cancel() is Action.CANCEL:
-            self.recorder.cancel()
-            self._beep("stop")
-            self._show("cancelled", T.INK_DIM, 700)
+        with self._recording_lock:
+            if self.machine.cancel() is Action.CANCEL:
+                self._voice_dictation = self._voice_send = False
+                self.recorder.cancel()
+                self._beep("stop")
+                self._show("cancelled", T.INK_DIM, 700)
 
     # ---------------------------------------------------------------- read aloud
 
@@ -287,22 +292,22 @@ class App:
         if action == "dictate":
             if sp.state == "playing":
                 sp.pause()
-            if self.machine.voice_start() is Action.START:
-                self._copy_only = False
-                self._voice_dictation = True
-                self._voice_started = time.monotonic()
-                self._start()
-                ends = next(iter(commands.DICTATING), "")
-                self._show(f"listening - say '{ends}'", T.LIVE)
+            with self._recording_lock:
+                if self.machine.voice_start() is Action.START:
+                    self._copy_only = False
+                    self._start(voice=True)
+                    if self._voice_dictation:
+                        ends = next(iter(commands.DICTATING), "")
+                        self._show(f"listening - say '{ends}'", T.LIVE)
         elif action in ("done", "send"):
-            if self._voice_dictation or self.machine.recording:
-                self._voice_send = action == "send"
-                self.machine.voice_stop()
-                self._stop()
-            elif action == "send":
-                self._late_send()
+            with self._recording_lock:
+                if self._voice_dictation or self.machine.recording:
+                    self._voice_send = action == "send"
+                    self.machine.voice_stop()
+                    self._stop()
+                elif action == "send":
+                    self._late_send()
         elif action == "cancel":
-            self._voice_dictation = self._voice_send = False
             self._on_cancel()
         elif action == "wake":
             # the name was heard; the second stage is listening for the rest.
@@ -341,9 +346,21 @@ class App:
             self._chapter(+1 if action == "next" else -1)
 
     def _tick_voice(self) -> None:
-        """UI pump: tell the listener the state, end a spoken dictation on silence."""
+        """UI pump: tell the listener the state and enforce spoken dictation limits."""
+        # Opening a microphone can block; keep the UI pump responsive.
+        if not self._recording_lock.acquire(blocking=False):
+            return
+        try:
+            self._tick_voice_locked()
+        finally:
+            self._recording_lock.release()
+
+    def _tick_voice_locked(self) -> None:
         ls = self.listener
         if ls is None:
+            # Disabling voice commands removes the speech signal needed by dictation.
+            if self._voice_dictation and self.recorder.active:
+                self._on_cancel()
             return
         sp = self.speaker
         if self.recorder.active:
@@ -354,15 +371,23 @@ class App:
             ls.state = "idle"
         ls.playing_text = sp.sentence if sp.state == "playing" else ""
         if self._voice_dictation and self.recorder.active:
-            # give a moment to start talking, then end after `voice_silence` of quiet
+            now = time.monotonic()
+            elapsed = now - self._voice_started
+            speech = ls.last_confirmed_speech > self._voice_started
+            at_limit = elapsed >= self.cfg.voice_max_duration
+            if not speech:
+                if elapsed >= self.cfg.voice_start_timeout or at_limit:
+                    self._on_cancel()
+                return
+            # Preserve the original silence grace once speech has begun.
             ref = max(ls.last_speech, self._voice_started + 1.5)
-            if time.monotonic() - ref > self.cfg.voice_silence:
+            if at_limit or now - ref > self.cfg.voice_silence:
                 self.machine.voice_stop()
                 self._stop()
 
     # ---------------------------------------------------------------- recording
 
-    def _start(self) -> None:
+    def _start(self, voice: bool = False) -> None:
         if self.speaker is not None and self.speaker.state == "playing":
             self.speaker.pause()          # do not talk over the dictation
         try:
@@ -371,6 +396,11 @@ class App:
             self.machine.cancel()
             self._fail(f"microphone did not open: {exc}")
             return
+        if voice:
+            self._voice_started = self.recorder.started_at
+            if self.listener is not None:
+                self.listener.begin_dictation(self._voice_started)
+            self._voice_dictation = True
         # fire the process now so loading overlaps with speech
         self.engine.start_async()
         self._beep("start")
