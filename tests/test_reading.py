@@ -31,6 +31,31 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_reads_reference_links_without_their_definitions():
+    assert clean("see [docs][1] now\n\n[1]: https://x.com") == "see docs now"
+    raw = (
+        "[Manual][] and [API][api v2].\n"
+        '[Manual]: ./guide.md "Guide"\n'
+        "  [api v2]: <https://example.org/api>"
+    )
+    assert clean(raw) == "Manual and API."
+    assert clean("See [**the guide**][docs] and ![diagram][fig].") == "See the guide and diagram."
+
+
+def test_clean_keeps_footnote_text_and_ordinary_brackets_next_to_references():
+    raw = "See [docs][ref][^a][^b].\n[ref]: /docs\n[^a]: First note.\n[^b]: Second note."
+    assert clean(raw) == "See docs.\nFirst note.\nSecond note."
+    assert clean("[label][^1] and [text][].\n[^1]: Note") == "[label] and text.\nNote"
+    assert clean("[label] and [x] stay.\n[warning]: read this first") == (
+        "[label] and [x] stay.\n[warning]: read this first"
+    )
+
+
+def test_reference_definitions_do_not_become_chapters():
+    raw = "See [the manual][m].\n\n[m]: <guide> 'Read this'\n[extra]: /docs (Another title)"
+    assert chapters(raw) == [("See the manual.", "See the manual.")]
+
+
 def test_clean_drops_task_list_checkboxes():
     assert clean("- [ ] todo item\n- [x] done") == "todo item\ndone"
     assert clean("* [X] upper\n1. [ ] numbered") == "upper\nnumbered"

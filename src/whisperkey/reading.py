@@ -16,6 +16,13 @@ def clean(text: str) -> str:
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    # A reference definition can contain a URL or an angle-bracketed path.
+    # Remove it before stripping either, leaving [^note]: lines for the footnote rule.
+    text = re.sub(
+        r"^[ \t]*\[(?!\^)[^\[\]\n]+\]:[ \t]*(?:<[^<>\n]*>|[^\s<>]+)"
+        r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^\n)]*\)))?[ \t]*(?:\n|$)""",
+        "", text, flags=re.M,
+    )
     # An angle-bracket autolink carries a scheme, so the tag rule ignores it
     # and the URL rule would leave the closing ">" behind: drop the whole link.
     text = re.sub(r"<(?:https?://|mailto:)[^>\s]+>", " ", text, flags=re.I)
@@ -29,6 +36,7 @@ def clean(text: str) -> str:
     # A link needs a destination; an image may have an empty one, as before.
     text = re.sub(r"\[([^\]]+)\]\(" + destination + r"+\)", r"\1", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
+    text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
