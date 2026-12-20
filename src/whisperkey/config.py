@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
+from math import inf
 from pathlib import Path
 
 
@@ -39,6 +40,18 @@ DEFAULT_PROMPT = (
     "Today I hit a timing constraint error on the FPGA side, then committed "
     "and pushed. Let's run DRC and ERC before we merge the pull request."
 )
+
+# A None minimum means strictly positive. Zero is valid for volume and idle timeout.
+_NUMERIC_LIMITS = {
+    "sound_volume": (0, 1),
+    "tts_speed": (None, 4),
+    "beam_size": (1, inf),
+    "voice_silence": (None, inf),
+    "double_tap": (None, inf),
+    "tap_threshold": (None, inf),
+    "min_duration": (None, inf),
+    "idle_unload_sec": (0, inf),
+}
 
 
 @dataclass
@@ -126,6 +139,12 @@ class Config:
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
             if key in known and not key.startswith("_"):
+                if key in _NUMERIC_LIMITS and type(value) in (int, float):
+                    minimum, maximum = _NUMERIC_LIMITS[key]
+                    meets_minimum = value > 0 if minimum is None else value >= minimum
+                    if not (meets_minimum and value < inf and value <= maximum):
+                        print(f"[warning] {key} is out of range ({value!r}); using default")
+                        continue
                 setattr(cfg, key, value)
             else:
                 cfg._unknown[key] = value
