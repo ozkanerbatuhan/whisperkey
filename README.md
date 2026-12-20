@@ -305,6 +305,12 @@ speech — that is why a cold start costs 6 seconds, not 12.
 If you never want to wait, tick **Keep the model in memory** in the tray: the
 engine never dies, every utterance takes 1.1 s, and the memory stays occupied.
 
+If CUDA runs out of memory during model loading or transcription, whisperkey
+first tries the smaller CUDA compute type (int8_float16). If that fails with
+a CUDA error, or another CUDA runtime failure occurs, it logs a warning and
+switches to CPU (int8). Transcription retries use the same audio. It keeps
+using the CPU until the app is restarted.
+
 ## Commands
 
 ```
