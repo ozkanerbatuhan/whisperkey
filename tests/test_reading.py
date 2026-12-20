@@ -180,3 +180,22 @@ def test_titles_and_reference_abbreviations_stay_with_their_text():
 def test_no_is_an_abbreviation_only_before_a_number():
     assert sentences("No. 5 is here. Yes.") == ["No. 5 is here.", "Yes."]
     assert sentences("No. I won't.") == ["No.", "I won't."]
+
+
+def test_setext_headings_become_chapters():
+    raw = "Title\n=====\nbody one.\n\nOther\n-----\nbody two."
+    assert chapters(raw) == [("Title", "body one."), ("Other", "body two.")]
+    # The underline may be followed by a blank line before the body.
+    assert chapters("Title\n=====\n\nbody one.") == [("Title", "body one.")]
+    # A setext heading after an ATX heading starts its own chapter.
+    assert chapters("# A\ntext\n\nTitle\n=====\nbody one.") == [
+        ("A", "text"), ("Title", "body one."),
+    ]
+
+
+def test_clean_drops_setext_underlines():
+    assert clean("Title\n=====\nbody") == "Title\nbody"
+    assert clean("Title\n-----\nbody") == "Title\nbody"
+    assert clean("Title\n=====\n\nbody") == "Title\n\nbody"
+    # A "---" alone after a blank line is a thematic break, not an underline.
+    assert clean("one\n\n---\n\ntwo") == "one\n\n---\n\ntwo"
