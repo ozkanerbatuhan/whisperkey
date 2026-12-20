@@ -31,6 +31,17 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_ordered_lists_accept_parentheses_and_periods():
+    for delimiter in (")", "."):
+        assert clean(f"1{delimiter} first\n2{delimiter} second") == "first\nsecond"
+        assert clean(f"10{delimiter} [x] done\n11{delimiter} [ ] next") == "done\nnext"
+
+
+def test_parenthesized_numbers_need_a_list_position_and_space():
+    assert clean("see step 2) above") == "see step 2) above"
+    assert clean("2)above") == "2)above"
+
+
 def test_thematic_breaks_are_silent_and_do_not_create_chapters():
     for rule in ("---", "****", "___", "  - - -  ", "*\t*\t*", "_  _ _"):
         raw = f"one\n\n{rule}\n\ntwo"

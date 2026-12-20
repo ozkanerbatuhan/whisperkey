@@ -88,10 +88,11 @@ def clean(text: str) -> str:
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
-    text = re.sub(r"^([ \t]*(?:[-*+]|\d+\.)[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)
+    list_marker = r"(?:[-*+]|\d+[.)])"
+    text = re.sub(rf"^([ \t]*{list_marker}[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)
     text = re.sub(r"^[ \t]*\[\^[^\]\s]+\]:[ \t]*", "", text, flags=re.M)
     text = re.sub(r"\[\^[^\]\s]+\]", "", text)
-    text = re.sub(r"^\s*(#+|>|[-*+]|\d+\.)\s+", "", text, flags=re.M)
+    text = re.sub(rf"^\s*(#+|>|{list_marker})\s+", "", text, flags=re.M)
     # Speak each word in an identifier before looking for surrounding emphasis.
     text = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", text)
     # Only paired markers touching their contents are markup. Keep the * in 2 * 3.
