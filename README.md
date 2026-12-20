@@ -14,6 +14,8 @@ Local, offline, free. No account, no API key, nothing leaves the machine.
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Platform: Windows](https://img.shields.io/badge/platform-windows-lightgrey.svg)](#requirements)
 [![Good first issues](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+[![Help wanted](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/help%20wanted?label=help%20wanted&color=008672)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
+[![PyPI](https://img.shields.io/pypi/v/whisperkey-win.svg)](https://pypi.org/project/whisperkey-win/)
 
 <img src="docs/demo.gif" width="720" alt="holding F9 in a terminal: the overlay listens, transcribes, and the spoken sentence is pasted at the prompt">
 
@@ -409,6 +411,26 @@ see [CONTRIBUTING.md](CONTRIBUTING.md). Coding agents: read
 [good first issue](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22);
 many need no microphone or GPU. Larger open items are in
 [docs/ROADMAP.md](docs/ROADMAP.md).
+
+### Where help is wanted
+
+| area | examples | needs |
+|---|---|---|
+| **Your language** | voice commands in [German](https://github.com/ozkanerbatuhan/whisperkey/issues/70), [Spanish](https://github.com/ozkanerbatuhan/whisperkey/issues/71), [French](https://github.com/ozkanerbatuhan/whisperkey/issues/72) and [more](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3Alanguage) | a native speaker, no GPU |
+| **Dictation features** | [word replacements](https://github.com/ozkanerbatuhan/whisperkey/issues/105), [spoken punctuation](https://github.com/ozkanerbatuhan/whisperkey/issues/106), [translate mode](https://github.com/ozkanerbatuhan/whisperkey/issues/107), [history](https://github.com/ozkanerbatuhan/whisperkey/issues/108) | Python |
+| **Packaging** | [a standalone .exe](https://github.com/ozkanerbatuhan/whisperkey/issues/109), [Scoop and winget](https://github.com/ozkanerbatuhan/whisperkey/issues/110) | Windows |
+| **Other platforms** | [macOS](https://github.com/ozkanerbatuhan/whisperkey/issues/81), [Linux](https://github.com/ozkanerbatuhan/whisperkey/issues/82), [the platform layer first](https://github.com/ozkanerbatuhan/whisperkey/issues/80) | a Mac or a Linux desktop |
+| **Read aloud** | [Kokoro voices](https://github.com/ozkanerbatuhan/whisperkey/issues/111), Markdown cleanup [bugs](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+%22Read+aloud%22) | Python, no GPU |
+
+Every pull request gets a written review, usually within a day.
+
+### Contributors
+
+Thanks to everyone who has sent a pull request so far.
+
+<a href="https://github.com/ozkanerbatuhan/whisperkey/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=ozkanerbatuhan/whisperkey" alt="whisperkey contributors">
+</a>
 
 ## License
 

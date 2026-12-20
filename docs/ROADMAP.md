@@ -21,6 +21,14 @@
 - Seeking lands on the start of a sentence; mid-sentence seeking would need
   the sample offset kept for not-yet-rendered sentences.
 
+### 3. Wanted features (open for contributors)
+
+- Dictation: word replacements (#105), spoken punctuation (#106), translate
+  mode (#107), recent transcripts in the tray (#108).
+- Packaging: a standalone `.exe` on each release (#109), Scoop and winget (#110).
+- Read aloud: an optional Kokoro engine (#111).
+- Platforms: the platform layer (#80), then macOS (#81) and Linux (#82).
+
 ## Done
 
 ### Voice commands (hands-free start and stop)
