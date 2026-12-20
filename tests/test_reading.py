@@ -195,6 +195,20 @@ def test_whisper_music_and_silence_markers_are_dropped_only_at_the_end():
     assert drop_hallucinations("I like music") == "I like music"
 
 
+def test_trailing_sound_tags_require_matching_brackets():
+    from whisperkey.reading import drop_hallucinations
+
+    for sound in (
+        "Applause", "Laughter", "laughs", "inaudible", "silence", "NOISE",
+        "ALKIŞ", "gülüşmeler", "SESSİZLİK",
+    ):
+        assert drop_hallucinations(f"OK. [{sound}]") == "OK."
+        assert drop_hallucinations(f"({sound})") == ""
+    assert drop_hallucinations("OK. [Music] (applause) [noise]") == "OK."
+    for text in ("[Applause] was loud", "I heard noise", "[noise)", "(laughs]", "[notes]"):
+        assert drop_hallucinations(text) == text
+
+
 def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
     from whisperkey.reading import drop_hallucinations
 
