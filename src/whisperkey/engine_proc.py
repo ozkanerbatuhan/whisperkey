@@ -164,6 +164,14 @@ class EngineProxy:
 
     # -- work
 
+    def try_transcribe(self, audio, language: str) -> Result:
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError("Whisper engine is busy")
+        try:
+            return self.transcribe(audio, language)
+        finally:
+            self._lock.release()
+
     def transcribe(self, audio, language: str | None = None) -> Result:
         lang = language if language is not None else self.cfg.language
         audio_sec = len(audio) / self.cfg.samplerate

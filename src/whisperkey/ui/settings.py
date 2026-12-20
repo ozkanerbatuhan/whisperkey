@@ -230,6 +230,10 @@ class SettingsWindow:
         self._check("wake_enabled", "Start dictation with a wake word (microphone stays open)",
                     cfg.wake_word.get("enabled", False))
         self._entry("wake_phrase", "Wake word or phrase", cfg.wake_word.get("phrase", ""), 16)
+        self._check("wake_verify", "Verify wake word with Whisper", cfg.wake_verify)
+        self._entry("wake_similarity", "Wake verification similarity (0–1)", cfg.wake_similarity, 10)
+        self._entry("wake_limit", "Maximum wakes per window", cfg.wake_limit, 10)
+        self._entry("wake_window", "Wake rate limit window (s)", cfg.wake_window, 10)
         self._entry("wake_initial_timeout", "Wake: wait for speech (s)", cfg.wake_initial_timeout, 10)
         self._entry("wake_silence", "Wake: silence to finish (s)", cfg.wake_silence, 10)
         self._entry("wake_max_duration", "Wake: maximum recording (s)", cfg.wake_max_duration, 10)
@@ -329,7 +333,7 @@ class SettingsWindow:
             self.note.configure(text="Enter a wake word or phrase", fg=T.FAIL)
             return
         wake_times = {}
-        for key in ("wake_initial_timeout", "wake_silence", "wake_max_duration"):
+        for key in ("wake_initial_timeout", "wake_silence", "wake_max_duration", "wake_window"):
             try:
                 value = float(self.vars[key].get().replace(",", "."))
                 if not 0 < value < float("inf"):
@@ -338,6 +342,18 @@ class SettingsWindow:
             except ValueError:
                 self.note.configure(text="Wake times must be positive numbers", fg=T.FAIL)
                 return
+        try:
+            similarity = float(self.vars["wake_similarity"].get().replace(",", "."))
+            limit = int(self.vars["wake_limit"].get())
+            if not 0 < similarity <= 1 or limit < 1:
+                raise ValueError
+        except ValueError:
+            self.note.configure(text="Wake similarity must be in (0, 1] and limit a positive integer",
+                                fg=T.FAIL)
+            return
+        cfg.wake_verify = bool(self.vars["wake_verify"].get())
+        cfg.wake_similarity = similarity
+        cfg.wake_limit = limit
         for key, value in wake_times.items():
             setattr(cfg, key, value)
         cfg.wake_word = {**cfg.wake_word, "enabled": wake_enabled, "phrase": wake_phrase}

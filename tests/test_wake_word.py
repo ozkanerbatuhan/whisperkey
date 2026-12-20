@@ -2,7 +2,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -14,7 +14,7 @@ from whisperkey.states import Action, Mode, PttMachine  # noqa: E402
 @pytest.fixture
 def listener_class(monkeypatch):
     # Load the listener without requiring native audio packages on CI.
-    monkeypatch.setitem(sys.modules, "numpy", Mock())
+    monkeypatch.setitem(sys.modules, "numpy", MagicMock())
     monkeypatch.setitem(sys.modules, "sounddevice", Mock())
     path = Path(__file__).resolve().parents[1] / "src/whisperkey/listener.py"
     spec = importlib.util.spec_from_file_location("whisperkey.listener", path)
@@ -84,12 +84,12 @@ def app_module(monkeypatch, listener_class):
 @pytest.mark.parametrize("enabled", [True, False])
 def test_configured_wake_starts_app_dictation(app_module, enabled):
     app = app_module.App.__new__(app_module.App)
-    app.cfg = app_module.Config(wake_word={"enabled": enabled, "phrase": "hey whisper"})
+    app.cfg = app_module.Config(wake_verify=False, wake_word={"enabled": enabled, "phrase": "hey whisper"})
     app.listener = None
     app.speaker = Mock(state="idle")
     app.machine = PttMachine()
     app.recorder = Mock(active=False)
-    app._start = Mock()
+    app._start = Mock(side_effect=lambda *args: setattr(app.recorder, "active", True))
     app._show = Mock()
     app._sync_voice()
     if enabled:
@@ -119,7 +119,7 @@ def test_disabled_wake_keeps_existing_command_grammar(listener_class):
 @pytest.fixture
 def recording_app(app_module, monkeypatch):
     app = app_module.App.__new__(app_module.App)
-    app.cfg = app_module.Config(wake_word={"enabled": True, "phrase": "hey whisper"})
+    app.cfg = app_module.Config(wake_verify=False, wake_word={"enabled": True, "phrase": "hey whisper"})
     app.machine = PttMachine()
     app.recorder = Mock(active=False)
     app.speaker = Mock(state="idle")
@@ -230,3 +230,81 @@ def test_worker_strips_only_wake_jobs(recording_app, app_module):
     assert [call.args[0] for call in app_module.paste.call_args_list] == [
         "hello.", "Hey whisper, hello.",
     ]
+
+
+@pytest.mark.parametrize("heard, accepted", [
+    ("Hey, wisper!", True),
+    ("the weather today", False),
+    ("", False),
+    (RuntimeError("Whisper engine is busy"), False),
+    (RuntimeError("model failed"), False),
+])
+def test_wake_verification(listener_class, heard, accepted):
+    captured = []
+    callback = Mock(side_effect=lambda action, phrase: captured.extend(listener.wake_pre_roll())
+                    if action == "wake_dictate" else None)
+    verify = Mock(side_effect=heard) if isinstance(heard, Exception) else Mock(return_value=heard)
+    listener = listener_class("model", callback, wake_phrase="hey whisper", verify_wake=verify)
+    listener._ring.extend(range(250))
+    recognizer = Mock()
+    recognizer.AcceptWaveform.return_value = True
+    recognizer.Result.return_value = '{"text": "hey whisper"}'
+    assert not listener._listen_for_wake(recognizer, b"audio")
+    callback.assert_not_called()
+    future, _ = listener._wake_check
+    # Wait for completion without relying on the thread scheduler or a real model.
+    from concurrent.futures import wait
+
+    assert wait([future], timeout=2).done
+    listener._wake_buffer.append(250)
+    assert listener._listen_for_wake(recognizer, b"audio") is accepted
+    verify.assert_called_once()
+    callback.assert_called_once_with("wake_dictate" if accepted else "wake_rejected", "hey whisper")
+    assert len(listener._wakes) == int(accepted)
+    assert captured == (list(range(150, 251)) if accepted else [])
+
+
+def test_wake_rolling_limit(listener_class, monkeypatch):
+    import time
+
+    clock = Mock(return_value=100.0)
+    monkeypatch.setattr(time, "monotonic", clock)
+    callback = Mock()
+    listener = listener_class("model", callback, wake_phrase="hey whisper")
+    listener._log = Mock()
+    recognizer = Mock()
+    recognizer.AcceptWaveform.return_value = True
+    recognizer.Result.return_value = '{"text": "hey whisper"}'
+    for at in (100, 200, 300):
+        clock.return_value = at
+        assert listener._listen_for_wake(recognizer, b"audio")
+    for at in (301, 699):
+        clock.return_value = at
+        assert not listener._listen_for_wake(recognizer, b"audio")
+    listener._log.assert_called_once_with("wake_limit", "hey whisper")
+    clock.return_value = 700
+    assert listener._listen_for_wake(recognizer, b"audio")
+    assert [call.args[0] for call in callback.call_args_list] == [
+        "wake_dictate", "wake_dictate", "wake_dictate", "wake_limited", "wake_dictate",
+    ]
+
+
+def test_app_verification_default_and_busy(app_module):
+    app = app_module.App.__new__(app_module.App)
+    app.cfg = app_module.Config(wake_word={"enabled": True, "phrase": "hey whisper"})
+    app.listener = None
+    app.speaker = Mock(state="idle")
+    app.machine = PttMachine()
+    app.recorder = Mock(active=False)
+    app.jobs = Mock()
+    app.jobs.empty.return_value = True
+    app.engine = Mock()
+    app.engine.try_transcribe.return_value.text = "hey whisper"
+    app._sync_voice()
+    audio = object()
+    assert app.listener.verify_wake(audio) == "hey whisper"
+    app.engine.try_transcribe.assert_called_once_with(audio, app._voice_lang())
+    app.jobs.empty.return_value = False
+    with pytest.raises(RuntimeError, match="busy"):
+        app.listener.verify_wake(audio)
+    app.engine.try_transcribe.assert_called_once()

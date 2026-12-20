@@ -285,6 +285,14 @@ be changed in Settings → Voice commands. Finish/send commands still work. Set 
 spoken finish/send commands, and set `voice_target` to empty to paste into
 the focused window.
 
+By default, the existing Whisper engine verifies the Vosk wake phrase against
+the recent microphone buffer before starting dictation. The normalized text
+must reach a similarity of 0.6; a busy engine or failed verification rejects
+the wake. Speech during verification is buffered. At most three wakes are
+allowed in a rolling ten-minute window; further wakes are ignored until the
+oldest expires, with one warning. These controls can be changed in
+Settings → Voice commands. F9 remains available throughout.
+
 **Setup.**
 
 ```bash
@@ -357,6 +365,8 @@ Worth knowing:
 | `voice`, `voice_name`, `voice_model` | voice commands on/off, the wake name (asked on first start) and the Vosk model folder (its language picks the phrase templates). |
 | `voice_silence`, `voice_phrases` | silence (s) that ends a spoken dictation; `{"action": ["phrase", ...]}` overrides — only what differs from the defaults is stored. |
 | `wake_initial_timeout`, `wake_silence`, `wake_max_duration` | Wake-initiated dictation times in seconds (8, 1.5, 60); F9 and ordinary voice commands keep their existing behavior. |
+| `wake_verify`, `wake_similarity` | Verify wake phrases with Whisper (default true); normalized similarity threshold (default 0.6). |
+| `wake_limit`, `wake_window` | Maximum successful wakes in a rolling window (default 3 per 600 seconds). |
 | `voice_target` | JSON file naming the session (`pid`) that spoken dictation is typed into in the background; empty = paste into the focused window. |
 
 Whisper sometimes invents a subtitle credit on trailing silence ("Altyazı

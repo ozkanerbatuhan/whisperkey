@@ -23,6 +23,7 @@ import queue
 import threading
 import time
 from collections import deque
+from concurrent.futures import Future
 
 import numpy as np
 import sounddevice as sd
@@ -47,10 +48,21 @@ class Listener:
     def __init__(self, model_path: str, on_command, device=None, log_path=None,
                  transcript_dir=None, command_model: str = "", model_dir=None,
                  language: str = "tr", command_device: str = "cpu", wake_phrase: str = "",
-                 voice_commands: bool = True):
+                 voice_commands: bool = True, verify_wake=None, wake_similarity: float = 0.6,
+                 wake_limit: int = 3, wake_window: float = 600.0,
+                 wake_max_duration: float = 60.0):
         self.model_path = model_path
         self.wake_phrase = wake_phrase
         self.voice_commands = voice_commands
+        self.verify_wake = verify_wake
+        self.wake_similarity = wake_similarity
+        self.wake_limit = wake_limit
+        self.wake_window = wake_window
+        self.wake_max_duration = wake_max_duration
+        self._wakes: deque = deque()
+        self._wake_warned = False
+        self._wake_check = None
+        self._wake_buffer = None
         # second stage: a small Whisper on the CPU reads the sentence after
         # the wake name ("" = first stage only)
         self.command_model = command_model
@@ -119,6 +131,7 @@ class Listener:
         threading.Thread(target=self._run, daemon=True).start()
 
     def stop(self) -> None:
+        self.cancel_wake_check()
         self._running = False
 
     def _callback(self, indata, frames, _time, _status) -> None:
@@ -144,20 +157,84 @@ class Listener:
         return factory(model, RATE, json.dumps(grammar, ensure_ascii=False)) if grammar else None
 
     def _listen_for_wake(self, recognizer, chunk: bytes) -> bool:
+        now = time.monotonic()
+        if self._wake_check is not None:
+            future, phrase = self._wake_check
+            if not future.done():
+                return False
+            self._wake_check = None
+            buffer = self._wake_buffer
+            self._wake_buffer = None
+            if buffer is None or phrase != self.wake_phrase or not self._wake_grammar():
+                return False
+            try:
+                heard = future.result()
+                if commands.similar(phrase, heard) < self.wake_similarity:
+                    self._log("wake_rejected", heard, phrase)
+                    self.on_command("wake_rejected", phrase)
+                    return False
+            except Exception as exc:
+                print(f"[voice] wake verification failed: {exc}")
+                self._log("wake_rejected", str(exc), phrase)
+                self.on_command("wake_rejected", phrase)
+                return False
+            return self._dispatch_wake(phrase, now, buffer)
         if not self._wake_grammar() or recognizer is None:
             return False
         final = recognizer.AcceptWaveform(chunk)
         result = recognizer.Result() if final else recognizer.PartialResult()
         text = json.loads(result).get("text" if final else "partial", "")
-        if text == self.wake_phrase:
-            self.wake_started = time.monotonic()
-            self.wake_last_speech = None
-            recognizer.Reset()
-            self.on_command("wake_dictate", text)
-            return True
+        if text != self.wake_phrase:
+            return False
+        recognizer.Reset()
+        while self._wakes and now - self._wakes[0] >= self.wake_window:
+            self._wakes.popleft()
+        if len(self._wakes) >= self.wake_limit:
+            if not self._wake_warned:
+                self._wake_warned = True
+                self._log("wake_limit", text)
+                self.on_command("wake_limited", text)
+            return False
+        self._wake_warned = False
+        self.wake_started = now
+        self.wake_last_speech = None
+        if self.verify_wake is None:
+            return self._dispatch_wake(text, now, self.wake_pre_roll())
+
+        # Keep processing microphone frames while the shared engine verifies.
+        self._pending = self._capture = self._capture_done = None
+        self._wake_buffer = self.wake_pre_roll()
+        audio = np.concatenate(list(self._ring)).astype(np.float32) / 32768.0
+        future = Future()
+        self._wake_check = (future, text)
+        verify = self.verify_wake
+
+        def work():
+            try:
+                future.set_result(verify(audio))
+            except Exception as exc:
+                future.set_exception(exc)
+
+        threading.Thread(target=work, daemon=True).start()
         return False
 
+    def _dispatch_wake(self, phrase, now, buffer):
+        self._wake_buffer = buffer
+        try:
+            started = self.on_command("wake_dictate", phrase)
+        finally:
+            self._wake_buffer = None
+        if started is False:
+            return False
+        self._wakes.append(now)
+        return True
+
+    def cancel_wake_check(self):
+        self._wake_buffer = None
+
     def wake_pre_roll(self):
+        if self._wake_buffer is not None:
+            return self._wake_buffer
         return list(self._ring)[-int(WAKE_PRE_ROLL * 100):]
 
     def _wake_speech(self, text: str) -> None:
@@ -212,9 +289,16 @@ class Listener:
                 self._noise = 0.995 * self._noise + 0.005 * rms
             if rms > max(SPEECH_FLOOR, SPEECH_RATIO * self._noise):
                 self.last_speech = time.monotonic()
-                if self.wake_recorder is not None and self.last_speech > self.wake_started + WAKE_TAIL:
+                if (self.wake_recorder is not None or self._wake_buffer is not None) and self.last_speech > self.wake_started + WAKE_TAIL:
                     self.wake_last_speech = self.last_speech
             self._ring.append(pcm)
+            buffer = self._wake_buffer
+            if self._wake_check is not None and buffer is not None:
+                if time.monotonic() - self.wake_started >= self.wake_max_duration:
+                    self.cancel_wake_check()
+                    self.on_command("wake_rejected", self.wake_phrase)
+                else:
+                    buffer.append(pcm)
             recorder = self.wake_recorder
             if recorder is not None:
                 if recorder.active:
@@ -266,7 +350,7 @@ class Listener:
                     if partial:
                         self._wake_speech(partial)
                         self.last_speech = time.monotonic()
-            if not woke and gram.AcceptWaveform(chunk):
+            if not woke and gram.AcceptWaveform(chunk) and self._wake_buffer is None:
                 result = json.loads(gram.Result())
                 text = result.get("text", "")
                 if self._capture is not None:

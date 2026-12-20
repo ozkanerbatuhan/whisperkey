@@ -84,3 +84,21 @@ def test_wake_window_defaults_and_saved_values(config_cls):
     settings.wake_max_duration = 30
     settings.save()
     assert config_cls.load() == settings
+
+
+def test_wake_verification_and_limit_defaults(config_cls, tmp_path):
+    cfg = config_cls.load()
+    assert (cfg.wake_verify, cfg.wake_similarity, cfg.wake_limit, cfg.wake_window) == (
+        True, 0.6, 3, 600.0,
+    )
+    cfg.wake_verify = False
+    cfg.wake_similarity = 0.8
+    cfg.wake_limit = 5
+    cfg.wake_window = 120
+    cfg.save()
+    assert config_cls.load() == cfg
+    (tmp_path / "config.json").write_text(
+        '{"wake_verify": null, "wake_similarity": 2, "wake_limit": true, "wake_window": -1}',
+        encoding="utf-8",
+    )
+    assert config_cls.load() == config_cls()

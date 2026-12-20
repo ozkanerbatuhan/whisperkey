@@ -123,6 +123,8 @@ class App:
     # ---------------------------------------------------------------- hotkeys
 
     def _on_down(self) -> None:
+        if self.listener is not None:
+            self.listener.cancel_wake_check()
         action = self.machine.key_down(time.time())
         if action is Action.START:
             mod = copy_only_modifier(self.cfg.hotkey, self.cfg.copy_modifier)
@@ -139,6 +141,8 @@ class App:
             self._show(f"listening ({pretty(self.cfg.hotkey)} ends it)", T.LIVE)
 
     def _on_cancel(self) -> None:
+        if self.listener is not None:
+            self.listener.cancel_wake_check()
         if self.machine.cancel() is Action.CANCEL:
             if self.listener is not None:
                 self.listener.wake_recorder = None
@@ -257,7 +261,11 @@ class App:
                                      command_model=self.cfg.voice_command_model,
                                      model_dir=str(MODEL_DIR), language=self._voice_lang(),
                                      command_device=self.cfg.voice_command_device,
-                                     wake_phrase=phrase, voice_commands=self.cfg.voice)
+                                     wake_phrase=phrase, voice_commands=self.cfg.voice,
+                                     verify_wake=self._verify_wake if self.cfg.wake_verify else None,
+                                     wake_similarity=self.cfg.wake_similarity,
+                                     wake_limit=self.cfg.wake_limit, wake_window=self.cfg.wake_window,
+                                     wake_max_duration=self.cfg.wake_max_duration)
             self.speaker.tap = self.listener.feed_far
             self.listener.start()
             if self.cfg.voice:
@@ -269,8 +277,19 @@ class App:
             self.listener.stop()
             self.listener = None
         elif self.listener is not None:
+            self.listener.cancel_wake_check()
+            self.listener.verify_wake = self._verify_wake if self.cfg.wake_verify else None
+            self.listener.wake_similarity = self.cfg.wake_similarity
+            self.listener.wake_limit = self.cfg.wake_limit
+            self.listener.wake_window = self.cfg.wake_window
+            self.listener.wake_max_duration = self.cfg.wake_max_duration
             self.listener.wake_phrase = phrase
             self.listener.voice_commands = self.cfg.voice
+
+    def _verify_wake(self, audio) -> str:
+        if self.machine.recording or not self.jobs.empty():
+            raise RuntimeError("dictation is busy")
+        return self.engine.try_transcribe(audio, self._voice_lang()).text
 
     def _ask_voice_name(self) -> None:
         example = commands.TEMPLATES.get(self._voice_lang(), commands.TEMPLATES["en"])
@@ -298,10 +317,17 @@ class App:
         table.update({a: p for a, p in (self.cfg.voice_phrases or {}).items() if a in table})
         CommandsDialog(self.root, table, self._sync_voice if first else None, first)
 
-    def _on_voice(self, action: str, phrase: str) -> None:
+    def _on_voice(self, action: str, phrase: str) -> bool | None:
         """A spoken command, from the listener thread."""
         sp = self.speaker
-        if action in ("dictate", "wake_dictate"):
+        if action == "wake_limited":
+            self._ui(self.tray.notify, "Wake word paused: too many activations")
+        elif action == "wake_rejected":
+            if not self.recorder.active:
+                self._show("wake word not confirmed", T.INK_DIM, 1200)
+        elif action in ("dictate", "wake_dictate"):
+            if action == "wake_dictate" and self.machine.recording:
+                return False
             if sp.state == "playing":
                 sp.pause()
             if self.machine.voice_start() is Action.START:
@@ -318,6 +344,8 @@ class App:
                 ends = next(iter(commands.DICTATING), "")
                 if ends and self.recorder.active:
                     self._show(f"listening - say '{ends}'", T.LIVE)
+                return self.recorder.active
+            return False
         elif action in ("done", "send"):
             if self._voice_dictation or self.machine.recording:
                 self._voice_send = action == "send"
