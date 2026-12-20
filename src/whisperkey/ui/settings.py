@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import ctypes
 import tkinter as tk
+from dataclasses import replace
 from tkinter import ttk
 
 from .. import commands
 from ..audio import list_devices
-from ..hotkeys import check_hotkey, pretty
+from ..hotkeys import check_hotkey, conflicts, pretty
 from . import theme as T
 from .keyfield import KeyField
 
@@ -305,7 +306,6 @@ class SettingsWindow:
                     cfg.tts_key, cfg.tts_prev_key, cfg.tts_next_key)
 
         keys = {name: field.get() for name, field in self.keyfields.items()}
-        used = [v for v in keys.values() if v]
         for name, value in keys.items():
             if not value and self.keyfields[name].optional:
                 continue
@@ -313,8 +313,9 @@ class SettingsWindow:
             if problem:
                 self.note.configure(text=f"{problem}", fg=T.FAIL)
                 return
-        if len(set(used)) != len(used):
-            self.note.configure(text="The same shortcut cannot do two jobs", fg=T.FAIL)
+        clashes = conflicts(replace(cfg, **keys))
+        if clashes:
+            self.note.configure(text=clashes[0], fg=T.FAIL)
             return
 
         mic = self.vars["input_device"].get()

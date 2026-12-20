@@ -89,7 +89,10 @@ def main(argv: list[str] | None = None) -> int:
         return _selftest(argv[i + 1], cfg)
 
     from .app import App
+    from .hotkeys import conflicts
 
+    for message in conflicts(cfg):
+        print(f"Warning: {message}", file=sys.stderr)
     App(cfg).run()
     return 0
 
