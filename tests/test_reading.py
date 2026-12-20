@@ -50,6 +50,11 @@ def test_clean_drops_inline_html_and_decodes_entities():
     assert clean("&amp; and &nbsp; x") == "& and x"
     assert clean("a < b and x<5, y > 2") == "a < b and x<5, y > 2"
     assert clean("go -> there") == "go, there"
+def test_clean_drops_angle_bracket_autolinks():
+    assert clean("see <https://x.com/a> now") == "see now"
+    assert clean("<mailto:hi@example.com>") == ""
+    assert clean("x <HTTP://Example.COM/path> y") == "x y"
+    assert clean("a < b and <span>tag</span>") == "a < b and tag"
 def test_clean_reads_image_alt_text_without_the_bang():
     assert clean("See ![diagram](a.png) here") == "See diagram here"
     assert clean("Logo: ![](logo.png) done") == "Logo: done"
