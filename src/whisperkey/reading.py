@@ -68,7 +68,7 @@ def chapters(raw: str) -> list[tuple[str, str]]:
         head = _HEADING.match(first)
         label = _LABEL.match(para)
         if head:
-            out.append([clean(head.group(1)), para.split("\n", 1)[1] if "\n" in para.strip() else ""])
+            out.append([clean(head.group(1)), para.lstrip().partition("\n")[2]])
             marked = True
         elif label:
             out.append([clean(label.group(1)), para[label.end():]])
