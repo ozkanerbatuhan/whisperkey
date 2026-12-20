@@ -15,7 +15,7 @@ _BLOCK_TAGS = frozenset(
 )
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _ESCAPED_OR_CODE = re.compile(
-    r"(`[^`]*`)|\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
+    r"(`[^`]*`)|\\([\n!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
 )
 
 
@@ -112,6 +112,9 @@ def clean(text: str) -> str:
     def _protect(match: re.Match[str]) -> str:
         if match.group(1) is not None:
             return match.group(1)
+        if match.group(2) == "\n":
+            # A Markdown hard break keeps the newline, not the backslash.
+            return "\n"
         idx = len(escaped)
         escaped.append(match.group(2))
         return f"{open_tok}{idx}{close_tok}"
