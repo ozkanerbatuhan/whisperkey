@@ -16,6 +16,9 @@ def clean(text: str) -> str:
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    # An angle-bracket autolink carries a scheme, so the tag rule ignores it
+    # and the URL rule would leave the closing ">" behind: drop the whole link.
+    text = re.sub(r"<(?:https?://|mailto:)[^>\s]+>", " ", text, flags=re.I)
     # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
     text = re.sub(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>", "", text)
     text = html.unescape(text).replace("\xa0", " ")
