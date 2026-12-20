@@ -260,14 +260,21 @@ HALLUCINATIONS = (
     "izlediğiniz için teşekkürler", "izlediğiniz için teşekkür ederim",
     "thanks for watching", "thank you for watching", "subtitles by the amara.org community",
 )
+_AUDIO_TAG = re.compile(r"(?:\[(?:music|müzik|blank_audio)\]|\((?:music|müzik)\))\Z", re.I)
 
 
 def drop_hallucinations(text: str) -> str:
-    """Remove a trailing subtitle credit / outro that Whisper made up."""
+    """Remove trailing audio markers, subtitle credits and outros invented by Whisper."""
     out = text.rstrip()
     changed = True
     while changed and out:
         changed = False
+        out = out.rstrip("♪♫ \t\r\n")
+        tag = _AUDIO_TAG.search(out)
+        if tag:
+            out = out[:tag.start()].rstrip()
+            changed = True
+            continue
         # Length-preserving foldings keep match offsets aligned with the original.
         turkish = out.replace("İ", "i").replace("I", "ı").lower().rstrip(" .!")
         english = out.replace("İ", "i").lower().rstrip(" .!")
