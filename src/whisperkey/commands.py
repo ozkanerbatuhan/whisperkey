@@ -14,6 +14,15 @@ import re
 import unicodedata
 from collections.abc import Iterator
 from difflib import SequenceMatcher
+from typing import TypedDict
+
+
+class PhraseRule(TypedDict):
+    phrase: str
+    whole_utterance: bool
+
+
+TemplatePhrase = str | PhraseRule
 
 # action -> phrase templates per language; {name} is the wake name the user
 # picks on first start. The language must match the Vosk model's.
@@ -21,8 +30,15 @@ TEMPLATES = {
     "pl": {
         "dictate": ["{name} dyktuj"],
         "read": ["{name} przeczytaj"],
-        "next": ["następny", "następny fragment"],
-        "prev": ["poprzedni rozdział", "poprzedni", "wróć"],
+        "next": [
+            {"phrase": "następny", "whole_utterance": True},
+            "następny fragment",
+        ],
+        "prev": [
+            "poprzedni rozdział",
+            {"phrase": "poprzedni", "whole_utterance": True},
+            {"phrase": "wróć", "whole_utterance": True},
+        ],
         "pause": ["zatrzymaj", "pauza", "{name} zatrzymaj"],
         "resume": ["wznów", "kontynuuj"],
         "done": ["{name} gotowe"],
@@ -62,7 +78,7 @@ DICTATING_ACTIONS = ("done", "send", "cancel")
 WAKE: dict[str, str] = {}
 READING: dict[str, str] = {}
 DICTATING: dict[str, str] = {}
-_LANGUAGE = "tr"
+_WHOLE_UTTERANCE: set[tuple[str, str]] = set()
 
 
 def language_of(model_path: str) -> str:
@@ -71,25 +87,47 @@ def language_of(model_path: str) -> str:
     return next((p for p in parts if p in TEMPLATES), "en")
 
 
+def _expanded(items: list[TemplatePhrase], name: str) -> list[tuple[str, bool]]:
+    name = norm(name)
+    expanded = []
+    for item in items:
+        if isinstance(item, str):
+            template, whole_utterance = item, False
+        else:
+            template, whole_utterance = item["phrase"], item["whole_utterance"]
+        if not name and "{name}" in template:
+            continue
+        expanded.append((norm(template.format(name=name)), whole_utterance))
+    return expanded
+
+
 def defaults(name: str, lang: str = "tr") -> dict[str, list[str]]:
     """Phrases for a wake name. Without a name, phrases that need one are left
     out - a bare "listen" would fire on every sentence that contains it."""
-    name = norm(name)
     table = TEMPLATES.get(lang, TEMPLATES["en"])
-    return {a: [norm(t.format(name=name)) for t in items if name or "{name}" not in t]
-            for a, items in table.items()}
+    return {action: [phrase for phrase, _ in _expanded(items, name)]
+            for action, items in table.items()}
 
 
 def configure(mapping: dict | None = None, name: str = "", lang: str = "tr") -> None:
     """Load phrases: the language's templates with `name`, then overrides
     (action -> list of phrases) from the config."""
-    global _LANGUAGE
+    global _WHOLE_UTTERANCE
 
-    _LANGUAGE = lang if lang in TEMPLATES else "en"
+    template = TEMPLATES.get(lang, TEMPLATES["en"])
     table = defaults(name, lang)
+    whole_utterance = {
+        (phrase, action)
+        for action, items in template.items()
+        for phrase, required in _expanded(items, name) if required
+    }
     for action, items in (mapping or {}).items():
         if action in table:
             table[action] = [norm(p) for p in items if norm(p)]
+    configured = {
+        (phrase, action) for action, items in table.items() for phrase in items
+    }
+    _WHOLE_UTTERANCE = whole_utterance & configured
     for target, actions in ((WAKE, WAKE_ACTIONS), (READING, READING_ACTIONS),
                             (DICTATING, DICTATING_ACTIONS)):
         target.clear()
@@ -208,14 +246,14 @@ def intent(text: str, state: str) -> str | None:
         want = [w for w in phrase.split() if w not in names]
         if not want or len(want) <= best_len:
             continue
-        if _LANGUAGE == "pl" and action in {"next", "prev"} and len(want) == 1:
-            if len(words) != 1 or similar(want[0], words[0]) < 0.75:
-                continue
+        whole_utterance = (phrase, action) in _WHOLE_UTTERANCE
+        if whole_utterance and len(words) != len(want):
+            continue
         i = 0
         for w in words:
             if i < len(want) and similar(want[i], w) >= 0.75:
                 i += 1
-        if i == len(want):
+        if i == len(want) and (not whole_utterance or i == len(words)):
             best, best_len = action, len(want)
     return best
 

@@ -135,6 +135,24 @@ def test_polish_commands_and_normal_sentence():
         commands.configure(name="dayı", lang="tr")
 
 
+def test_whole_utterance_template_rule_is_language_agnostic(monkeypatch):
+    template = {action: list(items) for action, items in commands.TEMPLATES["en"].items()}
+    template["next"] = [
+        {"phrase": "advance", "whole_utterance": True},
+        "next part",
+    ]
+    monkeypatch.setitem(commands.TEMPLATES, "xx", template)
+    commands.configure(name="Jarvis", lang="xx")
+    try:
+        from whisperkey.commands import intent
+
+        assert intent("advance", "reading") == "next"
+        assert intent("please advance", "reading") is None
+        assert intent("please read the next part", "reading") == "next"
+    finally:
+        commands.configure(name="dayı", lang="tr")
+
+
 def test_turkish_and_english_intent_matching_is_unchanged():
     from whisperkey.commands import intent
 
