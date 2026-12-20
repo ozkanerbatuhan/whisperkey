@@ -127,3 +127,14 @@ def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
 def test_leading_newline_does_not_repeat_heading_in_body():
     raw = "\n## Title\nbody text.\n\n## Two\nmore."
     assert chapters(raw) == [("Title", "body text."), ("Two", "more.")]
+
+
+def test_clean_reads_links_whose_url_contains_parentheses():
+    assert clean("[Foo](https://en.wikipedia.org/wiki/Foo_(bar)) end") == "Foo end"
+    assert clean("See [a](http://x/a(b)c(d)) and [b](http://y)") == "See a and b"
+    assert clean("![diagram](img_(1).png) here") == "diagram here"
+    assert clean('[a](http://x "title (v2)") b') == "a b"
+    # Ordinary links, titles and unbalanced parentheses behave as before.
+    assert clean('[link](http://x "title") and [b](<http://y>)') == "link and b"
+    assert clean("[a](unbalanced ( b") == "[a](unbalanced ( b"
+    assert clean("[a]() b") == "[a]() b"
