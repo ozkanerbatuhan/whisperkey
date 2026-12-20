@@ -1,0 +1,56 @@
+import importlib
+import json
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def config_cls(tmp_path, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
+        patch.setenv("WHISPERKEY_HOME", str(tmp_path))
+        from whisperkey import config
+
+        # load and save bind their default paths when the class is defined.
+        importlib.reload(config)
+        assert config.CONFIG_PATH == tmp_path / "config.json"
+        yield config.Config
+    importlib.reload(config)
+
+
+def test_missing_file_uses_defaults(config_cls):
+    assert config_cls.load() == config_cls()
+
+
+def test_invalid_json_uses_defaults(config_cls, tmp_path):
+    (tmp_path / "config.json").write_text('{"language":', encoding="utf-8")
+    assert config_cls.load() == config_cls()
+
+
+def test_unknown_setting_survives_edit(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"language": "fr", "future": {"enabled": true}}', encoding="utf-8")
+    settings = config_cls.load()
+    assert settings.language == "fr"
+
+    settings.language = "de"
+    settings.save()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["language"] == "de"
+    assert saved["future"] == {"enabled": True}
+
+
+def test_wrong_type_does_not_discard_other_settings(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"beam_size": "bad", "language": "fr"}', encoding="utf-8")
+    assert config_cls.load().language == "fr"
+
+
+def test_save_and_reload(config_cls, tmp_path):
+    settings = config_cls(language="tr", voice_phrases={"stop": ["dur", "bitir"]})
+    settings.save()
+
+    saved = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
+    assert saved["voice_phrases"] == settings.voice_phrases
+    assert config_cls.load() == settings

@@ -50,6 +50,27 @@ def test_clean_strips_paired_markers_around_text():
     )
     assert clean("**speech_rms** and _my_config_file_") == "speech rms and my config file"
 
+def test_read_aloud_keeps_abbreviations_with_their_continuation():
+    assert sentences("See e.g. the README. Dr. Smith wrote v1.2 notes.") == [
+        "See e.g. the README.", "Dr. Smith wrote v1.2 notes.",
+    ]
+    assert sentences("Mr. and Mrs. Smith, i.e. our hosts. Tea vs. coffee, etc. today?") == [
+        "Mr. and Mrs. Smith, i.e. our hosts.", "Tea vs. coffee, etc. today?",
+    ]
+
+
+def test_read_aloud_keeps_turkish_abbreviations_and_initials():
+    assert sentences("Örn. Dr. İ. A. Yılmaz vb. kişiler. Bitti!") == [
+        "Örn. Dr. İ. A. Yılmaz vb. kişiler.", "Bitti!",
+    ]
+    assert sentences("Listen (örn.  A. Kaya). Next.") == ["Listen (örn.  A. Kaya).", "Next."]
+
+
+def test_abbreviations_do_not_hide_line_breaks_or_other_boundaries():
+    assert sentences("Dr.\nNext line: NASA. Done? Yes; OK!") == [
+        "Dr.", "Next line:", "NASA.", "Done?", "Yes;", "OK!",
+    ]
+
 
 def test_whisper_outro_is_dropped():
     from whisperkey.reading import drop_hallucinations
