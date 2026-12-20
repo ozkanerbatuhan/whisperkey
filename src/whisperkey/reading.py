@@ -12,6 +12,8 @@ def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
+    # Images before links: the link rule would leave the leading "!" behind.
+    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"https?://\S+", " ", text)
