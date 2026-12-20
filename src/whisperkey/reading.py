@@ -9,6 +9,9 @@ import html
 import re
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_ESCAPED_OR_CODE = re.compile(
+    r"(`[^`]*`)|\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
+)
 
 
 def _without_fences(text: str) -> str:
@@ -85,6 +88,24 @@ def clean(text: str) -> str:
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
+    # Protect backslash-escaped ASCII punctuation outside inline code spans
+    # so markdown cleanup and emphasis rules leave the literal character intact.
+    escaped: list[str] = []
+    open_tok = "\ue000"
+    while open_tok in text:
+        open_tok += "\ue000"
+    close_tok = "\ue001"
+    while close_tok in text:
+        close_tok += "\ue001"
+
+    def _protect(match: re.Match[str]) -> str:
+        if match.group(1) is not None:
+            return match.group(1)
+        idx = len(escaped)
+        escaped.append(match.group(2))
+        return f"{open_tok}{idx}{close_tok}"
+
+    text = _ESCAPED_OR_CODE.sub(_protect, text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
     text = re.sub(r"^([ \t]*(?:[-*+]|\d+\.)[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)
@@ -98,6 +119,12 @@ def clean(text: str) -> str:
         emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
         text = re.sub(emphasis, r"\2", text)
     text = re.sub(r"\s*(→|->|=>)\s*", ", ", text)
+    if escaped:
+        text = re.sub(
+            rf"{open_tok}(\d+){close_tok}",
+            lambda m: escaped[int(m.group(1))],
+            text,
+        )
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
