@@ -20,6 +20,12 @@ def test_headings_become_chapters_and_code_is_dropped():
     assert "x = 1" not in got[0][1]
 
 
+def test_heading_after_leading_newline_is_not_read_twice():
+    got = chapters("\n## Title\nbody text.\n\n## Two\nmore.")
+    assert got == [("Title", "body text."), ("Two", "more.")]
+    assert chapters("\n\n\n## Title\nbody text.") == [("Title", "body text.")]
+
+
 def test_unmarked_paragraphs_each_become_a_chapter():
     got = chapters("One two three four five six.\n\nSecond.")
     assert got[0][0] == "One two three four five…"

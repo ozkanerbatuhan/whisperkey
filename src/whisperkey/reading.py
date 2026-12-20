@@ -64,11 +64,13 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     out: list[list[str]] = []          # [title, body]
     marked = False
     for para in re.split(r"\n\s*\n", raw):
-        first = para.lstrip().splitlines()[0] if para.strip() else ""
+        stripped = para.lstrip()
+        first = stripped.splitlines()[0] if stripped else ""
         head = _HEADING.match(first)
         label = _LABEL.match(para)
         if head:
-            out.append([clean(head.group(1)), para.split("\n", 1)[1] if "\n" in para.strip() else ""])
+            body = stripped.split("\n", 1)[1] if "\n" in stripped else ""
+            out.append([clean(head.group(1)), body])
             marked = True
         elif label:
             out.append([clean(label.group(1)), para[label.end():]])
