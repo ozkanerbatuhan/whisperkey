@@ -40,6 +40,11 @@ def test_clean_drops_inline_html_and_decodes_entities():
     assert clean("&amp; and &nbsp; x") == "& and x"
     assert clean("a < b and x<5, y > 2") == "a < b and x<5, y > 2"
     assert clean("go -> there") == "go, there"
+def test_clean_reads_image_alt_text_without_the_bang():
+    assert clean("See ![diagram](a.png) here") == "See diagram here"
+    assert clean("Logo: ![](logo.png) done") == "Logo: done"
+    assert clean("Build [![passing](badge.svg)](http://ci) ok") == "Build passing ok"
+    assert clean("Wow! [link](http://x)") == "Wow! link"
 
 
 def test_clean_separates_identifier_words_inside_and_outside_backticks():
@@ -91,3 +96,15 @@ def test_whisper_outro_is_dropped():
     assert drop_hallucinations("Thanks for watching!") == ""
     assert drop_hallucinations("Tamam. İzlediğiniz için teşekkürler.") == "Tamam."
     assert drop_hallucinations("altyazıyı açar mısın") == "altyazıyı açar mısın"
+
+
+def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
+    from whisperkey.reading import drop_hallucinations
+
+    assert drop_hallucinations("Hello. THANKS FOR WATCHING") == "Hello."
+    assert drop_hallucinations("OK. SUBTITLES BY THE AMARA.ORG COMMUNITY") == "OK."
+    assert drop_hallucinations("Bunu yarın yaparız. ALTYAZI M.K.") == "Bunu yarın yaparız."
+    assert drop_hallucinations("Tamam. İZLEDİĞİNİZ İÇİN TEŞEKKÜRLER") == "Tamam."
+def test_leading_newline_does_not_repeat_heading_in_body():
+    raw = "\n## Title\nbody text.\n\n## Two\nmore."
+    assert chapters(raw) == [("Title", "body text."), ("Two", "more.")]
