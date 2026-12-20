@@ -56,6 +56,18 @@ def test_reference_definitions_do_not_become_chapters():
     assert chapters(raw) == [("See the manual.", "See the manual.")]
 
 
+def test_clean_drops_indented_code_blocks():
+    assert clean("text\n\n    x = 1\n    y = 2\n\nafter") == "text\n\nafter"
+    assert clean("\tx = 1\n\nafter") == "after"
+    # A list continuation is indented but not preceded by a blank line.
+    assert clean("- item\n    more text") == "item\n more text"
+
+
+def test_chapters_drop_indented_code_blocks():
+    got = chapters("Intro text.\n\n    x = 1\n    y = 2\n\n## Real\nbody")
+    assert [t for t, _ in got] == ["Intro text.", "Real"]
+
+
 def test_clean_drops_task_list_checkboxes():
     assert clean("- [ ] todo item\n- [x] done") == "todo item\ndone"
     assert clean("* [X] upper\n1. [ ] numbered") == "upper\nnumbered"

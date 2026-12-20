@@ -9,9 +9,30 @@ import html
 import re
 
 
+def _drop_indented_code(text: str) -> str:
+    """Drop CommonMark indented code: 4+ spaces or a tab after a blank line."""
+    lines = text.split("\n")
+    kept: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        indented = bool(line.strip()) and bool(re.match(r"^(?: {4}|\t)", line))
+        if indented and (not kept or not kept[-1].strip()):
+            # The block runs until a non-blank line indented less than 4 spaces.
+            while i < len(lines) and (
+                not lines[i].strip() or re.match(r"^(?: {4}|\t)", lines[i])
+            ):
+                i += 1
+            continue
+        kept.append(line)
+        i += 1
+    return "\n".join(kept)
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = _drop_indented_code(text)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
@@ -102,6 +123,7 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     The title is the heading/label, else the first words of the text.
     """
     raw = re.sub(r"```.*?```", " ", raw, flags=re.S)
+    raw = _drop_indented_code(raw)
     out: list[list[str]] = []          # [title, body]
     marked = False
     for para in re.split(r"\n\s*\n", raw):
