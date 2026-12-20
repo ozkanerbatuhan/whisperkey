@@ -14,8 +14,8 @@
 
 ### 2. Read-aloud polish
 
-- Only one official Turkish Piper voice exists (`tr_TR-dfki-medium`); try
-  community voices or a second engine for languages where Piper is thin.
+- Whisperkey currently uses `tr_TR-dfki-medium`; test other available
+  Turkish Piper voices (`fahrettin`, `fettah`) and community voices.
 - What gets read is a first cut (`reading.clean`): code blocks, tables and
   links are dropped. Tune it from real listening.
 - Seeking lands on the start of a sentence; mid-sentence seeking would need
@@ -43,7 +43,7 @@ Whisper (~670 MB RAM, ~2.2 GB VRAM) loaded and paste room noise.
 ### Read aloud (text to speech)
 
 The other direction: a key reads a text file aloud with a local
-[Piper](https://github.com/OHF-Voice/piper1-gpl) voice, in the same process
+[Piper]\(https\://github.com/OHF-Voice/piper1-gpl) voice, in the same process
 and the same overlay as dictation.
 
 - Measured first: edge-tts (Microsoft's online voices) sounded best but
