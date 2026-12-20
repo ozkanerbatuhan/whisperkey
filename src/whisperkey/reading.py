@@ -16,6 +16,10 @@ def clean(text: str) -> str:
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
+    # Checkbox and footnote syntax first, while the list markers they hang on are still there.
+    text = re.sub(r"^([ \t]*(?:[-*+]|\d+\.)[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)
+    text = re.sub(r"^[ \t]*\[\^[^\]\s]+\]:[ \t]*", "", text, flags=re.M)
+    text = re.sub(r"\[\^[^\]\s]+\]", "", text)
     text = re.sub(r"^\s*(#+|>|[-*+]|\d+\.)\s+", "", text, flags=re.M)
     # Speak each word in an identifier before looking for surrounding emphasis.
     text = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", text)
