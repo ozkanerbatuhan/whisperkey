@@ -31,6 +31,19 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_thematic_breaks_are_silent_and_do_not_create_chapters():
+    for rule in ("---", "****", "___", "  - - -  ", "*\t*\t*", "_  _ _"):
+        raw = f"one\n\n{rule}\n\ntwo"
+        assert clean(raw).split() == ["one", "two"]
+        assert chapters(raw) == [("one", "one"), ("two", "two")]
+
+
+def test_clean_keeps_heading_text_and_literal_markers():
+    assert clean("Title\n---\nBody.") == "Title\nBody."
+    assert clean("one\r\n* * *\r\ntwo") == "one\ntwo"
+    assert clean("--\n-_*\nleft --- right\n***bold***") == "--\n-_*\nleft --- right\nbold"
+
+
 def test_clean_reads_reference_links_without_their_definitions():
     assert clean("see [docs][1] now\n\n[1]: https://x.com") == "see docs now"
     raw = (
@@ -54,6 +67,18 @@ def test_clean_keeps_footnote_text_and_ordinary_brackets_next_to_references():
 def test_reference_definitions_do_not_become_chapters():
     raw = "See [the manual][m].\n\n[m]: <guide> 'Read this'\n[extra]: /docs (Another title)"
     assert chapters(raw) == [("See the manual.", "See the manual.")]
+
+
+def test_clean_drops_indented_code_blocks():
+    assert clean("text\n\n    x = 1\n    y = 2\n\nafter") == "text\n\nafter"
+    assert clean("\tx = 1\n\nafter") == "after"
+    # A list continuation is indented but not preceded by a blank line.
+    assert clean("- item\n    more text") == "item\n more text"
+
+
+def test_chapters_drop_indented_code_blocks():
+    got = chapters("Intro text.\n\n    x = 1\n    y = 2\n\n## Real\nbody")
+    assert [t for t, _ in got] == ["Intro text.", "Real"]
 
 
 def test_clean_drops_task_list_checkboxes():
@@ -198,4 +223,27 @@ def test_clean_drops_setext_underlines():
     assert clean("Title\n-----\nbody") == "Title\nbody"
     assert clean("Title\n=====\n\nbody") == "Title\n\nbody"
     # A "---" alone after a blank line is a thematic break, not an underline.
-    assert clean("one\n\n---\n\ntwo") == "one\n\n---\n\ntwo"
+    assert clean("one\n\n---\n\ntwo").split() == ["one", "two"]
+
+
+def test_tilde_fence_hides_headings_and_ends_at_a_longer_fence():
+    raw = "## Plan\n\nStart.\n  ~~~py\n\n## Hidden\n\ncode\n~~~~  \n## Result\nDone."
+    assert chapters(raw) == [("Plan", "Start."), ("Result", "Done.")]
+    assert clean("~~~\nx = 1\n~~~\nafter") == "after"
+
+
+def test_only_a_matching_fence_on_its_own_line_closes_code():
+    raw = "````md\r\n```\r\n~~~\r\n```` more\r\nstill code\r\n````\r\nafter"
+    assert clean(raw) == "after"
+
+
+def test_unclosed_fences_hide_the_rest_of_a_partial_reply():
+    for fence in ("```py", "~~~~"):
+        raw = f"text\n{fence}\nx = 1\n\n## Hidden\nmore code"
+        assert clean(raw) == "text"
+        assert chapters(raw) == [("text", "text")]
+
+
+def test_inline_markers_do_not_swallow_following_lines():
+    assert "still here" in clean("before ~~~ example\nstill here")
+    assert "still here" in clean("```inline```\nstill here")

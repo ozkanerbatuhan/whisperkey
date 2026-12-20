@@ -8,15 +8,62 @@ from __future__ import annotations
 import html
 import re
 
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _without_fences(text: str) -> str:
+    """Skip fenced code, including a final block still being streamed."""
+    kept = []
+    opening = ""
+    for line in text.splitlines(keepends=True):
+        match = _FENCE.match(line.rstrip("\r\n"))
+        if match:
+            marker, rest = match.groups()
+            if opening:
+                # Shorter runs and other marker types can be examples inside code.
+                if marker.startswith(opening) and not rest.strip(" \t"):
+                    opening = ""
+                    kept.append("\n")
+                continue
+            if marker[0] == "~" or "`" not in rest:
+                opening = marker
+                continue
+        if not opening:
+            kept.append(line)
+    return "".join(kept)
+
+
+def _drop_indented_code(text: str) -> str:
+    """Drop CommonMark indented code: 4+ spaces or a tab after a blank line."""
+    lines = text.split("\n")
+    kept: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        indented = bool(line.strip()) and bool(re.match(r"^(?: {4}|\t)", line))
+        if indented and (not kept or not kept[-1].strip()):
+            # The block runs until a non-blank line indented less than 4 spaces.
+            while i < len(lines) and (
+                not lines[i].strip() or re.match(r"^(?: {4}|\t)", lines[i])
+            ):
+                i += 1
+            continue
+        kept.append(line)
+        i += 1
+    return "\n".join(kept)
+
 
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
-    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = _without_fences(text)
+    text = _drop_indented_code(text)
     text = _drop_setext_underlines(text)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    # Match a whole break before list cleanup can turn "* * *" into "* *".
+    text = re.sub(r"^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*(?:\n|$)", "", text, flags=re.M)
     # A reference definition can contain a URL or an angle-bracketed path.
     # Remove it before stripping either, leaving [^note]: lines for the footnote rule.
     text = re.sub(
@@ -121,7 +168,8 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     label ("**Speed:** ..."). Without either, every paragraph is a chapter.
     The title is the heading/label, else the first words of the text.
     """
-    raw = re.sub(r"```.*?```", " ", raw, flags=re.S)
+    raw = _without_fences(raw)
+    raw = _drop_indented_code(raw)
     out: list[list[str]] = []          # [title, body]
     marked = False
     for para in re.split(r"\n\s*\n", raw):
