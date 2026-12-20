@@ -95,7 +95,61 @@ def test_close_session_phrase():
 def test_language_from_model_folder():
     assert commands.language_of("voices/vosk-model-small-tr-0.3") == "tr"
     assert commands.language_of("voices/vosk-model-small-en-us-0.15") == "en"
+    assert commands.language_of("voices/vosk-model-small-pl-0.22") == "pl"
     assert commands.language_of("voices/vosk-model-small-de-0.15") == "en"
+
+
+def test_polish_commands_and_normal_sentence():
+    from whisperkey import commands
+    from whisperkey.commands import intent
+
+    commands.configure(name="komputer", lang="pl")
+    try:
+        assert phrases("idle")["komputer dyktuj"] == "dictate"
+        assert phrases("idle")["komputer przeczytaj"] == "read"
+        assert phrases("idle")["komputer zamknij"] == "close"
+        assert phrases("dictating")["komputer gotowe"] == "done"
+        assert phrases("dictating")["komputer wyślij"] == "send"
+        assert phrases("dictating")["komputer anuluj"] == "cancel"
+        assert phrases("reading")["następny"] == "next"
+        assert phrases("reading")["poprzedni"] == "prev"
+        assert phrases("reading")["zatrzymaj"] == "pause"
+        assert phrases("reading")["wznów"] == "resume"
+
+        assert intent("następny", "reading") == "next"
+        assert intent("komputer dyktuj", "idle") == "dictate"
+        assert intent("komputer przeczytaj", "idle") == "read"
+        assert intent("komputer zamknij sesję", "idle") == "close"
+        assert intent("komputer gotowe", "dictating") == "done"
+        assert intent("komputer wyślij", "dictating") == "send"
+        assert intent("komputer anuluj", "dictating") == "cancel"
+        assert intent("następny fragment", "reading") == "next"
+        assert intent("poprzedni rozdział", "reading") == "prev"
+        assert intent("zatrzymaj czytanie", "reading") == "pause"
+        assert intent("wznów czytanie", "reading") == "resume"
+        assert intent("następny przystanek jest za pięć minut", "reading") is None
+        assert intent("poprzedni autobus już odjechał", "reading") is None
+        assert intent("następny", "idle") is None
+        assert intent("dzisiejsza pogoda jest dobra", "idle") is None
+    finally:
+        commands.configure(name="dayı", lang="tr")
+
+
+def test_turkish_and_english_intent_matching_is_unchanged():
+    from whisperkey.commands import intent
+
+    try:
+        commands.configure(name="dayı", lang="tr")
+        assert intent("dayı bir önceki bölüme dön", "reading") == "prev"
+        assert intent("sonraki bölüm", "reading") == "next"
+        assert intent("sonraki", "idle") is None
+
+        commands.configure(name="Jarvis", lang="en")
+        assert intent("Jarvis go back one chapter", "reading") == "prev"
+        assert intent("please read the next part", "reading") == "next"
+        assert intent("the weather is nice", "idle") is None
+    finally:
+        commands.configure(name="dayı", lang="tr")
 
 
 def test_split_wake_word_still_counts():
