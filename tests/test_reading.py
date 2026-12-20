@@ -31,6 +31,13 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_reads_image_alt_text_without_the_bang():
+    assert clean("See ![diagram](a.png) here") == "See diagram here"
+    assert clean("Logo: ![](logo.png) done") == "Logo: done"
+    assert clean("Build [![passing](badge.svg)](http://ci) ok") == "Build passing ok"
+    assert clean("Wow! [link](http://x)") == "Wow! link"
+
+
 def test_clean_separates_identifier_words_inside_and_outside_backticks():
     assert clean("Set `speech_rms` to 450 and see my_config_file.") == (
         "Set speech rms to 450 and see my config file."
