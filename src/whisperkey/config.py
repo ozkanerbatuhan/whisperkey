@@ -117,6 +117,8 @@ class Config:
             return cfg
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("expected a JSON object")
         except Exception as exc:
             print(f"[warning] could not read config.json ({exc}); using defaults")
             return cfg

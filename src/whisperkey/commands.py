@@ -12,11 +12,24 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterator
 from difflib import SequenceMatcher
 
 # action -> phrase templates per language; {name} is the wake name the user
 # picks on first start. The language must match the Vosk model's.
 TEMPLATES = {
+    "pl": {
+        "dictate": ["{name} dyktuj"],
+        "read": ["{name} przeczytaj"],
+        "next": ["następny", "następny fragment"],
+        "prev": ["poprzedni rozdział", "poprzedni", "wróć"],
+        "pause": ["zatrzymaj", "pauza", "{name} zatrzymaj"],
+        "resume": ["wznów", "kontynuuj"],
+        "done": ["{name} gotowe"],
+        "send": ["{name} wyślij"],
+        "cancel": ["{name} anuluj"],
+        "close": ["{name} zamknij", "{name} zamknij sesję"],
+    },
     "tr": {
         "dictate": ["{name} dinle"],
         "read": ["{name} oku"],
@@ -49,6 +62,7 @@ DICTATING_ACTIONS = ("done", "send", "cancel")
 WAKE: dict[str, str] = {}
 READING: dict[str, str] = {}
 DICTATING: dict[str, str] = {}
+_LANGUAGE = "tr"
 
 
 def language_of(model_path: str) -> str:
@@ -69,6 +83,9 @@ def defaults(name: str, lang: str = "tr") -> dict[str, list[str]]:
 def configure(mapping: dict | None = None, name: str = "", lang: str = "tr") -> None:
     """Load phrases: the language's templates with `name`, then overrides
     (action -> list of phrases) from the config."""
+    global _LANGUAGE
+
+    _LANGUAGE = lang if lang in TEMPLATES else "en"
     table = defaults(name, lang)
     for action, items in (mapping or {}).items():
         if action in table:
@@ -106,12 +123,29 @@ def grammar(state: str) -> list[str]:
     return [*phrases(state), *names, "[unk]"]
 
 
+def _words(text: str) -> Iterator[tuple[int, str]]:
+    """Yield each word with its starting offset so strip_tail can slice the original."""
+    start = None
+    for i, char in enumerate(text):
+        if char.isalnum() or char == "_":
+            if start is None:
+                start = i
+        elif start is not None:
+            # Vowel signs can continue a word but should not start one on their own.
+            if unicodedata.category(char).startswith("M"):
+                continue
+            yield start, text[start:i]
+            start = None
+    if start is not None:
+        yield start, text[start:]
+
+
 def norm(text: str) -> str:
     """Lowercase, Turkish-aware, punctuation and accents of i folded."""
     text = text.replace("İ", "i").replace("I", "ı").lower()
     text = unicodedata.normalize("NFC", text)
     text = text.replace("i̇", "i")
-    return " ".join(re.findall(r"\w+", text))
+    return " ".join(word for _, word in _words(text))
 
 
 def similar(a: str, b: str) -> float:
@@ -174,6 +208,9 @@ def intent(text: str, state: str) -> str | None:
         want = [w for w in phrase.split() if w not in names]
         if not want or len(want) <= best_len:
             continue
+        if _LANGUAGE == "pl" and action in {"next", "prev"} and len(want) == 1:
+            if len(words) != 1 or similar(want[0], words[0]) < 0.75:
+                continue
         i = 0
         for w in words:
             if i < len(want) and similar(want[i], w) >= 0.75:
@@ -206,15 +243,15 @@ def echoed(command: str, playing_text: str) -> bool:
 
 def strip_tail(text: str) -> str:
     """Drop the closing command ("Dayı tamam") that Whisper also transcribed."""
-    words = list(re.finditer(r"\w+", text))
+    words = list(_words(text))
     for phrase in sorted(DICTATING, key=lambda p: -len(p.split())):
         want = phrase.split()
         if len(words) < len(want):
             continue
         tail = words[-len(want):]
-        if all(similar(w, m.group()) >= MIN_SIMILARITY
-               for w, m in zip(want, tail, strict=True)):
-            return text[:tail[0].start()].rstrip(" \t,;:-")
+        if all(similar(w, word) >= MIN_SIMILARITY
+               for w, (_, word) in zip(want, tail, strict=True)):
+            return text[:tail[0][0]].rstrip(" \t,;:-")
     return text
 
 

@@ -290,3 +290,16 @@ def test_clean_preserves_literal_backslashes_at_line_ends():
     assert clean("first\\\\\\\nsecond") == "first\\\nsecond"
     assert clean("before `a\\\nb` after") == "before a\\\nb after"
     assert clean("last\\") == "last\\"
+
+
+def test_clean_strips_nested_blockquotes():
+    assert clean("> > quoted reply\n>> also nested") == "quoted reply\nalso nested"
+    assert clean("  >\t>deep\n>\n> last") == "deep\n\nlast"
+    assert clean("> ordinary quote\nnext line") == "ordinary quote\nnext line"
+
+
+def test_clean_keeps_literal_greater_than_characters():
+    assert clean("value > 2 and 4 >> 1") == "value > 2 and 4 >> 1"
+    assert clean(r"\> escaped") == "> escaped"
+    assert clean("`>` literal") == "> literal"
+    assert clean("`>>` literal") == ">> literal"
