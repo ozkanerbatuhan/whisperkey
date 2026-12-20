@@ -1,6 +1,7 @@
 import importlib
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -65,3 +66,44 @@ def test_save_and_reload(config_cls, tmp_path):
     saved = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
     assert saved["voice_phrases"] == settings.voice_phrases
     assert config_cls.load() == settings
+
+
+def test_save_twice_replaces_config_without_temp_files(config_cls, tmp_path):
+    path = tmp_path / "nested" / "settings.json"
+    settings = config_cls(language="en")
+    settings.save(path)
+    settings.language = "tr"
+    settings.save(path)
+
+    assert config_cls.load(path) == settings
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_failed_replace_preserves_previous_config(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    config_cls(language="fr").save()
+    original = path.read_bytes()
+
+    with patch("os.replace", side_effect=PermissionError("file locked")):
+        with pytest.raises(PermissionError, match="file locked"):
+            config_cls(language="de").save()
+
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_incomplete_write_preserves_previous_config(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    config_cls(language="fr").save()
+    original = path.read_bytes()
+
+    def fail_write(data, stream, **kwargs):
+        stream.write('{"language":')
+        raise OSError("disk full")
+
+    with patch("json.dump", side_effect=fail_write):
+        with pytest.raises(OSError, match="disk full"):
+            config_cls(language="de").save()
+
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
