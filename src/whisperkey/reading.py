@@ -106,12 +106,16 @@ def drop_hallucinations(text: str) -> str:
     changed = True
     while changed and out:
         changed = False
-        # length-preserving lowercase (str.lower turns İ into two characters)
-        low = out.replace("İ", "i").replace("I", "ı").lower().rstrip(" .!")
+        # Length-preserving foldings keep match offsets aligned with the original.
+        turkish = out.replace("İ", "i").replace("I", "ı").lower().rstrip(" .!")
+        english = out.replace("İ", "i").lower().rstrip(" .!")
         for h in HALLUCINATIONS:
             h = h.rstrip(" .!")
-            if low.endswith(h) and (len(low) == len(h) or not low[-len(h) - 1].isalnum()):
-                out = out[: len(low) - len(h)].rstrip(" ,;:-")
+            if any(
+                low.endswith(h) and (len(low) == len(h) or not low[-len(h) - 1].isalnum())
+                for low in (turkish, english)
+            ):
+                out = out[: len(turkish) - len(h)].rstrip(" ,;:-")
                 changed = True
                 break
     return out
