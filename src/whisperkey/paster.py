@@ -18,6 +18,8 @@ _k32.GlobalAlloc.restype = ctypes.c_void_p
 _k32.GlobalLock.restype = ctypes.c_void_p
 _k32.GlobalLock.argtypes = [ctypes.c_void_p]
 _k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+_k32.GlobalFree.argtypes = [ctypes.c_void_p]
+_k32.GlobalFree.restype = ctypes.c_void_p
 _u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
 _u32.SetClipboardData.restype = ctypes.c_void_p
 _u32.GetClipboardData.restype = ctypes.c_void_p
@@ -59,10 +61,21 @@ def set_text(text: str) -> bool:
         handle = _k32.GlobalAlloc(GMEM_MOVEABLE, size)
         if not handle:
             return False
-        ptr = _k32.GlobalLock(ctypes.c_void_p(handle))
-        ctypes.memmove(ptr, ctypes.byref(buf), size)
-        _k32.GlobalUnlock(ctypes.c_void_p(handle))
-        return bool(_u32.SetClipboardData(CF_UNICODETEXT, ctypes.c_void_p(handle)))
+        owned_by_clipboard = False
+        try:
+            ptr = _k32.GlobalLock(ctypes.c_void_p(handle))
+            if not ptr:
+                return False
+            try:
+                ctypes.memmove(ptr, ctypes.byref(buf), size)
+            finally:
+                _k32.GlobalUnlock(ctypes.c_void_p(handle))
+            owned_by_clipboard = bool(_u32.SetClipboardData(CF_UNICODETEXT, ctypes.c_void_p(handle)))
+            return owned_by_clipboard
+        finally:
+            if not owned_by_clipboard:
+                # Windows takes ownership of handle only when SetClipboardData succeeds.
+                _k32.GlobalFree(ctypes.c_void_p(handle))
     finally:
         _u32.CloseClipboard()
 
