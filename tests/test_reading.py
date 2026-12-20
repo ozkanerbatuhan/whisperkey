@@ -80,3 +80,8 @@ def test_whisper_outro_is_dropped():
     assert drop_hallucinations("Thanks for watching!") == ""
     assert drop_hallucinations("Tamam. İzlediğiniz için teşekkürler.") == "Tamam."
     assert drop_hallucinations("altyazıyı açar mısın") == "altyazıyı açar mısın"
+
+
+def test_leading_newline_does_not_repeat_heading_in_body():
+    raw = "\n## Title\nbody text.\n\n## Two\nmore."
+    assert chapters(raw) == [("Title", "body text."), ("Two", "more.")]
