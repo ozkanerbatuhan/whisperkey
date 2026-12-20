@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterator
 from difflib import SequenceMatcher
 
 # action -> phrase templates per language; {name} is the wake name the user
@@ -106,12 +107,29 @@ def grammar(state: str) -> list[str]:
     return [*phrases(state), *names, "[unk]"]
 
 
+def _words(text: str) -> Iterator[tuple[int, str]]:
+    """Yield each word with its starting offset so strip_tail can slice the original."""
+    start = None
+    for i, char in enumerate(text):
+        if char.isalnum() or char == "_":
+            if start is None:
+                start = i
+        elif start is not None:
+            # Vowel signs can continue a word but should not start one on their own.
+            if unicodedata.category(char).startswith("M"):
+                continue
+            yield start, text[start:i]
+            start = None
+    if start is not None:
+        yield start, text[start:]
+
+
 def norm(text: str) -> str:
     """Lowercase, Turkish-aware, punctuation and accents of i folded."""
     text = text.replace("İ", "i").replace("I", "ı").lower()
     text = unicodedata.normalize("NFC", text)
     text = text.replace("i̇", "i")
-    return " ".join(re.findall(r"\w+", text))
+    return " ".join(word for _, word in _words(text))
 
 
 def similar(a: str, b: str) -> float:
@@ -206,15 +224,15 @@ def echoed(command: str, playing_text: str) -> bool:
 
 def strip_tail(text: str) -> str:
     """Drop the closing command ("Dayı tamam") that Whisper also transcribed."""
-    words = list(re.finditer(r"\w+", text))
+    words = list(_words(text))
     for phrase in sorted(DICTATING, key=lambda p: -len(p.split())):
         want = phrase.split()
         if len(words) < len(want):
             continue
         tail = words[-len(want):]
-        if all(similar(w, m.group()) >= MIN_SIMILARITY
-               for w, m in zip(want, tail, strict=True)):
-            return text[:tail[0].start()].rstrip(" \t,;:-")
+        if all(similar(w, word) >= MIN_SIMILARITY
+               for w, (_, word) in zip(want, tail, strict=True)):
+            return text[:tail[0][0]].rstrip(" \t,;:-")
     return text
 
 

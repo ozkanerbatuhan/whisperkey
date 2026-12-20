@@ -9,6 +9,23 @@ from whisperkey.commands import accept, echoed, grammar, phrases, strip_tail  # 
 commands.configure(name="dayı", lang="tr")
 
 
+def test_norm_keeps_combining_marks_attached_to_words():
+    assert commands.norm("सुनो, रुको।") == "सुनो रुको"
+    assert commands.norm("किताब") != commands.norm("कतब")
+    assert commands.norm("İSTANBUL, IŞIK!") == "istanbul ışık"
+    assert commands.norm("e\u0301coute\tarrête") == "écoute arrête"
+    assert commands.norm("\u0301 ... ⭐️") == ""
+
+
+def test_hindi_closing_command_matches_and_leaves_original_text_intact():
+    commands.configure({"done": ["सुनो रुको"]})
+    try:
+        assert phrases("dictating")["सुनो रुको"] == "done"
+        assert strip_tail("मेरा संदेश। सुनो, रुको।") == "मेरा संदेश।"
+    finally:
+        commands.configure(name="dayı", lang="tr")
+
+
 def test_reading_words_only_while_reading():
     assert "sonraki" not in phrases("idle")
     assert "sonraki" in phrases("reading")
