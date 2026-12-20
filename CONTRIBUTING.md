@@ -3,6 +3,8 @@
 Thanks for taking a look. This is a small project — one file per concern, no
 framework — so most changes stay local.
 
+Participation in this project is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Getting set up
 
 ```bash
