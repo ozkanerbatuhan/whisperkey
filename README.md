@@ -15,6 +15,8 @@ Local, offline, free. No account, no API key, nothing leaves the machine.
 [![Platform: Windows](https://img.shields.io/badge/platform-windows-lightgrey.svg)](#requirements)
 [![Good first issues](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
+<img src="docs/demo.gif" width="720" alt="holding F9 in a terminal: the overlay listens, transcribes, and the spoken sentence is pasted at the prompt">
+
 </div>
 
 ---

@@ -8,7 +8,6 @@ from __future__ import annotations
 import html
 import re
 
-
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
@@ -41,13 +40,27 @@ def clean(text: str) -> str:
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    # A reference definition can contain a URL or an angle-bracketed path.
+    # Remove it before stripping either, leaving [^note]: lines for the footnote rule.
+    text = re.sub(
+        r"^[ \t]*\[(?!\^)[^\[\]\n]+\]:[ \t]*(?:<[^<>\n]*>|[^\s<>]+)"
+        r"""(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^\n)]*\)))?[ \t]*(?:\n|$)""",
+        "", text, flags=re.M,
+    )
+    # An angle-bracket autolink carries a scheme, so the tag rule ignores it
+    # and the URL rule would leave the closing ">" behind: drop the whole link.
+    text = re.sub(r"<(?:https?://|mailto:)[^>\s]+>", " ", text, flags=re.I)
     # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
     text = re.sub(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>", "", text)
     text = html.unescape(text).replace("\xa0", " ")
     # Images before links: the link rule would leave the leading "!" behind.
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    # The destination may hold one level of balanced parentheses, as in Wikipedia URLs.
+    destination = r"(?:[^()]|\([^()]*\))"
+    text = re.sub(r"!\[([^\]]*)\]\(" + destination + r"*\)", r"\1", text)
+    # A link needs a destination; an image may have an empty one, as before.
+    text = re.sub(r"\[([^\]]+)\]\(" + destination + r"+\)", r"\1", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
+    text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
@@ -65,7 +78,11 @@ def clean(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
-_ABBREVIATIONS = {"e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn."}
+_ABBREVIATIONS = {
+    "e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn.",
+    "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
+    "doç.", "bkz.", "yy.", "sn.",
+}
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
 _CLOSERS = "\"'”’)]}"
 
@@ -81,8 +98,12 @@ def sentences(text: str) -> list[str]:
                 continue
             if word.endswith("."):
                 word = word.lstrip("([\"'“‘")
-                if (
-                    word.lower() in _ABBREVIATIONS
+                lower = word.lower()
+                if lower == "no.":
+                    if re.match(r"\d", line[token.end():].lstrip()):
+                        continue
+                elif (
+                    lower in _ABBREVIATIONS
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
                 ):
