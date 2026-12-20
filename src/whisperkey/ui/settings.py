@@ -227,6 +227,9 @@ class SettingsWindow:
         self._section("Voice commands")
         self._check("voice", "Listen for spoken commands (the microphone stays open)",
                     cfg.voice)
+        self._check("wake_enabled", "Start dictation with a wake word (microphone stays open)",
+                    cfg.wake_word.get("enabled", False))
+        self._entry("wake_phrase", "Wake word or phrase", cfg.wake_word.get("phrase", ""), 16)
         self._entry("voice_name", "Wake name", cfg.voice_name, 16)
         self._entry("voice_silence", "Silence that ends dictation (s)", cfg.voice_silence, 10)
         self._entry("voice_target", "Type into session (empty = paste)", cfg.voice_target)
@@ -316,6 +319,13 @@ class SettingsWindow:
         if len(set(used)) != len(used):
             self.note.configure(text="The same shortcut cannot do two jobs", fg=T.FAIL)
             return
+
+        wake_phrase = commands.norm(self.vars["wake_phrase"].get())
+        wake_enabled = bool(self.vars["wake_enabled"].get())
+        if wake_enabled and not wake_phrase:
+            self.note.configure(text="Enter a wake word or phrase", fg=T.FAIL)
+            return
+        cfg.wake_word = {**cfg.wake_word, "enabled": wake_enabled, "phrase": wake_phrase}
 
         mic = self.vars["input_device"].get()
         cfg.input_device = "" if mic == DEFAULT_MIC else mic

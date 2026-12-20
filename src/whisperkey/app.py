@@ -231,7 +231,10 @@ class App:
         return commands.language_of(self.cfg.voice_model)
 
     def _sync_voice(self) -> None:
-        """Start or stop the always-on listener to match `cfg.voice`."""
+        """Start or stop the always-on listener for commands or a wake word."""
+        wake = self.cfg.wake_word
+        phrase = commands.norm(wake.get("phrase", "")) if wake.get("enabled") else ""
+        listening = self.cfg.voice or bool(phrase)
         commands.configure(self.cfg.voice_phrases, self.cfg.voice_name, self._voice_lang())
         if self.cfg.voice and not self.cfg.voice_name:
             # no built-in wake word: ask for one first, then show the commands
@@ -239,7 +242,7 @@ class App:
                 self._onboarding = True
                 self._ui(self._ask_voice_name)
             return
-        if self.cfg.voice and self.listener is None:
+        if listening and self.listener is None:
             self.speaker.warm()
             self.listener = Listener(str(_data_path(self.cfg.voice_model)), self._on_voice,
                                      log_path=str(DATA_DIR / "voice-log.jsonl"),
@@ -247,14 +250,19 @@ class App:
                                      if self.cfg.voice_transcript else None,
                                      command_model=self.cfg.voice_command_model,
                                      model_dir=str(MODEL_DIR), language=self._voice_lang(),
-                                     command_device=self.cfg.voice_command_device)
+                                     command_device=self.cfg.voice_command_device,
+                                     wake_phrase=phrase, voice_commands=self.cfg.voice)
             self.speaker.tap = self.listener.feed_far
             self.listener.start()
-            self.listener.warm_command_model()
-        elif not self.cfg.voice and self.listener is not None:
+            if self.cfg.voice:
+                self.listener.warm_command_model()
+        elif not listening and self.listener is not None:
             self.speaker.tap = None
             self.listener.stop()
             self.listener = None
+        elif self.listener is not None:
+            self.listener.wake_phrase = phrase
+            self.listener.voice_commands = self.cfg.voice
 
     def _ask_voice_name(self) -> None:
         example = commands.TEMPLATES.get(self._voice_lang(), commands.TEMPLATES["en"])
@@ -266,6 +274,7 @@ class App:
         if not name:                    # cancelled: voice commands stay off
             self.cfg.voice = False
             self.cfg.save()
+            self._sync_voice()
             self.tray.refresh()
             if self.panel.visible:
                 self.panel.refresh()
@@ -293,7 +302,8 @@ class App:
                 self._voice_started = time.monotonic()
                 self._start()
                 ends = next(iter(commands.DICTATING), "")
-                self._show(f"listening - say '{ends}'", T.LIVE)
+                if ends and self.recorder.active:
+                    self._show(f"listening - say '{ends}'", T.LIVE)
         elif action in ("done", "send"):
             if self._voice_dictation or self.machine.recording:
                 self._voice_send = action == "send"

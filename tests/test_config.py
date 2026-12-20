@@ -65,3 +65,11 @@ def test_save_and_reload(config_cls, tmp_path):
     saved = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))
     assert saved["voice_phrases"] == settings.voice_phrases
     assert config_cls.load() == settings
+
+
+def test_wake_word_defaults_and_round_trip(config_cls):
+    settings = config_cls.load()
+    assert settings.wake_word == {"enabled": False, "phrase": ""}
+    settings.wake_word = {"enabled": True, "phrase": "hey whisper"}
+    settings.save()
+    assert config_cls.load().wake_word == settings.wake_word

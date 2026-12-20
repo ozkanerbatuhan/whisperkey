@@ -193,7 +193,7 @@ a small [Vosk](https://alphacephei.com/vosk/) model listens for a handful of
 phrases. Nothing else is transcribed or kept; Whisper only starts when you ask
 it to.
 
-There is no built-in wake word. The first time voice commands are turned on,
+The first time voice commands are turned on,
 whisperkey asks for a **name** to answer to, then shows the command list (also
 in the tray panel later). Every command that could fire by accident starts
 with that name. Phrase templates exist for Polish, Turkish and English and
@@ -270,6 +270,17 @@ window instead.
   ~2 MB, the command Whisper (`base`, CPU) a few hundred MB; listening uses
   about 8 % of one CPU core. The whole tray process sits around 700 MB with
   voice commands on (300 MB without the second stage). No GPU needed.
+
+**Wake word for dictation.** In **Settings → Voice commands**, enable the
+wake word and enter a phrase known to your Vosk model (for an English model,
+for example, "hey whisper"). Alternatively, set
+`"wake_word": {"enabled": true, "phrase": "hey whisper"}` in `config.json`
+and restart. The default is disabled. This starts the voice listener even
+without the Voice commands switch. Say the phrase, wait for the recording
+indicator, then dictate. Silence or the configured finish/send commands end
+the recording as usual. Set a wake name or custom command phrases to use
+spoken finish/send commands, and set `voice_target` to empty to paste into
+the focused window.
 
 **Setup.**
 

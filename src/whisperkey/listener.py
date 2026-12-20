@@ -44,8 +44,11 @@ CAPTURE_MAX = 5.0                   # s, longest command sentence
 class Listener:
     def __init__(self, model_path: str, on_command, device=None, log_path=None,
                  transcript_dir=None, command_model: str = "", model_dir=None,
-                 language: str = "tr", command_device: str = "cpu"):
+                 language: str = "tr", command_device: str = "cpu", wake_phrase: str = "",
+                 voice_commands: bool = True):
         self.model_path = model_path
+        self.wake_phrase = wake_phrase
+        self.voice_commands = voice_commands
         # second stage: a small Whisper on the CPU reads the sentence after
         # the wake name ("" = first stage only)
         self.command_model = command_model
@@ -119,6 +122,32 @@ class Listener:
         except queue.Full:
             pass                                # recognizer fell behind; drop
 
+    def _wake_grammar(self) -> list[str]:
+        if self.wake_phrase and self.state != "dictating":
+            return [self.wake_phrase, "[unk]"]
+        return []
+
+    def _command_grammar(self, state: str) -> list[str]:
+        if self.voice_commands:
+            return commands.grammar(state)
+        # A wake-only listener still needs the spoken dictation controls.
+        return [*(p for p, action in commands.DICTATING.items()
+                  if state == "dictating" or action == "send"), "[unk]"]
+
+    @staticmethod
+    def _wake_recognizer(factory, model, grammar):
+        return factory(model, RATE, json.dumps(grammar, ensure_ascii=False)) if grammar else None
+
+    def _listen_for_wake(self, recognizer, chunk: bytes) -> bool:
+        if not self._wake_grammar() or recognizer is None:
+            return False
+        if recognizer.AcceptWaveform(chunk):
+            text = json.loads(recognizer.Result()).get("text", "")
+            if text == self.wake_phrase:
+                self.on_command("dictate", text)
+                return True
+        return False
+
     def _run(self) -> None:
         from livekit import rtc
         from vosk import KaldiRecognizer, Model, SetLogLevel
@@ -127,6 +156,8 @@ class Listener:
         model = Model(self.model_path)
         free = KaldiRecognizer(model, RATE)
         gram = None
+        wake = None
+        wake_grammar = []
         # auto gain: a command said from across the room arrives several times
         # quieter than one said into the microphone
         apm = rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True,
@@ -172,11 +203,22 @@ class Listener:
                 continue
             chunk, batch = b"".join(batch), []
 
-            if self._grammar_state != self.state or gram is None:
-                gram = KaldiRecognizer(model, RATE, json.dumps(commands.grammar(self.state),
+            grammar_state = (self.state, self.voice_commands)
+            if self._grammar_state != grammar_state or gram is None:
+                gram = KaldiRecognizer(model, RATE, json.dumps(self._command_grammar(self.state),
                                                               ensure_ascii=False))
                 gram.SetWords(True)
-                self._grammar_state = self.state
+                self._grammar_state = grammar_state
+
+            wanted = self._wake_grammar()
+            if wanted != wake_grammar:
+                # Keep the wake search separate from the existing command vocabulary.
+                wake = self._wake_recognizer(KaldiRecognizer, model, wanted)
+                wake_grammar = wanted
+            woke = self._listen_for_wake(wake, chunk)
+            if woke:
+                self._pending = self._capture = self._capture_done = None
+                gram.Reset()
 
             free_final = free.AcceptWaveform(chunk)
             if free_final:
@@ -196,16 +238,17 @@ class Listener:
                     self._partial = partial
                     if partial:
                         self.last_speech = time.monotonic()
-            if gram.AcceptWaveform(chunk):
+            if not woke and gram.AcceptWaveform(chunk):
                 result = json.loads(gram.Result())
                 text = result.get("text", "")
                 if self._capture is not None:
                     pass                        # the second stage is already listening
-                elif (self.command_model and self.state != "dictating"
+                elif (self.voice_commands and self.command_model and self.state != "dictating"
                         and commands.addresses_me(text)):
                     # "<name> ...": hand the sentence to Whisper (second stage)
                     self._start_capture(result)
-                elif text in commands.phrases(self.state):
+                elif (text in commands.phrases(self.state)
+                      and (self.voice_commands or text in commands.DICTATING)):
                     # the grammar recognizer finishes first; give the free one a
                     # moment to finish the same words before judging
                     self._pending = (time.monotonic(), result)
