@@ -31,6 +31,25 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_drops_definition_list_markers():
+    assert clean("Latency\n: the time until the first word appears") == (
+        "Latency\nthe time until the first word appears"
+    )
+    assert clean("Term\n: first definition\n: second definition") == (
+        "Term\nfirst definition\nsecond definition"
+    )
+    assert clean("Term\n:   definition") == "Term\ndefinition"
+
+
+def test_clean_keeps_colons_outside_definition_lists():
+    assert clean(": leading colon") == ": leading colon"
+    assert clean("Term\n\n: after a blank line") == "Term\n\n: after a blank line"
+    assert clean("Term\n:literal") == "Term\n:literal"
+    assert clean("Term: definition") == "Term: definition"
+    assert clean("Term\n\\: escaped colon") == "Term\n: escaped colon"
+    assert clean("Term\n`: inline code`") == "Term\n: inline code"
+
+
 def test_ordered_lists_accept_parentheses_and_periods():
     for delimiter in (")", "."):
         assert clean(f"1{delimiter} first\n2{delimiter} second") == "first\nsecond"
