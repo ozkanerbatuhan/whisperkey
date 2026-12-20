@@ -59,7 +59,9 @@ def test_wrong_type_does_not_discard_other_settings(config_cls, tmp_path):
 
 
 def test_save_and_reload(config_cls, tmp_path):
-    settings = config_cls(language="tr", voice_phrases={"stop": ["dur", "bitir"]})
+    settings = config_cls(language="tr", voice_phrases={"stop": ["dur", "bitir"]},
+                          output_target="claude", claude_folder="projects",
+                          claude_protocol_check=False)
     settings.save()
 
     saved = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))

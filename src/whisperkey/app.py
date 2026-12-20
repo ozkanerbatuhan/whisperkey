@@ -21,7 +21,7 @@ from pathlib import Path
 
 import keyboard
 
-from . import commands, console
+from . import commands, console, output
 from .audio import MicError, Recorder
 from .config import DATA_DIR, MODEL_DIR, Config
 from .engine_proc import EngineProxy
@@ -429,20 +429,15 @@ class App:
             print(f"[{result.language}] {result.text}   "
                   f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
 
-            if voice and self.cfg.voice_target:
-                # hands-free: typed into the session that answered last, in the
-                # background - focus, keyboard and mouse stay with whatever you do
-                ok, label = self._deliver_to_session(result.text, send)
-            elif copy_only:
-                ok = clip_only(result.text)
-                label = "copied" if ok else "clipboard locked"
-            else:
-                ok = paste(result.text, self.cfg.paste_keys, self.cfg.restore_clipboard)
-                label = self._preview(result.text) if ok else "clipboard locked"
-                if ok and send:
-                    time.sleep(0.15)    # let the paste land before Enter
-                    keyboard.send("enter")
-                    label = f"sent: {label}"
+            ok, label, foreground_pasted = output.deliver(
+                result.text, self.cfg, paste, clip_only, self._deliver_to_session,
+                voice=voice, send=send, copy_only=copy_only,
+            )
+            if foreground_pasted and send:
+                time.sleep(0.15)    # let the paste land before Enter
+                keyboard.send("enter")
+                label = f"sent: {label or self._preview(result.text)}"
+            label = label or self._preview(result.text)
             if ok:
                 self._beep("done")
                 self._show(label, T.DONE, 1100)
@@ -464,6 +459,7 @@ class App:
                     self._beep("done")
                     self._show("sent", T.DONE, 900)
             else:
+                # A Claude launch may still fail and need session delivery.
                 self._send_pending = True
 
     def _deliver_to_session(self, text: str, send: bool) -> tuple[bool, str]:
