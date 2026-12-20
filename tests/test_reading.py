@@ -31,6 +31,16 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_drops_task_list_checkboxes():
+    assert clean("- [ ] todo item\n- [x] done") == "todo item\ndone"
+    assert clean("* [X] upper\n1. [ ] numbered") == "upper\nnumbered"
+    assert clean("Keep [x] in a sentence") == "Keep [x] in a sentence"
+
+
+def test_clean_drops_footnote_markers_and_keeps_their_text():
+    assert clean("Note[^1] here.\n\n[^1]: footnote") == "Note here.\n\nfootnote"
+    assert clean("Named[^src] ref.\n[^src]: The source.") == "Named ref.\nThe source."
+    assert clean("Plain [link](http://x) stays") == "Plain link stays"
 def test_clean_drops_inline_html_and_decodes_entities():
     assert clean("Line one<br>two <b>bold</b>") == "Line one\ntwo bold"
     assert clean("a<br/>b<BR />c") == "a\nb\nc"
