@@ -183,6 +183,18 @@ def test_whisper_outro_is_dropped():
     assert drop_hallucinations("altyazıyı açar mısın") == "altyazıyı açar mısın"
 
 
+def test_whisper_music_and_silence_markers_are_dropped_only_at_the_end():
+    from whisperkey.reading import drop_hallucinations
+
+    for marker in ("♪", "♫♪ ♫", "[Music]", "(MUSIC)", "[müzik]", "(MÜZİK)", "[blank_audio]"):
+        assert drop_hallucinations(marker) == ""
+        assert drop_hallucinations(f"OK. {marker}  ") == "OK."
+    assert drop_hallucinations("Hello. ♪ [Music] (Music)♫ [BLANK_AUDIO]") == "Hello."
+    assert drop_hallucinations("Hello. [Music] Thanks for watching!") == "Hello."
+    assert drop_hallucinations("Play [Music] ♪ now") == "Play [Music] ♪ now"
+    assert drop_hallucinations("I like music") == "I like music"
+
+
 def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
     from whisperkey.reading import drop_hallucinations
 
