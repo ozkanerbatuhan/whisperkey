@@ -43,7 +43,11 @@ def clean(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
-_ABBREVIATIONS = {"e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn."}
+_ABBREVIATIONS = {
+    "e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn.",
+    "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
+    "doç.", "bkz.", "yy.", "sn.",
+}
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
 _CLOSERS = "\"'”’)]}"
 
@@ -59,8 +63,12 @@ def sentences(text: str) -> list[str]:
                 continue
             if word.endswith("."):
                 word = word.lstrip("([\"'“‘")
-                if (
-                    word.lower() in _ABBREVIATIONS
+                lower = word.lower()
+                if lower == "no.":
+                    if re.match(r"\d", line[token.end():].lstrip()):
+                        continue
+                elif (
+                    lower in _ABBREVIATIONS
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
                 ):

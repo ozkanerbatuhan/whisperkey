@@ -138,3 +138,15 @@ def test_clean_reads_links_whose_url_contains_parentheses():
     assert clean('[link](http://x "title") and [b](<http://y>)') == "link and b"
     assert clean("[a](unbalanced ( b") == "[a](unbalanced ( b"
     assert clean("[a]() b") == "[a]() b"
+def test_titles_and_reference_abbreviations_stay_with_their_text():
+    assert sentences("Prof. Smith came. Ok.") == ["Prof. Smith came.", "Ok."]
+    assert sentences("Doç. Dr. Ali geldi. Tamam.") == ["Doç. Dr. Ali geldi.", "Tamam."]
+    assert sentences("Bkz. bölüm 3. Son.") == ["Bkz. bölüm 3.", "Son."]
+    assert sentences("Approx. 5 items. Fig. 2 shows it.") == [
+        "Approx. 5 items.", "Fig. 2 shows it.",
+    ]
+
+
+def test_no_is_an_abbreviation_only_before_a_number():
+    assert sentences("No. 5 is here. Yes.") == ["No. 5 is here.", "Yes."]
+    assert sentences("No. I won't.") == ["No.", "I won't."]
