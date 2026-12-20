@@ -99,6 +99,8 @@ def clean(text: str) -> str:
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     text = re.sub(r"https?://\S+", " ", text)
+    # Require a dotted host after www. and skip both sides of email addresses.
+    text = re.sub(r"(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w\S*", " ", text, flags=re.I)
     # Protect backslash-escaped ASCII punctuation outside inline code spans
     # so markdown cleanup and emphasis rules leave the literal character intact.
     escaped: list[str] = []

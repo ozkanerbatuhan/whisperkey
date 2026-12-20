@@ -207,6 +207,17 @@ def test_leading_newline_does_not_repeat_heading_in_body():
     assert chapters(raw) == [("Title", "body text."), ("Two", "more.")]
 
 
+def test_clean_drops_bare_www_addresses():
+    assert clean("see www.example.com/docs now") == "see now"
+    assert clean("WWW.Example.org?q=1 and https://example.org") == "and"
+
+
+def test_clean_keeps_email_addresses_and_filenames():
+    text = "mail me@www.example.com or www.team.dev@example.com about notes.txt"
+    assert clean(text) == text
+    assert clean("open www.txt") == "open www.txt"
+
+
 def test_clean_reads_links_whose_url_contains_parentheses():
     assert clean("[Foo](https://en.wikipedia.org/wiki/Foo_(bar)) end") == "Foo end"
     assert clean("See [a](http://x/a(b)c(d)) and [b](http://y)") == "See a and b"
