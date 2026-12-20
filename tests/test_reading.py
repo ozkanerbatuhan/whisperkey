@@ -89,3 +89,6 @@ def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
     assert drop_hallucinations("OK. SUBTITLES BY THE AMARA.ORG COMMUNITY") == "OK."
     assert drop_hallucinations("Bunu yarın yaparız. ALTYAZI M.K.") == "Bunu yarın yaparız."
     assert drop_hallucinations("Tamam. İZLEDİĞİNİZ İÇİN TEŞEKKÜRLER") == "Tamam."
+def test_leading_newline_does_not_repeat_heading_in_body():
+    raw = "\n## Title\nbody text.\n\n## Two\nmore."
+    assert chapters(raw) == [("Title", "body text."), ("Two", "more.")]
