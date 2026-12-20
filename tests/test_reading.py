@@ -268,3 +268,13 @@ def test_block_tags_separate_words():
 
 def test_inline_tags_keep_word_parts_together():
     assert clean("<b>bold</b>er and <em>fast</em>est") == "bolder and fastest"
+
+
+def test_clean_unescapes_ascii_punctuation_without_treating_it_as_markup():
+    assert clean(r"a \*literal\* star") == "a *literal* star"
+    assert clean(r"\_not italic\_ and \#not heading") == "_not italic_ and #not heading"
+    assert clean(r"\# Heading text") == "# Heading text"
+    assert clean(r"**bold** and \*literal\*") == "bold and *literal*"
+    assert clean(r"a \\*bold* b") == r"a \bold b"
+    assert clean(r"C:\Users\name") == r"C:\Users\name"
+    assert clean(r"see `a\*b` and \*c\*") == r"see a\*b and *c*"
