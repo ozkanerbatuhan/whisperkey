@@ -124,6 +124,8 @@ def clean(text: str) -> str:
     text = _ESCAPED_OR_CODE.sub(_protect, text)
     # Strip only quote markers on the current line, before unwrapping inline code.
     text = re.sub(r"^[ \t]*(?:>[ \t]*)+", "", text, flags=re.M)
+    # A definition marker needs a non-empty preceding line; keep standalone colons.
+    text = re.sub(r"(?<=\S)([ \t]*\n):[ \t]+", r"\1", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
     list_marker = r"(?:[-*+]|\d+[.)])"
