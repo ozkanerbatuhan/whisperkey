@@ -40,6 +40,7 @@ CAPTURE_BEFORE = 2.5                # s of audio kept from before the name was r
 CAPTURE_GRACE = 1.5                 # s to start talking after a bare name
 CAPTURE_PAUSE = 0.8                 # s of quiet that ends the command sentence
 WAKE_PRE_ROLL = 1.0
+WAKE_CHECK_LIMIT_FACTOR = 4
 WAKE_TAIL = 0.3                    # exclude the trigger’s final syllable
 CAPTURE_MAX = 5.0                   # s, longest command sentence
 
@@ -60,7 +61,9 @@ class Listener:
         self.wake_window = wake_window
         self.wake_max_duration = wake_max_duration
         self._wakes: deque = deque()
+        self._wake_attempts: deque = deque()
         self._wake_warned = False
+        self._wake_attempts_warned = False
         self._wake_check = None
         self._wake_buffer = None
         # second stage: a small Whisper on the CPU reads the sentence after
@@ -169,7 +172,7 @@ class Listener:
                 return False
             try:
                 heard = future.result()
-                if commands.similar(phrase, heard) < self.wake_similarity:
+                if commands.phrase_similarity(phrase, heard, self.language) < self.wake_similarity:
                     self._log("wake_rejected", heard, phrase)
                     self.on_command("wake_rejected", phrase)
                     return False
@@ -184,8 +187,10 @@ class Listener:
         final = recognizer.AcceptWaveform(chunk)
         result = recognizer.Result() if final else recognizer.PartialResult()
         text = json.loads(result).get("text" if final else "partial", "")
-        if text != self.wake_phrase:
+        text = " ".join(word for word in text.split() if word != "[unk]")
+        if f" {self.wake_phrase} " not in f" {text} ":
             return False
+        text = self.wake_phrase
         recognizer.Reset()
         while self._wakes and now - self._wakes[0] >= self.wake_window:
             self._wakes.popleft()
@@ -196,11 +201,23 @@ class Listener:
                 self.on_command("wake_limited", text)
             return False
         self._wake_warned = False
+        while self._wake_attempts and now - self._wake_attempts[0] >= self.wake_window:
+            self._wake_attempts.popleft()
+        if (self.verify_wake is not None
+                and len(self._wake_attempts) >= self.wake_limit * WAKE_CHECK_LIMIT_FACTOR):
+            if not self._wake_attempts_warned:
+                self._wake_attempts_warned = True
+                self._log("wake_check_limit", text)
+                self.on_command("wake_check_limited", text)
+            return False
+        self._wake_attempts_warned = False
         self.wake_started = now
         self.wake_last_speech = None
         if self.verify_wake is None:
             return self._dispatch_wake(text, now, self.wake_pre_roll())
 
+        # Count every attempt, including failed and cancelled checks, to bound engine use.
+        self._wake_attempts.append(now)
         # Keep processing microphone frames while the shared engine verifies.
         self._pending = self._capture = self._capture_done = None
         self._wake_buffer = self.wake_pre_roll()
@@ -239,7 +256,7 @@ class Listener:
 
     def _wake_speech(self, text: str) -> None:
         # Short words after the trigger can fall inside its acoustic tail.
-        remaining = commands.strip_head(text, self.wake_phrase)
+        remaining = commands.strip_head(text, self.wake_phrase, self.wake_similarity, self.language)
         if self.state == "dictating" and remaining and remaining != text:
             self.wake_last_speech = time.monotonic()
 
@@ -350,11 +367,11 @@ class Listener:
                     if partial:
                         self._wake_speech(partial)
                         self.last_speech = time.monotonic()
-            if not woke and gram.AcceptWaveform(chunk) and self._wake_buffer is None:
+            if not woke and gram.AcceptWaveform(chunk):
                 result = json.loads(gram.Result())
                 text = result.get("text", "")
-                if self._capture is not None:
-                    pass                        # the second stage is already listening
+                if self._wake_buffer is not None or self._capture is not None:
+                    pass  # avoid running a competing command during verification or capture
                 elif (self.voice_commands and self.command_model and self.state != "dictating"
                         and commands.addresses_me(text)):
                     # "<name> ...": hand the sentence to Whisper (second stage)

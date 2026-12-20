@@ -74,9 +74,9 @@ def language_of(model_path: str) -> str:
 def defaults(name: str, lang: str = "tr") -> dict[str, list[str]]:
     """Phrases for a wake name. Without a name, phrases that need one are left
     out - a bare "listen" would fire on every sentence that contains it."""
-    name = norm(name)
+    name = norm(name, lang)
     table = TEMPLATES.get(lang, TEMPLATES["en"])
-    return {a: [norm(t.format(name=name)) for t in items if name or "{name}" not in t]
+    return {a: [norm(t.format(name=name), lang) for t in items if name or "{name}" not in t]
             for a, items in table.items()}
 
 
@@ -140,16 +140,35 @@ def _words(text: str) -> Iterator[tuple[int, str]]:
         yield start, text[start:]
 
 
-def norm(text: str) -> str:
+def norm(text: str, lang: str | None = None) -> str:
     """Lowercase, Turkish-aware, punctuation and accents of i folded."""
-    text = text.replace("İ", "i").replace("I", "ı").lower()
+    if (lang or _LANGUAGE) == "tr":
+        text = text.replace("İ", "i").replace("I", "ı")
+    text = text.lower()
     text = unicodedata.normalize("NFC", text)
     text = text.replace("i̇", "i")
     return " ".join(word for _, word in _words(text))
 
 
-def similar(a: str, b: str) -> float:
-    return SequenceMatcher(None, norm(a), norm(b)).ratio()
+def similar(a: str, b: str, lang: str | None = None) -> float:
+    return SequenceMatcher(None, norm(a, lang), norm(b, lang)).ratio()
+
+
+def phrase_similarity(phrase: str, text: str, lang: str | None = None) -> float:
+    """Compare nearby word window lengths, allowing merged or split words."""
+    phrase = norm(phrase, lang)
+    size = len(phrase.split())
+    words = norm(text, lang).split()
+    if not size:
+        return 0.0
+    best = 0.0
+    joined = phrase.replace(" ", "")
+    for length in range(max(1, size - 1), size + 2):
+        for i in range(len(words) - length + 1):
+            window = " ".join(words[i:i + length])
+            best = max(best, SequenceMatcher(None, phrase, window).ratio(),
+                       SequenceMatcher(None, joined, window.replace(" ", "")).ratio())
+    return best
 
 
 def accept(command: str, confidences: list[float], free_text: str) -> bool:
@@ -241,15 +260,21 @@ def echoed(command: str, playing_text: str) -> bool:
     return bool(playing_text) and f" {norm(command)} " in f" {norm(playing_text)} "
 
 
-def strip_head(text: str, phrase: str) -> str:
+def strip_head(text: str, phrase: str, threshold: float = 0.6,
+               lang: str | None = None) -> str:
     """Remove a matching wake phrase at the beginning of a transcript."""
-    want = norm(phrase).split()
+    want = norm(phrase, lang).split()
     words = list(_words(text))
-    if not want or len(words) < len(want):
+    if not want or not words:
         return text
-    if [norm(word) for _, word in words[:len(want)]] != want:
+    # Prefer the shorter prefix on ties to avoid consuming dictation words.
+    scores = [similar(phrase, " ".join(word for _, word in words[:length]), lang)
+              for length in range(1, min(len(want), len(words)) + 1)]
+    best = max(scores)
+    if best < threshold:
         return text
-    return text[words[len(want)][0]:] if len(words) > len(want) else ""
+    length = scores.index(best) + 1
+    return text[words[length][0]:] if len(words) > length else ""
 
 
 def strip_tail(text: str) -> str:

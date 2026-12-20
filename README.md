@@ -286,11 +286,13 @@ spoken finish/send commands, and set `voice_target` to empty to paste into
 the focused window.
 
 By default, the existing Whisper engine verifies the Vosk wake phrase against
-the recent microphone buffer before starting dictation. The normalized text
+the recent microphone buffer before starting dictation. The closest word window in the normalized text,
+allowing for merged, split or missing words,
 must reach a similarity of 0.6; a busy engine or failed verification rejects
 the wake. Speech during verification is buffered. At most three wakes are
 allowed in a rolling ten-minute window; further wakes are ignored until the
-oldest expires, with one warning. These controls can be changed in
+oldest expires, with one warning. Verification attempts have a separate limit
+of four times the successful wake limit (including rejected attempts), with one warning when reached. These controls can be changed in
 Settings → Voice commands. F9 remains available throughout.
 
 **Setup.**

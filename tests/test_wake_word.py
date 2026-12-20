@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, Mock
 
@@ -36,7 +37,7 @@ def test_wake_grammar(listener_class):
     ("hey whisper", "hey whisper", "reading", True),
     ("hey whisper", "hey whisper", "dictating", False),
     ("hey whisper", "hello whisper", "idle", False),
-    ("hey whisper", "[unk] hey whisper", "idle", False),
+    ("hey whisper", "[unk] hey whisper [unk]", "idle", True),
     ("", "hey whisper", "idle", False),
 ])
 def test_wake_dispatch(listener_class, phrase, text, state, starts):
@@ -78,6 +79,7 @@ def app_module(monkeypatch, listener_class):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module.commands, "configure", Mock())
     monkeypatch.setattr(listener_class, "start", Mock())
+    monkeypatch.setattr(listener_class, "warm_command_model", Mock())
     return module
 
 
@@ -191,7 +193,11 @@ def test_f9_toggle_ignores_wake_timeouts(recording_app):
     ("Hey, whisper! Write a note.", "Write a note."),
     ("hey whisper", ""),
     ("Say hey whisper again.", "Say hey whisper again."),
-    ("Hey whispering.", "Hey whispering."),
+    ("Hey, wisper! Write a note.", "Write a note."),
+    ("Whisper, an email", "an email"),
+    ("Hey whisper send it", "send it"),
+    ("Hey, wisper! hello", "hello"),
+    ("Good morning.", "Good morning."),
 ])
 def test_strip_wake_prefix(text, expected):
     from whisperkey.commands import strip_head
@@ -212,7 +218,13 @@ def test_short_speech_after_trigger_counts(recording_app):
     app._stop.assert_called_once()
 
 
-def test_worker_strips_only_wake_jobs(recording_app, app_module):
+@pytest.mark.parametrize("heard, expected", [
+    ("Hey whisper, hello.", "hello."),
+    ("Whisper, an email", "an email"),
+    ("Hey whisper send it", "send it"),
+    ("Hey, wisper! hello", "hello"),
+])
+def test_worker_strips_only_wake_jobs(recording_app, app_module, heard, expected):
     import queue
 
     app, _ = recording_app
@@ -223,18 +235,22 @@ def test_worker_strips_only_wake_jobs(recording_app, app_module):
         app.jobs.put((object(), False, bool(wake), False, wake))
     app.jobs.put((None, False, False, False, ""))
     app.engine.transcribe.side_effect = [
-        Mock(text="Hey whisper, hello.", language="en", audio_sec=1.0, elapsed=1.0),
-        Mock(text="Hey whisper, hello.", language="en", audio_sec=1.0, elapsed=1.0),
+        Mock(text=heard, language="en", audio_sec=1.0, elapsed=1.0),
+        Mock(text=heard, language="en", audio_sec=1.0, elapsed=1.0),
     ]
     app._worker()
     assert [call.args[0] for call in app_module.paste.call_args_list] == [
-        "hello.", "Hey whisper, hello.",
+        expected, heard,
     ]
 
 
 @pytest.mark.parametrize("heard, accepted", [
     ("Hey, wisper!", True),
-    ("the weather today", False),
+    ("heywhisper", True),
+    ("whisper", True),
+    ("please hey whis per now", True),
+    ("what do you think hey whisper", True),
+    ("good morning today", False),
     ("", False),
     (RuntimeError("Whisper engine is busy"), False),
     (RuntimeError("model failed"), False),
@@ -262,6 +278,13 @@ def test_wake_verification(listener_class, heard, accepted):
     callback.assert_called_once_with("wake_dictate" if accepted else "wake_rejected", "hey whisper")
     assert len(listener._wakes) == int(accepted)
     assert captured == (list(range(150, 251)) if accepted else [])
+
+
+@pytest.mark.parametrize("heard", ["heywhisper", "please hey whis per now"])
+def test_wake_verification_ignores_word_boundaries(heard):
+    from whisperkey.commands import phrase_similarity
+
+    assert phrase_similarity("hey whisper", heard, "en") == 1.0
 
 
 def test_wake_rolling_limit(listener_class, monkeypatch):
@@ -308,3 +331,167 @@ def test_app_verification_default_and_busy(app_module):
     with pytest.raises(RuntimeError, match="busy"):
         app.listener.verify_wake(audio)
     app.engine.try_transcribe.assert_called_once()
+
+
+def test_cold_verification_does_not_consume_initial_timeout(recording_app):
+    from concurrent.futures import Future
+
+    app, clock = recording_app
+    listener = app.listener
+    future = Future()
+    listener.wake_started = 100.0
+    listener._wake_check = (future, "hey whisper")
+    listener._wake_buffer = []
+    clock.return_value = 120.0
+    future.set_result("hey whisper")
+    assert listener._listen_for_wake(None, b"audio")
+    app._tick_voice()
+    app.recorder.cancel.assert_not_called()
+    clock.return_value = 128.0
+    app._tick_voice()
+    app.recorder.cancel.assert_called_once()
+
+
+def test_command_device_follows_wake_setting(recording_app):
+    app, _ = recording_app
+    app.cfg.voice = True
+    app.cfg.voice_name = "iris"
+    app.recorder.device = 5
+    app._sync_voice()
+    assert app.listener.device == 5
+    app.cfg.wake_word["enabled"] = False
+    app._sync_voice()
+    assert app.listener.device is None
+    app.recorder.device = 7
+    listener = app.listener
+    app._sync_voice()
+    assert app.listener is listener
+    app.cfg.wake_word["enabled"] = True
+    app._sync_voice()
+    assert app.listener.device == 7
+
+
+def test_wake_language_and_custom_strip_threshold():
+    from whisperkey import commands
+
+    assert commands.norm("Iris", "en") == "iris"
+    assert commands.norm("IŞIK", "tr") == "ışık"
+    assert commands.defaults("Iris", "en")["dictate"] == ["iris listen"]
+    assert commands.strip_head("Hey, wisper! Hello.", "hey whisper", 0.6) == "Hello."
+    assert commands.strip_head("Hey, wisper! Hello.", "hey whisper", 1.0) == "Hey, wisper! Hello."
+
+
+def test_rejected_checks_have_separate_rolling_limit(recording_app):
+    from concurrent.futures import wait
+
+    app, clock = recording_app
+    verify = Mock(return_value="zzz")
+    listener = app.listener
+    listener.verify_wake = verify
+    listener._log = Mock()
+    app.tray = Mock()
+    app._ui = Mock(side_effect=lambda fn, *args: fn(*args))
+    recognizer = Mock()
+    recognizer.AcceptWaveform.return_value = True
+    recognizer.Result.return_value = '{"text": "hey whisper"}'
+    for cycle, at in enumerate((100.0, 700.0), start=1):
+        clock.return_value = at
+        app.tray.notify.reset_mock()
+        for _ in range(12):
+            assert not listener._listen_for_wake(recognizer, b"audio")
+            assert wait([listener._wake_check[0]], timeout=2).done
+            assert not listener._listen_for_wake(recognizer, b"audio")
+        assert not listener._wakes
+        listener._log.reset_mock()
+        for _ in range(2):
+            assert not listener._listen_for_wake(recognizer, b"audio")
+            assert listener._wake_check is None
+        assert verify.call_count == cycle * 12
+        listener._log.assert_called_once_with("wake_check_limit", "hey whisper")
+        app.tray.notify.assert_called_once_with("Wake word paused: too many verification attempts")
+
+
+@pytest.mark.parametrize("voice, checking, state, text, allowed", [
+    (False, False, "idle", "dayı dinle", False),
+    (True, False, "idle", "dayı dinle", True),
+    (False, False, "dictating", "dayı tamam", True),
+    (True, True, "idle", "dayı dinle", False),
+])
+def test_listener_run_routes_audio_and_gates_commands(
+        listener_class, monkeypatch, voice, checking, state, text, allowed):
+    from concurrent.futures import Future
+
+    from whisperkey import commands
+
+    monkeypatch.setattr(commands, "WAKE", {"dayı dinle": "dictate"})
+    monkeypatch.setattr(commands, "DICTATING", {"dayı tamam": "done"})
+    listener = listener_class("model", Mock(), voice_commands=voice)
+    listener.state = state
+    listener.wake_recorder = Mock(active=True)
+    listener._running = True
+    if checking:
+        listener._wake_check = (Future(), "hey whisper")
+        listener._wake_buffer = []
+        listener.wake_started = time.monotonic()
+    module = sys.modules["numpy"]
+    pcm = MagicMock()
+    module.frombuffer.return_value = pcm
+    module.sqrt.return_value = 0
+    mic = MagicMock()
+    mic.__len__.return_value = 160
+
+    def get(**kwargs):
+        listener._running = False
+        return mic
+
+    listener._mic = Mock()
+    listener._mic.get.side_effect = get
+    free, gram = Mock(), Mock()
+    free.AcceptWaveform.return_value = True
+    free.Result.return_value = '{"text": ""}'
+    gram.AcceptWaveform.return_value = True
+    gram.Result.return_value = json.dumps({"text": text})
+    vosk = Mock()
+    vosk.KaldiRecognizer.side_effect = [free, gram]
+    monkeypatch.setitem(sys.modules, "vosk", vosk)
+    rtc = Mock()
+    rtc.AudioFrame.return_value.data.cast.return_value = b"audio"
+    monkeypatch.setitem(sys.modules, "livekit", Mock(rtc=rtc))
+    monkeypatch.setitem(listener._run.__func__.__globals__, "CHUNK", 1)
+    listener._decide = Mock()
+    listener._run()
+    listener.wake_recorder.feed_wake_audio.assert_called_once_with(pcm)
+    gram.Result.assert_called_once()
+    assert listener._decide.called is allowed
+    listener._stream.close.assert_called_once()
+
+
+def test_buffered_recorder_collects_preroll_and_live_audio(monkeypatch):
+    np = MagicMock()
+    sd = Mock()
+    monkeypatch.setitem(sys.modules, "numpy", np)
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    path = Path(__file__).resolve().parents[1] / "src/whisperkey/audio.py"
+    spec = importlib.util.spec_from_file_location("whisperkey.audio", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    recorder = module.Recorder()
+    pre, live, combined = MagicMock(), MagicMock(), MagicMock()
+    np.concatenate.side_effect = [combined, MagicMock()]
+    np.sqrt.return_value = 0.1
+    np.log10.return_value = -1.0
+    recorder.start_buffered([pre])
+    recorder.feed_wake_audio(live)
+    assert recorder.active
+    assert recorder.level > 0
+    blocks = [pcm.astype.return_value.__truediv__.return_value.reshape.return_value
+              for pcm in (combined, live)]
+    assert recorder._frames == blocks
+    combined.astype.assert_called_once_with(np.float32)
+    live.astype.assert_called_once_with(np.float32)
+    recorder.stop()
+    np.concatenate.assert_called_with(blocks, axis=0)
+    assert not recorder.active
+    recorder.feed_wake_audio(live)
+    assert not recorder._frames
+    sd.InputStream.assert_not_called()

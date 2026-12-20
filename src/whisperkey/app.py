@@ -242,7 +242,7 @@ class App:
     def _sync_voice(self) -> None:
         """Start or stop the always-on listener for commands or a wake word."""
         wake = self.cfg.wake_word
-        phrase = commands.norm(wake.get("phrase", "")) if wake.get("enabled") else ""
+        phrase = commands.norm(wake.get("phrase", ""), self._voice_lang()) if wake.get("enabled") else ""
         listening = self.cfg.voice or bool(phrase)
         commands.configure(self.cfg.voice_phrases, self.cfg.voice_name, self._voice_lang())
         if self.cfg.voice and not self.cfg.voice_name:
@@ -251,10 +251,17 @@ class App:
                 self._onboarding = True
                 self._ui(self._ask_voice_name)
             return
+        device = self.recorder.device if phrase else None
+        if listening and self.listener is not None and self.listener.device != device:
+            if self._wake_phrase:
+                self._on_cancel()
+            self.listener.stop()
+            self.listener = None
+            self.speaker.tap = None
         if listening and self.listener is None:
             self.speaker.warm()
             self.listener = Listener(str(_data_path(self.cfg.voice_model)), self._on_voice,
-                                     device=self.recorder.device,
+                                     device=device,
                                      log_path=str(DATA_DIR / "voice-log.jsonl"),
                                      transcript_dir=str(DATA_DIR / "transcripts")
                                      if self.cfg.voice_transcript else None,
@@ -322,6 +329,8 @@ class App:
         sp = self.speaker
         if action == "wake_limited":
             self._ui(self.tray.notify, "Wake word paused: too many activations")
+        elif action == "wake_check_limited":
+            self._ui(self.tray.notify, "Wake word paused: too many verification attempts")
         elif action == "wake_rejected":
             if not self.recorder.active:
                 self._show("wake word not confirmed", T.INK_DIM, 1200)
@@ -337,7 +346,6 @@ class App:
                 self._wake_phrase = phrase if action == "wake_dictate" else ""
                 if self._wake_phrase:
                     self.listener.state = "dictating"
-                    self._voice_started = self.listener.wake_started
                     self._start(self.listener.wake_pre_roll())
                 else:
                     self._start()
@@ -431,6 +439,7 @@ class App:
             self.speaker.pause()          # do not talk over the dictation
         try:
             if pre_roll is not None:
+                self._voice_started = time.monotonic()
                 self.recorder.start_buffered(pre_roll)
                 self.listener.wake_recorder = self.recorder
             else:
@@ -495,7 +504,7 @@ class App:
                 # the closing "Dayı tamam" is heard by Whisper too
                 result.text = drop_hallucinations(commands.strip_tail(result.text))
             if wake:
-                result.text = commands.strip_head(result.text, wake)
+                result.text = commands.strip_head(result.text, wake, self.cfg.wake_similarity, self._voice_lang())
             if not result.text:
                 print(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
                 self._show("no speech", T.FAIL, 1800)
@@ -651,10 +660,6 @@ class App:
         if self._wake_phrase:
             self._on_cancel()
         self.recorder = Recorder(self.cfg.samplerate, self.cfg.input_device)
-        if self.listener is not None and self.listener.device != self.recorder.device:
-            self.listener.stop()
-            self.listener = None
-            self.speaker.tap = None
         if reload_model:
             threading.Thread(target=self.engine.unload, daemon=True).start()
         if rebind:

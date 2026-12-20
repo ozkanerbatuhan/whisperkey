@@ -327,7 +327,7 @@ class SettingsWindow:
             self.note.configure(text="The same shortcut cannot do two jobs", fg=T.FAIL)
             return
 
-        wake_phrase = commands.norm(self.vars["wake_phrase"].get())
+        wake_phrase = commands.norm(self.vars["wake_phrase"].get(), commands.language_of(cfg.voice_model))
         wake_enabled = bool(self.vars["wake_enabled"].get())
         if wake_enabled and not wake_phrase:
             self.note.configure(text="Enter a wake word or phrase", fg=T.FAIL)
