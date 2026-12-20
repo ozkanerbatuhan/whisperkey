@@ -17,7 +17,12 @@ def clean(text: str) -> str:
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     text = re.sub(r"^\s*(#+|>|[-*+]|\d+\.)\s+", "", text, flags=re.M)
-    text = re.sub(r"[*_~]{1,3}", "", text)
+    # Speak each word in an identifier before looking for surrounding emphasis.
+    text = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", text)
+    # Only paired markers touching their contents are markup. Keep the * in 2 * 3.
+    for marker in (r"\*", "_", "~"):
+        emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
+        text = re.sub(emphasis, r"\2", text)
     text = re.sub(r"\s*(→|->|=>)\s*", ", ", text)
     return re.sub(r"[ \t]+", " ", text).strip()
 
