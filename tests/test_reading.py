@@ -80,3 +80,12 @@ def test_whisper_outro_is_dropped():
     assert drop_hallucinations("Thanks for watching!") == ""
     assert drop_hallucinations("Tamam. İzlediğiniz için teşekkürler.") == "Tamam."
     assert drop_hallucinations("altyazıyı açar mısın") == "altyazıyı açar mısın"
+
+
+def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
+    from whisperkey.reading import drop_hallucinations
+
+    assert drop_hallucinations("Hello. THANKS FOR WATCHING") == "Hello."
+    assert drop_hallucinations("OK. SUBTITLES BY THE AMARA.ORG COMMUNITY") == "OK."
+    assert drop_hallucinations("Bunu yarın yaparız. ALTYAZI M.K.") == "Bunu yarın yaparız."
+    assert drop_hallucinations("Tamam. İZLEDİĞİNİZ İÇİN TEŞEKKÜRLER") == "Tamam."
