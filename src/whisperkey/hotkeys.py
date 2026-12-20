@@ -62,6 +62,22 @@ def check_hotkey(hotkey: str) -> str | None:
     return None
 
 
+def copy_only_modifier(hotkey: str, copy_modifier: str) -> str | None:
+    """The key that turns the talk key into copy-only, or None if there is none.
+
+    None when the setting is empty or the key is already part of the talk key:
+    with "ctrl+f9" Ctrl is held on every press, so it cannot also mean "copy".
+    """
+    name = (copy_modifier or "").strip().lower()
+    name = ALIASES.get(name, name)
+    if not name:
+        return None
+    mods, main = split_hotkey(hotkey)
+    if name in mods or name == main:
+        return None
+    return name
+
+
 def pretty(hotkey: str) -> str:
     """For display: 'ctrl+shift+f9' -> 'Ctrl + Shift + F9'."""
     if not hotkey:
@@ -152,10 +168,10 @@ class Hotkeys:
         self._bound = False
 
     @staticmethod
-    def ctrl_held() -> bool:
-        """Ctrl held while talking = copy to the clipboard instead of pasting."""
+    def modifier_held(name: str) -> bool:
+        """The copy modifier held while talking = copy instead of pasting."""
         try:
-            return keyboard.is_pressed("ctrl")
+            return keyboard.is_pressed(name)
         except Exception:
             return False
 

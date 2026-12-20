@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from whisperkey.hotkeys import (  # noqa: E402
     check_hotkey,
+    copy_only_modifier,
     format_hotkey,
     pretty,
     split_hotkey,
@@ -41,3 +42,23 @@ def test_pretty_reads_like_a_shortcut():
     assert pretty("ctrl+shift+f9") == "Ctrl + Shift + F9"
     assert pretty("f9") == "F9"
     assert pretty("") == "-"
+
+
+def test_copy_modifier_follows_the_setting():
+    # the setting used to be ignored: Ctrl was hard-coded
+    assert copy_only_modifier("f9", "ctrl") == "ctrl"
+    assert copy_only_modifier("f9", "alt") == "alt"
+    assert copy_only_modifier("f9", "Right Shift") == "shift"
+
+
+def test_copy_modifier_off_when_empty():
+    assert copy_only_modifier("f9", "") is None
+    assert copy_only_modifier("f9", None) is None
+
+
+def test_copy_modifier_off_when_part_of_the_talk_key():
+    # held on every press, so it cannot also mean "copy"
+    assert copy_only_modifier("ctrl+f9", "ctrl") is None
+    assert copy_only_modifier("alt+shift+f9", "left alt") is None
+    assert copy_only_modifier("f9", "f9") is None
+    assert copy_only_modifier("ctrl+f9", "alt") == "alt"
