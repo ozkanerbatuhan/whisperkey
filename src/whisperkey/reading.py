@@ -67,6 +67,12 @@ def clean(text: str) -> str:
     text = _drop_indented_code(text)
     text = _drop_setext_underlines(text)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
+    # Strip closing hashes before inline markup or entities can expose literal hashes.
+    # Keep the opener until list cleanup so heading text cannot become another block.
+    text = re.sub(
+        r"^((?: {0,3}>[ \t]?)* {0,3}#{1,6}(?=[ \t]).*?)[ \t]+#+[ \t]*$",
+        r"\1", text, flags=re.M,
+    )
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
@@ -124,13 +130,13 @@ def clean(text: str) -> str:
     text = _ESCAPED_OR_CODE.sub(_protect, text)
     # Strip only quote markers on the current line, before unwrapping inline code.
     text = re.sub(r"^[ \t]*(?:>[ \t]*)+", "", text, flags=re.M)
-    text = re.sub(r"`([^`]*)`", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
     list_marker = r"(?:[-*+]|\d+[.)])"
     text = re.sub(rf"^([ \t]*{list_marker}[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)
     text = re.sub(r"^[ \t]*\[\^[^\]\s]+\]:[ \t]*", "", text, flags=re.M)
     text = re.sub(r"\[\^[^\]\s]+\]", "", text)
-    text = re.sub(rf"^\s*(#+|{list_marker})\s+", "", text, flags=re.M)
+    text = re.sub(rf"^(?: {{0,3}}#{{1,6}}(?:[ \t]+|$)|\s*{list_marker}\s+)", "", text, flags=re.M)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
     # Speak each word in an identifier before looking for surrounding emphasis.
     text = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", text)
     # Only paired markers touching their contents are markup. Keep the * in 2 * 3.

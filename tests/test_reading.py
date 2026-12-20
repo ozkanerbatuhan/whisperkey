@@ -31,6 +31,29 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_removes_optional_atx_closing_hashes():
+    assert clean("## Title ##") == "Title"
+    assert clean("   # One ########  \t\n######\tSix\t#\t") == "One\nSix"
+    assert clean("### ###") == ""
+    assert clean("> ## - Title ##") == "- Title"
+
+
+def test_clean_keeps_literal_heading_hashes():
+    assert clean("## C#") == "C#"
+    assert clean("## Issue #5") == "Issue #5"
+    assert clean("## Title ## continued") == "Title ## continued"
+    assert clean(r"## Title #\##") == "Title ###"
+    assert clean("## Title `##`") == "Title ##"
+    assert clean("## Title &#35;") == "Title #"
+
+
+def test_clean_keeps_hashes_outside_atx_headings():
+    assert clean("plain ##\n#tag ##") == "plain ##\n#tag ##"
+    assert clean("####### Title ##") == "####### Title ##"
+    assert clean(r"\## Title ##") == "## Title ##"
+    assert clean("`## Title ##`") == "## Title ##"
+
+
 def test_ordered_lists_accept_parentheses_and_periods():
     for delimiter in (")", "."):
         assert clean(f"1{delimiter} first\n2{delimiter} second") == "first\nsecond"
