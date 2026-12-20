@@ -31,6 +31,19 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_thematic_breaks_are_silent_and_do_not_create_chapters():
+    for rule in ("---", "****", "___", "  - - -  ", "*\t*\t*", "_  _ _"):
+        raw = f"one\n\n{rule}\n\ntwo"
+        assert clean(raw).split() == ["one", "two"]
+        assert chapters(raw) == [("one", "one"), ("two", "two")]
+
+
+def test_clean_keeps_heading_text_and_literal_markers():
+    assert clean("Title\n---\nBody.") == "Title\nBody."
+    assert clean("one\r\n* * *\r\ntwo") == "one\ntwo"
+    assert clean("--\n-_*\nleft --- right\n***bold***") == "--\n-_*\nleft --- right\nbold"
+
+
 def test_clean_reads_reference_links_without_their_definitions():
     assert clean("see [docs][1] now\n\n[1]: https://x.com") == "see docs now"
     raw = (
