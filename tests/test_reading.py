@@ -72,6 +72,15 @@ def test_abbreviations_do_not_hide_line_breaks_or_other_boundaries():
     ]
 
 
+def test_read_aloud_handles_dotted_abbreviations_and_closing_punctuation():
+    assert sentences("Call me at 5 p.m. tomorrow. OK.") == [
+        "Call me at 5 p.m. tomorrow.", "OK.",
+    ]
+    assert sentences("U.S. army came. Done.") == ["U.S. army came.", "Done."]
+    assert sentences('He said "Hi." Then left.') == ['He said "Hi."', "Then left."]
+    assert sentences("(See a.k.a. the alias.) Next.") == ["(See a.k.a. the alias.)", "Next."]
+
+
 def test_whisper_outro_is_dropped():
     from whisperkey.reading import drop_hallucinations
 
