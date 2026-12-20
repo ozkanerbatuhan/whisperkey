@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -134,4 +135,15 @@ class Config:
         data = {k: v for k, v in asdict(self).items() if not k.startswith("_")}
         data.update(self._unknown)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        # Keep the old config intact until the new file is complete and closed on Windows.
+        temp = tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=f"{path.name}.",
+            suffix=".tmp", delete=False,
+        )
+        try:
+            with temp:
+                json.dump(data, temp, indent=2, ensure_ascii=False)
+            os.replace(temp.name, path)
+        except BaseException:
+            Path(temp.name).unlink(missing_ok=True)
+            raise
