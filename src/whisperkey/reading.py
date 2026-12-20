@@ -9,9 +9,34 @@ import html
 import re
 
 
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _without_fences(text: str) -> str:
+    """Skip fenced code, including a final block still being streamed."""
+    kept = []
+    opening = ""
+    for line in text.splitlines(keepends=True):
+        match = _FENCE.match(line.rstrip("\r\n"))
+        if match:
+            marker, rest = match.groups()
+            if opening:
+                # Shorter runs and other marker types can be examples inside code.
+                if marker.startswith(opening) and not rest.strip(" \t"):
+                    opening = ""
+                    kept.append("\n")
+                continue
+            if marker[0] == "~" or "`" not in rest:
+                opening = marker
+                continue
+        if not opening:
+            kept.append(line)
+    return "".join(kept)
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
-    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = _without_fences(text)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
@@ -79,7 +104,7 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     label ("**Speed:** ..."). Without either, every paragraph is a chapter.
     The title is the heading/label, else the first words of the text.
     """
-    raw = re.sub(r"```.*?```", " ", raw, flags=re.S)
+    raw = _without_fences(raw)
     out: list[list[str]] = []          # [title, body]
     marked = False
     for para in re.split(r"\n\s*\n", raw):

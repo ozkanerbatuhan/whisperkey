@@ -127,3 +127,26 @@ def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
 def test_leading_newline_does_not_repeat_heading_in_body():
     raw = "\n## Title\nbody text.\n\n## Two\nmore."
     assert chapters(raw) == [("Title", "body text."), ("Two", "more.")]
+
+
+def test_tilde_fence_hides_headings_and_ends_at_a_longer_fence():
+    raw = "## Plan\n\nStart.\n  ~~~py\n\n## Hidden\n\ncode\n~~~~  \n## Result\nDone."
+    assert chapters(raw) == [("Plan", "Start."), ("Result", "Done.")]
+    assert clean("~~~\nx = 1\n~~~\nafter") == "after"
+
+
+def test_only_a_matching_fence_on_its_own_line_closes_code():
+    raw = "````md\r\n```\r\n~~~\r\n```` more\r\nstill code\r\n````\r\nafter"
+    assert clean(raw) == "after"
+
+
+def test_unclosed_fences_hide_the_rest_of_a_partial_reply():
+    for fence in ("```py", "~~~~"):
+        raw = f"text\n{fence}\nx = 1\n\n## Hidden\nmore code"
+        assert clean(raw) == "text"
+        assert chapters(raw) == [("text", "text")]
+
+
+def test_inline_markers_do_not_swallow_following_lines():
+    assert "still here" in clean("before ~~~ example\nstill here")
+    assert "still here" in clean("```inline```\nstill here")
