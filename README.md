@@ -125,8 +125,11 @@ Right click gives the full menu.
 To open each dictation as a new Claude Desktop Code draft, set
 `"output_target": "claude"` in `config.json`. This requires Claude Desktop
 with support for the `claude://code/new?prompt=...&folder=...` link format.
-The format has not been confirmed in official documentation and works on
-Claude Desktop versions that support it. Optionally set `claude_folder`
+> **Unofficial:** `claude://code/new` is not a documented Claude Desktop
+> interface. It works with current builds but may change or stop working
+> without notice; WhisperKey then falls back to pasting.
+
+Optionally set `claude_folder`
 to an absolute project folder path.
 
 The transcript is prefilled for review without pressing Enter, including
