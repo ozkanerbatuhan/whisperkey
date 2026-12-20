@@ -278,3 +278,16 @@ def test_clean_unescapes_ascii_punctuation_without_treating_it_as_markup():
     assert clean(r"a \\*bold* b") == r"a \bold b"
     assert clean(r"C:\Users\name") == r"C:\Users\name"
     assert clean(r"see `a\*b` and \*c\*") == r"see a\*b and *c*"
+
+
+def test_clean_strips_nested_blockquotes():
+    assert clean("> > quoted reply\n>> also nested") == "quoted reply\nalso nested"
+    assert clean("  >\t>deep\n>\n> last") == "deep\n\nlast"
+    assert clean("> ordinary quote\nnext line") == "ordinary quote\nnext line"
+
+
+def test_clean_keeps_literal_greater_than_characters():
+    assert clean("value > 2 and 4 >> 1") == "value > 2 and 4 >> 1"
+    assert clean(r"\> escaped") == "> escaped"
+    assert clean("`>` literal") == "> literal"
+    assert clean("`>>` literal") == ">> literal"
