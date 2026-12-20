@@ -276,9 +276,12 @@ wake word and enter a phrase known to your Vosk model (for an English model,
 for example, "hey whisper"). Alternatively, set
 `"wake_word": {"enabled": true, "phrase": "hey whisper"}` in `config.json`
 and restart. The default is disabled. This starts the voice listener even
-without the Voice commands switch. Say the phrase, wait for the recording
-indicator, then dictate. Silence or the configured finish/send commands end
-the recording as usual. Set a wake name or custom command phrases to use
+without the Voice commands switch. Say the phrase and dictate immediately.
+The last second of microphone audio is included, and a matching wake phrase
+at the beginning of the transcript is removed. By default, the recording is
+cancelled if speech does not start within 8 seconds, ends after 1.5 seconds
+of silence once speech starts, and is limited to 60 seconds. These times can
+be changed in Settings → Voice commands. Finish/send commands still work. Set a wake name or custom command phrases to use
 spoken finish/send commands, and set `voice_target` to empty to paste into
 the focused window.
 
@@ -353,6 +356,7 @@ Worth knowing:
 | `tts_speed`, `double_tap` | reading speed (0.8–2.5) and the double-tap window in seconds (default 0.35). |
 | `voice`, `voice_name`, `voice_model` | voice commands on/off, the wake name (asked on first start) and the Vosk model folder (its language picks the phrase templates). |
 | `voice_silence`, `voice_phrases` | silence (s) that ends a spoken dictation; `{"action": ["phrase", ...]}` overrides — only what differs from the defaults is stored. |
+| `wake_initial_timeout`, `wake_silence`, `wake_max_duration` | Wake-initiated dictation times in seconds (8, 1.5, 60); F9 and ordinary voice commands keep their existing behavior. |
 | `voice_target` | JSON file naming the session (`pid`) that spoken dictation is typed into in the background; empty = paste into the focused window. |
 
 Whisper sometimes invents a subtitle credit on trailing silence ("Altyazı

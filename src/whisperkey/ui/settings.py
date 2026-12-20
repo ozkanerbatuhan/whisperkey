@@ -230,6 +230,9 @@ class SettingsWindow:
         self._check("wake_enabled", "Start dictation with a wake word (microphone stays open)",
                     cfg.wake_word.get("enabled", False))
         self._entry("wake_phrase", "Wake word or phrase", cfg.wake_word.get("phrase", ""), 16)
+        self._entry("wake_initial_timeout", "Wake: wait for speech (s)", cfg.wake_initial_timeout, 10)
+        self._entry("wake_silence", "Wake: silence to finish (s)", cfg.wake_silence, 10)
+        self._entry("wake_max_duration", "Wake: maximum recording (s)", cfg.wake_max_duration, 10)
         self._entry("voice_name", "Wake name", cfg.voice_name, 16)
         self._entry("voice_silence", "Silence that ends dictation (s)", cfg.voice_silence, 10)
         self._entry("voice_target", "Type into session (empty = paste)", cfg.voice_target)
@@ -325,6 +328,18 @@ class SettingsWindow:
         if wake_enabled and not wake_phrase:
             self.note.configure(text="Enter a wake word or phrase", fg=T.FAIL)
             return
+        wake_times = {}
+        for key in ("wake_initial_timeout", "wake_silence", "wake_max_duration"):
+            try:
+                value = float(self.vars[key].get().replace(",", "."))
+                if not 0 < value < float("inf"):
+                    raise ValueError
+                wake_times[key] = value
+            except ValueError:
+                self.note.configure(text="Wake times must be positive numbers", fg=T.FAIL)
+                return
+        for key, value in wake_times.items():
+            setattr(cfg, key, value)
         cfg.wake_word = {**cfg.wake_word, "enabled": wake_enabled, "phrase": wake_phrase}
 
         mic = self.vars["input_device"].get()

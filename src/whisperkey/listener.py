@@ -38,6 +38,8 @@ DEBUG = bool(os.environ.get("WHISPERKEY_VOICE_DEBUG"))  # print everything heard
 CAPTURE_BEFORE = 2.5                # s of audio kept from before the name was recognized
 CAPTURE_GRACE = 1.5                 # s to start talking after a bare name
 CAPTURE_PAUSE = 0.8                 # s of quiet that ends the command sentence
+WAKE_PRE_ROLL = 1.0
+WAKE_TAIL = 0.3                    # exclude the trigger’s final syllable
 CAPTURE_MAX = 5.0                   # s, longest command sentence
 
 
@@ -71,6 +73,9 @@ class Listener:
         self.device = device
         self.state = "idle"                     # idle | reading | dictating
         self.playing_text = ""                  # sentence the speaker is saying
+        self.wake_recorder = None
+        self.wake_started = 0.0
+        self.wake_last_speech = None
         self.last_speech = 0.0                  # monotonic time of the last loud frame
         self._mic: queue.Queue = queue.Queue(maxsize=500)
         self._far: deque = deque()              # 16 kHz int16 samples from the speaker
@@ -141,12 +146,25 @@ class Listener:
     def _listen_for_wake(self, recognizer, chunk: bytes) -> bool:
         if not self._wake_grammar() or recognizer is None:
             return False
-        if recognizer.AcceptWaveform(chunk):
-            text = json.loads(recognizer.Result()).get("text", "")
-            if text == self.wake_phrase:
-                self.on_command("dictate", text)
-                return True
+        final = recognizer.AcceptWaveform(chunk)
+        result = recognizer.Result() if final else recognizer.PartialResult()
+        text = json.loads(result).get("text" if final else "partial", "")
+        if text == self.wake_phrase:
+            self.wake_started = time.monotonic()
+            self.wake_last_speech = None
+            recognizer.Reset()
+            self.on_command("wake_dictate", text)
+            return True
         return False
+
+    def wake_pre_roll(self):
+        return list(self._ring)[-int(WAKE_PRE_ROLL * 100):]
+
+    def _wake_speech(self, text: str) -> None:
+        # Short words after the trigger can fall inside its acoustic tail.
+        remaining = commands.strip_head(text, self.wake_phrase)
+        if self.state == "dictating" and remaining and remaining != text:
+            self.wake_last_speech = time.monotonic()
 
     def _run(self) -> None:
         from livekit import rtc
@@ -194,7 +212,15 @@ class Listener:
                 self._noise = 0.995 * self._noise + 0.005 * rms
             if rms > max(SPEECH_FLOOR, SPEECH_RATIO * self._noise):
                 self.last_speech = time.monotonic()
+                if self.wake_recorder is not None and self.last_speech > self.wake_started + WAKE_TAIL:
+                    self.wake_last_speech = self.last_speech
             self._ring.append(pcm)
+            recorder = self.wake_recorder
+            if recorder is not None:
+                if recorder.active:
+                    recorder.feed_wake_audio(pcm)
+                else:
+                    self.wake_recorder = None
             if self._capture is not None:
                 self._capture.append(pcm)
                 self._capture_tick()
@@ -224,6 +250,7 @@ class Listener:
             if free_final:
                 text = json.loads(free.Result()).get("text", "")
                 if text:
+                    self._wake_speech(text)
                     self._recent.append((time.monotonic(), text))
                     if DEBUG:
                         print(f"[voice] heard: {text!r}")
@@ -237,6 +264,7 @@ class Listener:
                 if partial != self._partial:
                     self._partial = partial
                     if partial:
+                        self._wake_speech(partial)
                         self.last_speech = time.monotonic()
             if not woke and gram.AcceptWaveform(chunk):
                 result = json.loads(gram.Result())

@@ -73,3 +73,14 @@ def test_wake_word_defaults_and_round_trip(config_cls):
     settings.wake_word = {"enabled": True, "phrase": "hey whisper"}
     settings.save()
     assert config_cls.load().wake_word == settings.wake_word
+
+
+def test_wake_window_defaults_and_saved_values(config_cls):
+    settings = config_cls.load()
+    assert (settings.wake_initial_timeout, settings.wake_silence,
+            settings.wake_max_duration) == (8.0, 1.5, 60.0)
+    settings.wake_initial_timeout = 5
+    settings.wake_silence = 2
+    settings.wake_max_duration = 30
+    settings.save()
+    assert config_cls.load() == settings

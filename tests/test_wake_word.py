@@ -42,7 +42,7 @@ def test_wake_grammar(listener_class):
 def test_wake_dispatch(listener_class, phrase, text, state, starts):
     machine = PttMachine()
     callback = Mock(side_effect=lambda action, text: machine.voice_start()
-                    if action == "dictate" else Action.NONE)
+                    if action == "wake_dictate" else Action.NONE)
     listener = listener_class("model", callback, wake_phrase=phrase)
     listener.state = state
     recognizer = Mock()
@@ -51,7 +51,7 @@ def test_wake_dispatch(listener_class, phrase, text, state, starts):
     assert listener._listen_for_wake(recognizer, b"audio") is starts
     assert machine.mode is (Mode.TOGGLE if starts else Mode.IDLE)
     if starts:
-        callback.assert_called_once_with("dictate", phrase)
+        callback.assert_called_once_with("wake_dictate", phrase)
         assert machine.voice_stop() is Action.STOP
     else:
         callback.assert_not_called()
@@ -99,7 +99,7 @@ def test_configured_wake_starts_app_dictation(app_module, enabled):
         assert app.listener._listen_for_wake(recognizer, b"audio")
         assert app.machine.mode is Mode.TOGGLE
         assert app._voice_dictation
-        app._start.assert_called_once_with()
+        app._start.assert_called_once_with([])
     else:
         assert app.listener is None
         app._start.assert_not_called()
@@ -114,3 +114,119 @@ def test_disabled_wake_keeps_existing_command_grammar(listener_class):
         listener.state = state
         assert listener._wake_grammar() == []
         assert listener._command_grammar(state) == commands.grammar(state)
+
+
+@pytest.fixture
+def recording_app(app_module, monkeypatch):
+    app = app_module.App.__new__(app_module.App)
+    app.cfg = app_module.Config(wake_word={"enabled": True, "phrase": "hey whisper"})
+    app.machine = PttMachine()
+    app.recorder = Mock(active=False)
+    app.speaker = Mock(state="idle")
+    app.listener = None
+    app._show = Mock()
+    app._beep = Mock()
+    app._voice_dictation = app._voice_send = False
+    app._wake_phrase = ""
+    app._sync_voice()
+    app._start = Mock(side_effect=lambda *args: setattr(app.recorder, "active", True))
+    app._stop = Mock(side_effect=lambda: setattr(app.recorder, "active", False))
+    app.recorder.cancel.side_effect = lambda: setattr(app.recorder, "active", False)
+    clock = Mock(return_value=100.0)
+    monkeypatch.setattr(app_module.time, "monotonic", clock)
+    return app, clock
+
+
+def start_wake(app):
+    recognizer = Mock()
+    recognizer.AcceptWaveform.return_value = False
+    recognizer.PartialResult.return_value = '{"partial": "hey whisper"}'
+    app.listener._ring.extend(range(250))
+    assert app.listener._listen_for_wake(recognizer, b"audio")
+    app._start.assert_called_once_with(list(range(150, 250)))
+
+
+def test_wake_no_speech_cancels(recording_app):
+    app, clock = recording_app
+    start_wake(app)
+    clock.return_value = 107.9
+    app._tick_voice()
+    app.recorder.cancel.assert_not_called()
+    clock.return_value = 108.0
+    app._tick_voice()
+    app.recorder.cancel.assert_called_once()
+    app._stop.assert_not_called()
+    assert app.machine.mode is Mode.IDLE
+    assert not app._voice_dictation
+
+
+@pytest.mark.parametrize("last_speech, now", [(102.0, 103.5), (159.9, 160.0)])
+def test_wake_stops_on_silence_or_limit(recording_app, last_speech, now):
+    app, clock = recording_app
+    start_wake(app)
+    app.listener.wake_last_speech = last_speech
+    clock.return_value = now - 0.01
+    app._tick_voice()
+    app._stop.assert_not_called()
+    clock.return_value = now
+    app._tick_voice()
+    app._stop.assert_called_once()
+    assert app.machine.mode is Mode.IDLE
+
+
+def test_f9_toggle_ignores_wake_timeouts(recording_app):
+    app, clock = recording_app
+    app._on_down()
+    app._on_up()
+    assert app.machine.mode is Mode.TOGGLE
+    clock.return_value = 200.0
+    app._tick_voice()
+    app._stop.assert_not_called()
+    app.recorder.cancel.assert_not_called()
+    app._on_down()
+    app._stop.assert_called_once()
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Hey, whisper! Write a note.", "Write a note."),
+    ("hey whisper", ""),
+    ("Say hey whisper again.", "Say hey whisper again."),
+    ("Hey whispering.", "Hey whispering."),
+])
+def test_strip_wake_prefix(text, expected):
+    from whisperkey.commands import strip_head
+
+    assert strip_head(text, "hey whisper") == expected
+
+
+def test_short_speech_after_trigger_counts(recording_app):
+    app, clock = recording_app
+    start_wake(app)
+    app.listener._wake_speech("hey whisper")
+    assert app.listener.wake_last_speech is None
+    clock.return_value = 100.1
+    app.listener._wake_speech("hey whisper hello")
+    assert app.listener.wake_last_speech == 100.1
+    clock.return_value = 101.6
+    app._tick_voice()
+    app._stop.assert_called_once()
+
+
+def test_worker_strips_only_wake_jobs(recording_app, app_module):
+    import queue
+
+    app, _ = recording_app
+    app.jobs = queue.Queue()
+    app.cfg.voice_target = ""
+    app.engine = Mock()
+    for wake in ("hey whisper", ""):
+        app.jobs.put((object(), False, bool(wake), False, wake))
+    app.jobs.put((None, False, False, False, ""))
+    app.engine.transcribe.side_effect = [
+        Mock(text="Hey whisper, hello.", language="en", audio_sec=1.0, elapsed=1.0),
+        Mock(text="Hey whisper, hello.", language="en", audio_sec=1.0, elapsed=1.0),
+    ]
+    app._worker()
+    assert [call.args[0] for call in app_module.paste.call_args_list] == [
+        "hello.", "Hey whisper, hello.",
+    ]

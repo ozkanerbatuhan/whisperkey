@@ -241,6 +241,17 @@ def echoed(command: str, playing_text: str) -> bool:
     return bool(playing_text) and f" {norm(command)} " in f" {norm(playing_text)} "
 
 
+def strip_head(text: str, phrase: str) -> str:
+    """Remove a matching wake phrase at the beginning of a transcript."""
+    want = norm(phrase).split()
+    words = list(_words(text))
+    if not want or len(words) < len(want):
+        return text
+    if [norm(word) for _, word in words[:len(want)]] != want:
+        return text
+    return text[words[len(want)][0]:] if len(words) > len(want) else ""
+
+
 def strip_tail(text: str) -> str:
     """Drop the closing command ("Dayı tamam") that Whisper also transcribed."""
     words = list(_words(text))

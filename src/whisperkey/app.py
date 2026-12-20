@@ -73,6 +73,7 @@ class App:
         self.listener: Listener | None = None
         self._voice_dictation = False   # the running dictation was started by voice
         self._voice_started = 0.0
+        self._wake_phrase = ""
         self._voice_send = False
         self._onboarding = False        # the wake-name dialog is open
         self._voice_ended = 0.0         # when the last spoken dictation stopped
@@ -139,6 +140,10 @@ class App:
 
     def _on_cancel(self) -> None:
         if self.machine.cancel() is Action.CANCEL:
+            if self.listener is not None:
+                self.listener.wake_recorder = None
+            self._wake_phrase = ""
+            self._voice_dictation = self._voice_send = False
             self.recorder.cancel()
             self._beep("stop")
             self._show("cancelled", T.INK_DIM, 700)
@@ -245,6 +250,7 @@ class App:
         if listening and self.listener is None:
             self.speaker.warm()
             self.listener = Listener(str(_data_path(self.cfg.voice_model)), self._on_voice,
+                                     device=self.recorder.device,
                                      log_path=str(DATA_DIR / "voice-log.jsonl"),
                                      transcript_dir=str(DATA_DIR / "transcripts")
                                      if self.cfg.voice_transcript else None,
@@ -257,6 +263,8 @@ class App:
             if self.cfg.voice:
                 self.listener.warm_command_model()
         elif not listening and self.listener is not None:
+            if self._wake_phrase:
+                self._on_cancel()
             self.speaker.tap = None
             self.listener.stop()
             self.listener = None
@@ -293,14 +301,20 @@ class App:
     def _on_voice(self, action: str, phrase: str) -> None:
         """A spoken command, from the listener thread."""
         sp = self.speaker
-        if action == "dictate":
+        if action in ("dictate", "wake_dictate"):
             if sp.state == "playing":
                 sp.pause()
             if self.machine.voice_start() is Action.START:
                 self._copy_only = False
                 self._voice_dictation = True
                 self._voice_started = time.monotonic()
-                self._start()
+                self._wake_phrase = phrase if action == "wake_dictate" else ""
+                if self._wake_phrase:
+                    self.listener.state = "dictating"
+                    self._voice_started = self.listener.wake_started
+                    self._start(self.listener.wake_pre_roll())
+                else:
+                    self._start()
                 ends = next(iter(commands.DICTATING), "")
                 if ends and self.recorder.active:
                     self._show(f"listening - say '{ends}'", T.LIVE)
@@ -364,6 +378,18 @@ class App:
             ls.state = "idle"
         ls.playing_text = sp.sentence if sp.state == "playing" else ""
         if self._voice_dictation and self.recorder.active:
+            if self._wake_phrase:
+                now = time.monotonic()
+                elapsed = now - self._voice_started
+                speech = ls.wake_last_speech is not None
+                if not speech and elapsed >= min(self.cfg.wake_initial_timeout,
+                                                 self.cfg.wake_max_duration):
+                    self._on_cancel()
+                elif speech and (elapsed >= self.cfg.wake_max_duration
+                                 or now - ls.wake_last_speech >= self.cfg.wake_silence):
+                    self.machine.voice_stop()
+                    self._stop()
+                return
             # give a moment to start talking, then end after `voice_silence` of quiet
             ref = max(ls.last_speech, self._voice_started + 1.5)
             if time.monotonic() - ref > self.cfg.voice_silence:
@@ -372,23 +398,33 @@ class App:
 
     # ---------------------------------------------------------------- recording
 
-    def _start(self) -> None:
+    def _start(self, pre_roll=None) -> None:
         if self.speaker is not None and self.speaker.state == "playing":
             self.speaker.pause()          # do not talk over the dictation
         try:
-            self.recorder.start()
+            if pre_roll is not None:
+                self.recorder.start_buffered(pre_roll)
+                self.listener.wake_recorder = self.recorder
+            else:
+                self.recorder.start()
         except MicError as exc:
             self.machine.cancel()
+            self._wake_phrase = ""
+            self._voice_dictation = self._voice_send = False
             self._fail(f"microphone did not open: {exc}")
             return
         # fire the process now so loading overlaps with speech
         self.engine.start_async()
-        self._beep("start")
+        if pre_roll is None:
+            self._beep("start")
         label = "copying" if self._copy_only else "listening"
         self._show(label, T.LIVE)
 
     def _stop(self) -> None:
+        if self.listener is not None:
+            self.listener.wake_recorder = None
         audio = self.recorder.stop()
+        wake, self._wake_phrase = self._wake_phrase, ""
         voice, send = self._voice_dictation, self._voice_send
         self._voice_dictation = self._voice_send = False
         if voice:
@@ -400,7 +436,7 @@ class App:
             self._hide()
             return
         self._show("transcribing", T.AMBER, busy=True)
-        self.jobs.put((audio, self._copy_only, voice, send))
+        self.jobs.put((audio, self._copy_only, voice, send, wake))
 
     def _fail(self, message: str) -> None:
         # the overlay disappears after 2.5 s; keep the reason in the console
@@ -416,7 +452,7 @@ class App:
 
     def _worker(self) -> None:
         while True:
-            audio, copy_only, voice, send = self.jobs.get()
+            audio, copy_only, voice, send, wake = self.jobs.get()
             if audio is None:
                 return
             try:
@@ -430,6 +466,8 @@ class App:
             if self.listener is not None:
                 # the closing "Dayı tamam" is heard by Whisper too
                 result.text = drop_hallucinations(commands.strip_tail(result.text))
+            if wake:
+                result.text = commands.strip_head(result.text, wake)
             if not result.text:
                 print(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
                 self._show("no speech", T.FAIL, 1800)
@@ -582,7 +620,13 @@ class App:
         self.overlay.set_language(self.cfg.language)
         self.sounds.enabled = self.cfg.beep
         self.sounds.set_volume(self.cfg.sound_volume)
+        if self._wake_phrase:
+            self._on_cancel()
         self.recorder = Recorder(self.cfg.samplerate, self.cfg.input_device)
+        if self.listener is not None and self.listener.device != self.recorder.device:
+            self.listener.stop()
+            self.listener = None
+            self.speaker.tap = None
         if reload_model:
             threading.Thread(target=self.engine.unload, daemon=True).start()
         if rebind:
@@ -605,7 +649,7 @@ class App:
             self.speaker.stop()
         if self.listener is not None:
             self.listener.stop()
-        self.jobs.put((None, False, False, False))
+        self.jobs.put((None, False, False, False, ""))
         self.engine.close()
         self.tray.stop()
         self._ui(self.root.quit)

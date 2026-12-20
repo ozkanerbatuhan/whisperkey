@@ -91,6 +91,9 @@ class Config:
     # voice commands (Vosk, always listening); off by default
     voice: bool = False
     wake_word: dict = field(default_factory=lambda: {"enabled": False, "phrase": ""})
+    wake_initial_timeout: float = 8.0
+    wake_silence: float = 1.5
+    wake_max_duration: float = 60.0
     voice_name: str = ""            # the wake name, asked on first start ("<name> listen")
     voice_model: str = "voices/vosk-model-small-tr-0.3"  # relative to the data dir
     voice_silence: float = 2.5      # spoken dictation ends after this much silence
@@ -134,6 +137,10 @@ class Config:
         if not isinstance(cfg.wake_word.get("phrase"), str):
             cfg.wake_word["phrase"] = ""
         cfg.wake_word["enabled"] = cfg.wake_word.get("enabled") is True
+        for key in ("wake_initial_timeout", "wake_silence", "wake_max_duration"):
+            value = getattr(cfg, key)
+            if type(value) not in (int, float) or not 0 < value < float("inf"):
+                setattr(cfg, key, getattr(cls, key))
         return cfg
 
     def save(self, path: Path = CONFIG_PATH) -> None:
