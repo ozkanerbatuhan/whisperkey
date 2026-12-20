@@ -20,8 +20,11 @@ def clean(text: str) -> str:
     text = re.sub(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>", "", text)
     text = html.unescape(text).replace("\xa0", " ")
     # Images before links: the link rule would leave the leading "!" behind.
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    # The destination may hold one level of balanced parentheses, as in Wikipedia URLs.
+    destination = r"(?:[^()]|\([^()]*\))"
+    text = re.sub(r"!\[([^\]]*)\]\(" + destination + r"*\)", r"\1", text)
+    # A link needs a destination; an image may have an empty one, as before.
+    text = re.sub(r"\[([^\]]+)\]\(" + destination + r"+\)", r"\1", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
