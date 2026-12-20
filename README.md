@@ -55,6 +55,22 @@ from the microphone by an echo canceller.
 Requires Python 3.10+ on Windows. An NVIDIA GPU is optional but makes it
 roughly five times faster.
 
+### From PyPI
+
+```bash
+pip install "whisperkey-win[cuda]"   # NVIDIA GPU
+pip install whisperkey-win           # CPU only: also set "device": "cpu" in Settings
+
+whisperkey --warmup                  # download the model once (~1.6 GB)
+whisperkey-silent                    # start in the tray, no console window
+```
+
+The package is called `whisperkey-win` on PyPI (the name `whisperkey` is
+taken there); the command and the import name are still `whisperkey`.
+Settings and models live in `%LOCALAPPDATA%\whisperkey`.
+
+### From source
+
 ```bash
 git clone https://github.com/ozkanerbatuhan/whisperkey
 cd whisperkey
