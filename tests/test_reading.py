@@ -280,6 +280,18 @@ def test_clean_unescapes_ascii_punctuation_without_treating_it_as_markup():
     assert clean(r"see `a\*b` and \*c\*") == r"see a\*b and *c*"
 
 
+def test_clean_drops_hard_break_backslash_but_keeps_newline():
+    assert clean("first line\\\nsecond line") == "first line\nsecond line"
+    assert clean("first\\\r\nsecond") == "first\nsecond"
+
+
+def test_clean_preserves_literal_backslashes_at_line_ends():
+    assert clean("first\\\\\nsecond") == "first\\\nsecond"
+    assert clean("first\\\\\\\nsecond") == "first\\\nsecond"
+    assert clean("before `a\\\nb` after") == "before a\\\nb after"
+    assert clean("last\\") == "last\\"
+
+
 def test_clean_strips_nested_blockquotes():
     assert clean("> > quoted reply\n>> also nested") == "quoted reply\nalso nested"
     assert clean("  >\t>deep\n>\n> last") == "deep\n\nlast"
