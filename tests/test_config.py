@@ -28,6 +28,17 @@ def test_invalid_json_uses_defaults(config_cls, tmp_path):
     assert config_cls.load() == config_cls()
 
 
+@pytest.mark.parametrize("value", [[], "text", None, 1, False])
+def test_non_object_json_warns_and_uses_defaults(config_cls, tmp_path, capsys, value):
+    path = tmp_path / "config.json"
+    original = json.dumps(value)
+    path.write_text(original, encoding="utf-8")
+
+    assert config_cls.load() == config_cls()
+    assert "using defaults" in capsys.readouterr().out
+    assert path.read_text(encoding="utf-8") == original
+
+
 def test_unknown_setting_survives_edit(config_cls, tmp_path):
     path = tmp_path / "config.json"
     path.write_text('{"language": "fr", "future": {"enabled": true}}', encoding="utf-8")
