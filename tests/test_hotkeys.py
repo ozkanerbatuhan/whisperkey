@@ -40,6 +40,16 @@ def test_bare_letter_is_rejected():
     assert check_hotkey("ctrl") is not None
 
 
+def test_bare_typing_keys_are_rejected():
+    for key in (".", "-", "?", "İ", "space", "Enter", " TAB ", "backspace"):
+        assert check_hotkey(key) is not None, key
+
+
+def test_modified_typing_keys_and_standalone_controls_are_allowed():
+    for key in ("ctrl+.", "alt+-", "shift+space", "ctrl+enter", "f9", "play/pause media"):
+        assert check_hotkey(key) is None, key
+
+
 def test_two_main_keys_are_rejected():
     # split_hotkey keeps only the last one, so the first key would be lost
     assert check_hotkey("ctrl+f9+f10") is not None
