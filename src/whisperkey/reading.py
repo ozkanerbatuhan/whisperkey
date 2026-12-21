@@ -130,6 +130,8 @@ def clean(text: str) -> str:
     text = _ESCAPED_OR_CODE.sub(_protect, text)
     # Strip only quote markers on the current line, before unwrapping inline code.
     text = re.sub(r"^[ \t]*(?:>[ \t]*)+", "", text, flags=re.M)
+    # A definition marker needs a non-empty preceding line; keep standalone colons.
+    text = re.sub(r"(?<=\S)([ \t]*\n):[ \t]+", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
     list_marker = r"(?:[-*+]|\d+[.)])"
     text = re.sub(rf"^([ \t]*{list_marker}[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)
@@ -143,6 +145,9 @@ def clean(text: str) -> str:
     for marker in (r"\*", "_", "~"):
         emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
         text = re.sub(emphasis, r"\2", text)
+    text = re.sub(r"(?<![\w=])==(?!\s)([^=\n]+?)(?<!\s)==(?![\w=])", r"\1", text)
+    # Subscripts and superscripts can sit inside a word (H~2~O).
+    text = re.sub(r"(?<![~^])([~^])(\w+)\1(?![~^])", r"\2", text)
     text = re.sub(r"\s*(→|->|=>)\s*", ", ", text)
     if escaped:
         text = re.sub(
@@ -268,7 +273,8 @@ HALLUCINATIONS = (
     "izlediğiniz için teşekkürler", "izlediğiniz için teşekkür ederim",
     "thanks for watching", "thank you for watching", "subtitles by the amara.org community",
 )
-_AUDIO_TAG = re.compile(r"(?:\[(?:music|müzik|blank_audio)\]|\((?:music|müzik)\))\Z", re.I)
+_SOUND = r"music|müzik|applause|laughter|laughs|inaudible|silence|noise|alkış|gülüşmeler|sessizlik"
+_AUDIO_TAG = re.compile(rf"(?:\[(?:{_SOUND}|blank_audio)\]|\((?:{_SOUND})\))\Z", re.I)
 
 
 def drop_hallucinations(text: str) -> str:
