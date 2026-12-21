@@ -84,6 +84,14 @@ def test_wrong_type_does_not_discard_other_settings(config_cls, tmp_path):
         ("idle_unload_sec", -1),
         ("min_duration", float("nan")),
         ("idle_unload_sec", float("inf")),
+        ("samplerate", 0),
+        ("overlay_offset", -5000),
+        ("voice_start_timeout", -1),
+        ("voice_start_timeout", 0),
+        ("voice_max_duration", 0),
+        ("voice_start_limit", -3),
+        ("voice_rejection_limit", -1),
+        ("voice_limit_window", -10),
     ],
 )
 def test_out_of_range_setting_warns_and_keeps_default(config_cls, tmp_path, capsys, key, value):
@@ -101,6 +109,16 @@ def test_out_of_range_setting_warns_and_keeps_default(config_cls, tmp_path, caps
 def test_numeric_range_boundaries_are_accepted(config_cls, tmp_path, capsys, volume):
     path = tmp_path / "config.json"
     values = {"sound_volume": volume, "tts_speed": 4, "beam_size": 1, "idle_unload_sec": 0}
+    path.write_text(json.dumps(values), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(**values)
+    assert capsys.readouterr().out == ""
+
+
+def test_zero_is_kept_where_it_means_off_or_unlimited(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    values = {"overlay_offset": 0, "voice_start_limit": 0, "voice_rejection_limit": 0,
+              "voice_limit_window": 0}
     path.write_text(json.dumps(values), encoding="utf-8")
 
     assert config_cls.load() == config_cls(**values)
