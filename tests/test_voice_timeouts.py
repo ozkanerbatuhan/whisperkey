@@ -1,0 +1,302 @@
+import importlib.util
+import queue
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from whisperkey.config import Config  # noqa: E402
+from whisperkey.states import PttMachine  # noqa: E402
+from whisperkey.ui import theme as T  # noqa: E402
+
+
+@pytest.fixture
+def dictation(monkeypatch):
+    # Exercise the real app callbacks without importing platform-specific dependencies.
+    for name in ("tkinter", "whisperkey.audio", "whisperkey.console", "whisperkey.listener",
+                 "whisperkey.paster", "whisperkey.sounds", "whisperkey.speaker",
+                 "whisperkey.ui.onboarding", "whisperkey.ui.overlay", "whisperkey.ui.panel",
+                 "whisperkey.ui.settings", "whisperkey.ui.tray"):
+        monkeypatch.setitem(sys.modules, name, Mock())
+    path = Path(__file__).resolve().parents[1] / "src" / "whisperkey" / "app.py"
+    spec = importlib.util.spec_from_file_location("whisperkey._test_app", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock.now,
+                                                       time=lambda: clock.now))
+    app = module.App.__new__(module.App)
+    app.cfg = Config(copy_modifier="")
+    app.machine = PttMachine()
+    app.recorder = Mock(active=False)
+    app._recording_lock = threading.RLock()
+    for name in ("numpy", "sounddevice"):
+        monkeypatch.setitem(sys.modules, name, Mock())
+    listener_path = path.with_name("listener.py")
+    listener_spec = importlib.util.spec_from_file_location(
+        "whisperkey._test_listener", listener_path)
+    listener_module = importlib.util.module_from_spec(listener_spec)
+    listener_spec.loader.exec_module(listener_module)
+    monkeypatch.setattr(listener_module, "time", module.time)
+    app.listener = listener_module.Listener("", app._on_voice)
+    app.listener.last_speech = 99.0
+    app.speaker = SimpleNamespace(state="idle")
+    app.engine = Mock()
+    app.jobs = queue.Queue()
+    app._voice_dictation = app._voice_send = False
+    app._beep = Mock()
+    app._show = Mock()
+    audio = [0.1] * app.cfg.samplerate
+
+    def start():
+        clock.now += 10.0  # opening the microphone may take time
+        app.recorder.started_at = clock.now
+        app.recorder.active = True
+
+    def cancel():
+        app.recorder.active = False
+
+    def stop():
+        cancel()
+        return audio
+
+    app.recorder.start.side_effect = start
+    app.recorder.cancel.side_effect = cancel
+    app.recorder.stop.side_effect = stop
+    return app, clock, audio
+
+
+@pytest.mark.parametrize("timeout,max_duration", [(8.0, 300.0), (5.0, 300.0), (8.0, 3.0)])
+def test_no_speech_cancels_after_microphone_opens(dictation, timeout, max_duration):
+    app, clock, _ = dictation
+    assert app.cfg.voice_start_timeout == 8.0
+    assert app.cfg.voice_max_duration == 300.0
+    app.cfg.voice_start_timeout = timeout
+    app.cfg.voice_max_duration = max_duration
+    app._on_voice("dictate", "listen")
+    clock.now += min(timeout, max_duration) - 0.01
+    app._tick_voice()
+    assert app.recorder.active
+
+    clock.now += 0.01
+    app._tick_voice()
+    app.recorder.cancel.assert_called_once()
+    app.recorder.stop.assert_not_called()
+    assert app.jobs.empty()
+    assert not app.machine.recording
+    assert not app._voice_dictation
+
+
+@pytest.mark.parametrize("duration", [300.0, 12.0])
+def test_continuous_speech_finishes_at_max_duration(dictation, duration):
+    app, clock, audio = dictation
+    app.cfg.voice_max_duration = duration
+    app._on_voice("dictate", "listen")
+    for _ in range(int(duration) - 1):
+        clock.now += 1.0
+        app.listener.last_speech = app.listener.last_confirmed_speech = clock.now
+        app._tick_voice()
+        assert app.recorder.active
+
+    clock.now += 1.0
+    app.listener.last_speech = app.listener.last_confirmed_speech = clock.now
+    app._tick_voice()
+    app.recorder.stop.assert_called_once()
+    app.recorder.cancel.assert_not_called()
+    app._show.assert_called_with("time limit, sending", T.AMBER, busy=True)
+    assert app.jobs.get_nowait() == (audio, False, True, False)
+    assert not app.machine.recording
+
+
+def test_silence_still_finishes_spoken_dictation(dictation):
+    app, clock, audio = dictation
+    app._on_voice("dictate", "listen")
+    clock.now += 3.0
+    app.listener.last_speech = app.listener.last_confirmed_speech = clock.now
+    app._tick_voice()
+    clock.now += 2.5
+    app._tick_voice()
+    assert app.recorder.active
+
+    clock.now += 0.01
+    app._tick_voice()
+    app.recorder.stop.assert_called_once()
+    assert app.jobs.get_nowait() == (audio, False, True, False)
+
+
+def test_short_loud_frame_still_extends_silence_after_speech(dictation):
+    app, clock, audio = dictation
+    app._on_voice("dictate", "listen")
+    clock.now += 3.0
+    for _ in range(15):
+        clock.now += 0.01
+        app.listener._track_speech(1000.0, clock.now)
+    app.listener._track_speech(0.0, clock.now)
+    clock.now += 2.0
+    app.listener._track_speech(1000.0, clock.now)
+    app.listener._track_speech(0.0, clock.now)
+    clock.now += 1.0
+    app._tick_voice()
+    assert app.recorder.active
+    clock.now += 1.51
+    app._tick_voice()
+    assert app.jobs.get_nowait() == (audio, False, True, False)
+
+
+def test_hotkey_recording_ignores_voice_timeouts(dictation):
+    app, clock, audio = dictation
+    app._on_voice("dictate", "listen")
+    app._on_cancel()
+    app._on_down()
+    clock.now += app.cfg.voice_max_duration + 1.0
+    app._tick_voice()
+    assert app.recorder.active
+    app._on_up()
+    assert app.jobs.get_nowait() == (audio, False, False, False)
+
+
+def test_disabling_voice_commands_cancels_spoken_dictation(dictation):
+    app, _, _ = dictation
+    app._on_voice("dictate", "listen")
+    app.listener = None
+    app._tick_voice()
+    app.recorder.cancel.assert_called_once()
+    assert app.jobs.empty()
+
+def test_stream_start_delay_does_not_consume_timeout(dictation, monkeypatch):
+    app, clock, _ = dictation
+
+    path = Path(__file__).resolve().parents[1] / "src" / "whisperkey" / "audio.py"
+    spec = importlib.util.spec_from_file_location("whisperkey._test_audio", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    recorder = module.Recorder()
+    stream = Mock()
+
+    def open_stream(**kwargs):
+        clock.now += 10.0
+        return stream
+
+    def activate_stream():
+        clock.now += 10.0
+
+    module.sd.InputStream.side_effect = open_stream
+    stream.start.side_effect = activate_stream
+
+    def start():
+        recorder.start()
+        app.recorder.started_at = recorder.started_at
+        app.recorder.active = recorder.active
+
+    app.recorder.start.side_effect = start
+    app._on_voice("dictate", "listen")
+    clock.now += app.cfg.voice_start_timeout - 0.01
+    app._tick_voice()
+    assert app.recorder.active
+    clock.now += 0.02
+    app._tick_voice()
+    app.recorder.cancel.assert_called_once()
+    app.recorder.stop.assert_not_called()
+    assert app.jobs.empty()
+
+
+@pytest.mark.parametrize("queued", [False, True])
+@pytest.mark.parametrize("post_start_frames", [14, 15])
+def test_only_recorded_frames_count_toward_speech_onset(dictation, queued, post_start_frames):
+    app, clock, audio = dictation
+    before = [clock.now + i * 0.01 for i in range(14)]
+    clock.now = before[-1]
+    if not queued:
+        for captured_at in before:
+            app.listener._track_speech(1000.0, captured_at)
+
+    app._on_voice("dictate", "listen")
+    if queued:
+        for captured_at in before:
+            app.listener._track_speech(1000.0, captured_at)
+    for _ in range(post_start_frames):
+        clock.now += 0.01
+        app.listener._track_speech(1000.0, clock.now)
+
+    clock.now = app.recorder.started_at + app.cfg.voice_start_timeout
+    app._tick_voice()
+    if post_start_frames == 15:
+        assert app.jobs.get_nowait() == (audio, False, True, False)
+        app.recorder.cancel.assert_not_called()
+    else:
+        app.recorder.cancel.assert_called_once()
+        app.recorder.stop.assert_not_called()
+        assert app.jobs.empty()
+
+
+def test_start_beep_and_isolated_noise_do_not_count_as_speech(dictation):
+    app, clock, _ = dictation
+    app._on_voice("dictate", "listen")
+    for _ in range(9):  # the shipped start tone lasts 90 ms
+        clock.now += 0.01
+        app.listener._track_speech(1000.0, clock.now)
+    app.listener._track_speech(0.0, clock.now)
+    clock.now += 1.0
+    app.listener._track_speech(1000.0, clock.now)
+    app.listener._track_speech(0.0, clock.now)
+
+    clock.now = app.recorder.started_at + app.cfg.voice_start_timeout
+    app._tick_voice()
+    app.recorder.cancel.assert_called_once()
+    app.recorder.stop.assert_not_called()
+    assert app.jobs.empty()
+
+
+def test_cancel_while_stream_is_opening(dictation):
+    app, _, _ = dictation
+    opening = threading.Event()
+    release = threading.Event()
+    cancelling = threading.Event()
+    lock = app._recording_lock
+
+    class ObservedLock:
+        def __enter__(self):
+            if threading.current_thread() is cancel_thread:
+                cancelling.set()
+            lock.acquire()
+
+        def __exit__(self, *args):
+            lock.release()
+
+    app._recording_lock = ObservedLock()
+    start = app.recorder.start.side_effect
+
+    def delayed_start():
+        opening.set()
+        assert release.wait(2)
+        start()
+
+    def cancel():
+        app._on_cancel()
+
+    app.recorder.start.side_effect = delayed_start
+    voice_thread = threading.Thread(target=app._on_voice, args=("dictate", "listen"))
+    cancel_thread = threading.Thread(target=cancel)
+    voice_thread.start()
+    try:
+        assert opening.wait(2)
+        cancel_thread.start()
+        assert cancelling.wait(2)
+    finally:
+        release.set()
+        voice_thread.join(2)
+        cancel_thread.join(2)
+    assert not voice_thread.is_alive()
+    assert not cancel_thread.is_alive()
+    app.recorder.cancel.assert_called_once()
+    assert not app.recorder.active
+    assert not app.machine.recording
+    assert not app._voice_dictation
+    assert app.jobs.empty()

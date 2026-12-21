@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import numpy as np
 import sounddevice as sd
@@ -42,6 +43,7 @@ class Recorder:
         self._level = 0.0
         self._lock = threading.Lock()
         self._active = False
+        self.started_at = 0.0
 
     @property
     def active(self) -> bool:
@@ -76,6 +78,7 @@ class Recorder:
                 callback=self._callback,
             )
             self._stream.start()
+            self.started_at = time.monotonic()
         except Exception as exc:
             self._stream = None
             raise MicError(str(exc)) from exc
