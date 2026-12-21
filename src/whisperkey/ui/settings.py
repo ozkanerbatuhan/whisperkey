@@ -9,6 +9,7 @@ from tkinter import ttk
 
 from .. import commands
 from ..audio import list_devices
+from ..config import TTS_SPEED_MAX, TTS_SPEED_MIN, check_number
 from ..hotkeys import check_hotkey, conflicts, pretty
 from . import theme as T
 from .keyfield import KeyField
@@ -222,7 +223,8 @@ class SettingsWindow:
         self._keyfield("tts_key", "Read / pause (Backspace = off)", cfg.tts_key, True)
         self._keyfield("tts_prev_key", "Previous chapter", cfg.tts_prev_key, True)
         self._keyfield("tts_next_key", "Next chapter", cfg.tts_next_key, True)
-        self._entry("tts_speed", "Speed (0.8-2.5)", cfg.tts_speed, 10)
+        self._entry("tts_speed", f"Speed ({TTS_SPEED_MIN:g}-{TTS_SPEED_MAX:g})",
+                    cfg.tts_speed, 10)
         self._entry("tts_source", "File to read", cfg.tts_source)
 
         self._section("Voice commands")
@@ -344,17 +346,28 @@ class SettingsWindow:
             phrases[action] = items
         cfg.voice_phrases = phrases
 
+        # Parse and range-check every number before touching cfg, so a bad
+        # value neither saves nor leaks into the running session. The range
+        # check is the one Config.load() uses: what saves here must load.
+        numbers = {}
         errors = []
         for key, cast in (("idle_unload_sec", int), ("overlay_offset", int),
                           ("tap_threshold", float), ("tts_speed", float),
                           ("voice_silence", float)):
             try:
-                setattr(cfg, key, cast(self.vars[key].get().replace(",", ".")))
+                numbers[key] = cast(self.vars[key].get().replace(",", "."))
             except ValueError:
                 errors.append(key)
         if errors:
             self.note.configure(text="A number is expected: " + ", ".join(errors), fg=T.FAIL)
             return
+        for key, value in numbers.items():
+            problem = check_number(key, value)
+            if problem:
+                self.note.configure(text=problem, fg=T.FAIL)
+                return
+        for key, value in numbers.items():
+            setattr(cfg, key, value)
 
         cfg.save()
         self.app.apply_settings(
