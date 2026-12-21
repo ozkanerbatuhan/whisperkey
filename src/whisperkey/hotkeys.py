@@ -108,6 +108,11 @@ def copy_only_modifier(hotkey: str, copy_modifier: str) -> str | None:
     return name
 
 
+def _is_function_key(part: str) -> bool:
+    low = part.lower()
+    return low.startswith("f") and low[1:].isdigit() and 1 <= int(low[1:]) <= 24
+
+
 def pretty(hotkey: str) -> str:
     """For display: 'ctrl+shift+f9' -> 'Ctrl + Shift + F9'."""
     if not hotkey:
@@ -115,7 +120,7 @@ def pretty(hotkey: str) -> str:
     parts = []
     for part in hotkey.split("+"):
         part = part.strip()
-        parts.append(part.upper() if len(part) <= 3 else part.title())
+        parts.append(part.upper() if len(part) == 1 or _is_function_key(part) else part.title())
     return " + ".join(parts)
 
 

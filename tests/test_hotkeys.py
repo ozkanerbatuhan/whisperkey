@@ -68,10 +68,16 @@ def test_one_main_key_with_modifiers_still_passes():
 
 def test_pretty_reads_like_a_shortcut():
     assert pretty("ctrl+shift+f9") == "Ctrl + Shift + F9"
+    assert pretty("ctrl+alt+f9") == "Ctrl + Alt + F9"
+    assert pretty("alt+tab") == "Alt + Tab"
+    assert pretty("shift+end") == "Shift + End"
+    assert pretty("ctrl+del") == "Ctrl + Del"
+    assert pretty("ctrl+a") == "Ctrl + A"
     assert pretty("ctrl+page down") == "Ctrl + Page Down"
     assert pretty("windows+print screen") == "Windows + Print Screen"
-    assert pretty("shift+esc") == "Shift + ESC"
+    assert pretty("shift+esc") == "Shift + Esc"
     assert pretty("f9") == "F9"
+    assert pretty("f24") == "F24"
     assert pretty("") == "-"
 
 
