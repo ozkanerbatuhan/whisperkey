@@ -305,7 +305,12 @@ def chapters(raw: str) -> list[tuple[str, str]]:
 
 # Whisper invents these on silence: it learned them from subtitle credits and
 # video outros. Only dropped when they are the whole text or its last sentence.
+_SUBSCRIBE_OUTROS = (
+    "please subscribe", "like and subscribe",
+    "don't forget to subscribe", "please subscribe to my channel",
+)
 HALLUCINATIONS = (
+    *_SUBSCRIBE_OUTROS,
     "altyazı m.k.", "altyazı m.k", "abone olmayı unutmayın",
     "izlediğiniz için teşekkürler", "izlediğiniz için teşekkür ederim",
     "thanks for watching", "thank you for watching", "subtitles by the amara.org community",
@@ -335,7 +340,11 @@ def drop_hallucinations(text: str) -> str:
                 low.endswith(h) and (len(low) == len(h) or not low[-len(h) - 1].isalnum())
                 for low in (turkish, english)
             ):
-                out = out[: len(turkish) - len(h)].rstrip(" ,;:-")
+                prefix = out[: len(turkish) - len(h)]
+                # Keep genuine dictation such as "Remember to like and subscribe."
+                if h in _SUBSCRIBE_OUTROS and prefix.strip() and prefix.rstrip()[-1] not in ".!?…":
+                    continue
+                out = prefix.rstrip(" ,;:-")
                 changed = True
                 break
     return out
