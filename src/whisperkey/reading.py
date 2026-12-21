@@ -262,7 +262,8 @@ HALLUCINATIONS = (
     "izlediğiniz için teşekkürler", "izlediğiniz için teşekkür ederim",
     "thanks for watching", "thank you for watching", "subtitles by the amara.org community",
 )
-_AUDIO_TAG = re.compile(r"(?:\[(?:music|müzik|blank_audio)\]|\((?:music|müzik)\))\Z", re.I)
+_SOUND = r"music|müzik|applause|laughter|laughs|inaudible|silence|noise|alkış|gülüşmeler|sessizlik"
+_AUDIO_TAG = re.compile(rf"(?:\[(?:{_SOUND}|blank_audio)\]|\((?:{_SOUND})\))\Z", re.I)
 
 
 def drop_hallucinations(text: str) -> str:
