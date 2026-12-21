@@ -44,17 +44,9 @@ def _devices() -> int:
 
 
 def _selftest(path: str, cfg: Config) -> int:
-    import numpy as np
-    import soundfile as sf
-
     from .engine import Engine
 
-    audio, rate = sf.read(path, dtype="float32", always_2d=True)
-    audio = audio.mean(axis=1)
-    if rate != cfg.samplerate:
-        # crude resampling; this test is about the end-to-end path, not quality
-        idx = np.linspace(0, len(audio) - 1, int(len(audio) * cfg.samplerate / rate))
-        audio = np.interp(idx, np.arange(len(audio)), audio).astype("float32")
+    audio = _load_mono(path, cfg.samplerate)
     engine = Engine(cfg)
     result = engine.transcribe(audio)
     print(f"language: {result.language}   {result.audio_sec:.1f} s audio / "
@@ -84,26 +76,32 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config) -> int:
     Status messages go to stderr, so stdout holds nothing but those lines.
     """
     import contextlib
+    import glob
     import json
 
     from .engine import Engine
 
     out = sys.stdout
-    failed = 0
+    succeeded = False
     with contextlib.redirect_stdout(sys.stderr):
         engine = Engine(cfg)
         try:
-            for path in paths:
-                try:
-                    result = engine.transcribe(_load_mono(path, cfg.samplerate), language)
-                    line = {"file": path, "text": result.text, "language": result.language}
-                except Exception as exc:  # one bad file must not stop the batch
-                    failed += 1
-                    line = {"file": path, "error": str(exc)}
-                print(json.dumps(line, ensure_ascii=False), file=out, flush=True)
+            for arg in paths:
+                matches = sorted(glob.glob(arg)) if any(char in arg for char in "*?[") else [arg]
+                if not matches:
+                    print(json.dumps({"file": arg, "error": "no files match"}, ensure_ascii=False),
+                          file=out, flush=True)
+                for path in matches:
+                    try:
+                        result = engine.transcribe(_load_mono(path, cfg.samplerate), language)
+                        line = {"file": path, "text": result.text, "language": result.language}
+                        succeeded = True
+                    except Exception as exc:  # one bad file must not stop the batch
+                        line = {"file": path, "error": str(exc)}
+                    print(json.dumps(line, ensure_ascii=False), file=out, flush=True)
         finally:
             engine.close()
-    return 1 if failed == len(paths) else 0
+    return 0 if succeeded else 1
 
 
 def _warmup(cfg: Config) -> int:
