@@ -186,9 +186,12 @@ def sentences(text: str) -> list[str]:
         start = 0
         for token in re.finditer(r"\S+", line):
             word = token.group().rstrip(_CLOSERS)
-            if not word or word[-1] not in ".!?:;":
+            if not word or word[-1] not in ".!?:;…":
                 continue
-            if word.endswith("."):
+            if word.endswith(("...", "…")):
+                if line[token.end():].lstrip()[:1].islower():
+                    continue
+            elif word.endswith("."):
                 word = word.lstrip("([\"'“‘")
                 lower = word.lower()
                 if lower == "no.":

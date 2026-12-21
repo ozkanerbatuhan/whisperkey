@@ -26,6 +26,18 @@ def test_unmarked_paragraphs_each_become_a_chapter():
     assert len(got) == 2
 
 
+def test_ellipsis_before_lowercase_continues_the_sentence():
+    assert sentences("Wait... what happened? I see... no.") == ["Wait... what happened?", "I see... no."]
+    assert sentences("Hmm… okay then.") == ["Hmm… okay then."]
+    assert sentences("Bir...  şey.") == ["Bir...  şey."]
+
+
+def test_ellipsis_before_capital_or_line_break_ends_the_sentence():
+    for dots in ("...", "…"):
+        assert sentences(f"I waited{dots} Then it rang.") == [f"I waited{dots}", "Then it rang."]
+        assert sentences(f"Wait{dots}\nwhat?") == [f"Wait{dots}", "what?"]
+
+
 def test_clean_strips_markdown():
     assert clean("**bold** `code` [link](http://x)") == "bold code link"
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
