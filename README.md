@@ -347,7 +347,14 @@ whisperkey.bat                    run with a console
 whisperkey.bat --devices          list microphones
 whisperkey.bat --warmup           download and load the model
 whisperkey.bat --selftest a.wav   transcribe a file (no GUI, no microphone)
+transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
+                                  line per file, the model loads once
 ```
+
+`transcribe.bat` (or `whisperkey --transcribe`) takes `--language xx` and prints
+`{"file": ..., "text": ..., "language": ...}` per file, or `{"file": ..., "error": ...}`.
+[quietscribe](https://github.com/ozkanerbatuhan/quietscribe), a background
+meeting recorder, uses it as its Whisper backend.
 
 Installed as a package (`pip install -e .`), the same commands are available as
 `whisperkey`, `whisperkey --devices`, and so on.
