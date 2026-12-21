@@ -261,6 +261,27 @@ def test_whisper_outro_is_dropped():
     assert drop_hallucinations("altyazıyı açar mısın") == "altyazıyı açar mısın"
 
 
+def test_english_subscribe_outros_are_dropped_only_as_final_sentences():
+    from whisperkey.reading import drop_hallucinations
+
+    for outro in (
+        "Please subscribe.",
+        "Like and subscribe!",
+        "Don't forget to subscribe.",
+        "Please subscribe to my channel.",
+    ):
+        assert drop_hallucinations(outro) == ""
+        assert drop_hallucinations(f"Done. {outro.upper()}") == "Done."
+    assert drop_hallucinations("Thank you for watching. Please subscribe.") == ""
+    assert drop_hallucinations("Done! Like and subscribe. [Music]") == "Done!"
+    for text in (
+        "I told him to subscribe.",
+        "Remember to like and subscribe.",
+        "Please subscribe. Next item.",
+    ):
+        assert drop_hallucinations(text) == text
+
+
 def test_whisper_music_and_silence_markers_are_dropped_only_at_the_end():
     from whisperkey.reading import drop_hallucinations
 
