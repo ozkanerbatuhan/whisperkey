@@ -51,7 +51,7 @@ Whisper (~670 MB RAM, ~2.2 GB VRAM) loaded and paste room noise.
 ### Read aloud (text to speech)
 
 The other direction: a key reads a text file aloud with a local
-[Piper](https://github.com/OHF-Voice/piper1-gpl) voice, in the same process
+[Piper]\(https\://github.com/OHF-Voice/piper1-gpl) voice, in the same process
 and the same overlay as dictation.
 
 - Measured first: edge-tts (Microsoft's online voices) sounded best but
