@@ -430,7 +430,7 @@ class App:
                   f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
 
             ok, label, foreground_pasted = output.deliver(
-                result.text, self.cfg, paste, clip_only, self._deliver_to_session,
+                result.text, self.cfg, self._paste, clip_only, self._deliver_to_session,
                 voice=voice, send=send, copy_only=copy_only,
             )
             if foreground_pasted and send:
@@ -499,10 +499,16 @@ class App:
         self._ui(self.overlay.set_language, code)
         self._ui(self.tray.refresh)
 
+    def _paste(self, text: str, paste_keys: str, restore: bool) -> bool:
+        return paste(
+            text, paste_keys, restore, hotkey=self.cfg.hotkey,
+            lang_key=self.cfg.lang_key, repaste_key=self.cfg.repaste_key,
+        )
+
     def repaste(self) -> None:
         if not self.last_text:
             return
-        if paste(self.last_text, self.cfg.paste_keys, self.cfg.restore_clipboard):
+        if self._paste(self.last_text, self.cfg.paste_keys, self.cfg.restore_clipboard):
             self._show(self._preview(self.last_text), T.DONE, 900)
 
     def toggle_keep_warm(self) -> None:

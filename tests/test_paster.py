@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -86,3 +86,18 @@ def test_set_text_unlocks_and_frees_handle_when_memmove_raises(monkeypatch):
     k32.GlobalFree.assert_called_once()
     assert k32.GlobalFree.call_args.args[0].value == 0x1000
     u32.CloseClipboard.assert_called_once()
+
+
+@pytest.mark.parametrize("shortcuts,expected", [
+    ({}, ["ctrl", "shift", "alt", "f8", "f9", "f10"]),
+    ({"hotkey": "ctrl+shift+f12", "lang_key": "windows+f4", "repaste_key": "alt+f6"},
+     ["ctrl", "shift", "alt", "windows", "f6", "f12", "f4"]),
+])
+def test_paste_releases_shortcuts_before_sending(monkeypatch, shortcuts, expected):
+    keyboard = MagicMock()
+    monkeypatch.setitem(sys.modules, "keyboard", keyboard)
+    monkeypatch.setattr(paster, "set_text", MagicMock(return_value=True))
+    monkeypatch.setattr(paster, "time", MagicMock())
+
+    assert paster.paste("hello", restore=False, **shortcuts)
+    assert keyboard.mock_calls == [call.release(key) for key in expected] + [call.send("ctrl+v")]
