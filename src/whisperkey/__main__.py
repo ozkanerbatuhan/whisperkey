@@ -81,24 +81,28 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config) -> int:
 
     For other programs (for example a meeting recorder) that want text only:
     {"file": ..., "text": ..., "language": ...} or {"file": ..., "error": ...}.
+    Status messages go to stderr, so stdout holds nothing but those lines.
     """
+    import contextlib
     import json
 
     from .engine import Engine
 
-    engine = Engine(cfg)
+    out = sys.stdout
     failed = 0
-    try:
-        for path in paths:
-            try:
-                result = engine.transcribe(_load_mono(path, cfg.samplerate), language)
-                line = {"file": path, "text": result.text, "language": result.language}
-            except Exception as exc:  # one bad file must not stop the batch
-                failed += 1
-                line = {"file": path, "error": str(exc)}
-            print(json.dumps(line, ensure_ascii=False), flush=True)
-    finally:
-        engine.close()
+    with contextlib.redirect_stdout(sys.stderr):
+        engine = Engine(cfg)
+        try:
+            for path in paths:
+                try:
+                    result = engine.transcribe(_load_mono(path, cfg.samplerate), language)
+                    line = {"file": path, "text": result.text, "language": result.language}
+                except Exception as exc:  # one bad file must not stop the batch
+                    failed += 1
+                    line = {"file": path, "error": str(exc)}
+                print(json.dumps(line, ensure_ascii=False), file=out, flush=True)
+        finally:
+            engine.close()
     return 1 if failed == len(paths) else 0
 
 
