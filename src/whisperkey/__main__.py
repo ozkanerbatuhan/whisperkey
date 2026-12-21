@@ -44,17 +44,9 @@ def _devices() -> int:
 
 
 def _selftest(path: str, cfg: Config) -> int:
-    import numpy as np
-    import soundfile as sf
-
     from .engine import Engine
 
-    audio, rate = sf.read(path, dtype="float32", always_2d=True)
-    audio = audio.mean(axis=1)
-    if rate != cfg.samplerate:
-        # crude resampling; this test is about the end-to-end path, not quality
-        idx = np.linspace(0, len(audio) - 1, int(len(audio) * cfg.samplerate / rate))
-        audio = np.interp(idx, np.arange(len(audio)), audio).astype("float32")
+    audio = _load_mono(path, cfg.samplerate)
     engine = Engine(cfg)
     result = engine.transcribe(audio)
     print(f"language: {result.language}   {result.audio_sec:.1f} s audio / "
@@ -65,15 +57,9 @@ def _selftest(path: str, cfg: Config) -> int:
 
 
 def _load_mono(path: str, samplerate: int):
-    import numpy as np
-    import soundfile as sf
+    from faster_whisper import decode_audio
 
-    audio, rate = sf.read(path, dtype="float32", always_2d=True)
-    audio = audio.mean(axis=1)
-    if rate != samplerate:
-        idx = np.linspace(0, len(audio) - 1, int(len(audio) * samplerate / rate))
-        audio = np.interp(idx, np.arange(len(audio)), audio).astype("float32")
-    return audio
+    return decode_audio(path, sampling_rate=samplerate)
 
 
 def _transcribe(paths: list[str], language: str | None, cfg: Config) -> int:

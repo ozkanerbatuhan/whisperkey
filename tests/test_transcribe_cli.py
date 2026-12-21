@@ -1,8 +1,12 @@
 """--transcribe: one JSON line per file on stdout, status text on stderr."""
 
 import json
+import struct
 import sys
+import wave
 from types import SimpleNamespace
+
+import pytest
 
 from whisperkey import __main__ as cli
 from whisperkey import engine as engine_mod
@@ -56,3 +60,18 @@ def test_all_failed_is_nonzero(monkeypatch, capsys):
 def test_usage_without_files(monkeypatch, capsys):
     code, _, _ = _run(monkeypatch, capsys, ["--transcribe", "--language", "tr"])
     assert code == 2
+
+
+def test_load_mono_resamples_without_aliasing(tmp_path):
+    pytest.importorskip("faster_whisper")
+    path = tmp_path / "high-tone.wav"
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((2, 2, 48_000, 0, "NONE", "not compressed"))
+        # A 12 kHz tone would alias into the speech band at 16 kHz.
+        wav.writeframes(struct.pack("<8h", 0, 0, 20_000, 20_000, 0, 0, -20_000, -20_000) * 1_200)
+
+    audio = cli._load_mono(str(path), 16_000)
+    assert audio.shape == (1_600,)
+    assert audio.dtype.name == "float32"
+    # Ignore the filter transients at both ends of the file.
+    assert abs(audio[100:-100]).max() < 0.02
