@@ -157,3 +157,24 @@ def test_incomplete_write_preserves_previous_config(config_cls, tmp_path):
 
     assert path.read_bytes() == original
     assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("key,value", [
+    ("sound_volume", "loud"), ("sound_volume", True), ("beam_size", "5"),
+    ("beam_size", True), ("language_cycle", "en"), ("hotkey", None),
+    ("voice", 1), ("voice_phrases", []),
+])
+def test_wrong_type_warns_and_keeps_default(config_cls, tmp_path, capsys, key, value):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({key: value, "language": "fr"}), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(language="fr")
+    assert key in capsys.readouterr().out
+
+
+def test_integer_volume_is_valid(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text('{"sound_volume": 1}', encoding="utf-8")
+
+    assert config_cls.load().sound_volume == 1
+    assert not capsys.readouterr().out
