@@ -383,7 +383,7 @@ class App:
             ref = max(ls.last_speech, self._voice_started + 1.5)
             if at_limit or now - ref > self.cfg.voice_silence:
                 self.machine.voice_stop()
-                self._stop()
+                self._stop(at_limit=at_limit)
 
     # ---------------------------------------------------------------- recording
 
@@ -407,7 +407,7 @@ class App:
         label = "copying" if self._copy_only else "listening"
         self._show(label, T.LIVE)
 
-    def _stop(self) -> None:
+    def _stop(self, *, at_limit: bool = False) -> None:
         audio = self.recorder.stop()
         voice, send = self._voice_dictation, self._voice_send
         self._voice_dictation = self._voice_send = False
@@ -419,7 +419,7 @@ class App:
         if audio is None or len(audio) / self.cfg.samplerate < self.cfg.min_duration:
             self._hide()
             return
-        self._show("transcribing", T.AMBER, busy=True)
+        self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
         self.jobs.put((audio, self._copy_only, voice, send))
 
     def _fail(self, message: str) -> None:

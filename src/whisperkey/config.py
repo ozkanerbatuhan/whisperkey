@@ -111,7 +111,7 @@ class Config:
     voice_model: str = "voices/vosk-model-small-tr-0.3"  # relative to the data dir
     voice_silence: float = 2.5      # spoken dictation ends after this much silence
     voice_start_timeout: float = 8.0  # cancel if no speech starts within this many seconds
-    voice_max_duration: float = 60.0  # finish spoken dictation after this many seconds
+    voice_max_duration: float = 300.0  # finish spoken dictation after this many seconds
     voice_phrases: dict = field(default_factory=dict)   # action -> [phrases]; empty = defaults
     # write everything the listener hears to transcripts/<date>.txt (rough,
     # small-model text; off by default - the microphone is always open)

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from whisperkey.config import Config  # noqa: E402
 from whisperkey.states import PttMachine  # noqa: E402
+from whisperkey.ui import theme as T  # noqa: E402
 
 
 @pytest.fixture
@@ -71,11 +72,11 @@ def dictation(monkeypatch):
     return app, clock, audio
 
 
-@pytest.mark.parametrize("timeout,max_duration", [(8.0, 60.0), (5.0, 60.0), (8.0, 3.0)])
+@pytest.mark.parametrize("timeout,max_duration", [(8.0, 300.0), (5.0, 300.0), (8.0, 3.0)])
 def test_no_speech_cancels_after_microphone_opens(dictation, timeout, max_duration):
     app, clock, _ = dictation
     assert app.cfg.voice_start_timeout == 8.0
-    assert app.cfg.voice_max_duration == 60.0
+    assert app.cfg.voice_max_duration == 300.0
     app.cfg.voice_start_timeout = timeout
     app.cfg.voice_max_duration = max_duration
     app._on_voice("dictate", "listen")
@@ -92,7 +93,7 @@ def test_no_speech_cancels_after_microphone_opens(dictation, timeout, max_durati
     assert not app._voice_dictation
 
 
-@pytest.mark.parametrize("duration", [60.0, 12.0])
+@pytest.mark.parametrize("duration", [300.0, 12.0])
 def test_continuous_speech_finishes_at_max_duration(dictation, duration):
     app, clock, audio = dictation
     app.cfg.voice_max_duration = duration
@@ -108,6 +109,7 @@ def test_continuous_speech_finishes_at_max_duration(dictation, duration):
     app._tick_voice()
     app.recorder.stop.assert_called_once()
     app.recorder.cancel.assert_not_called()
+    app._show.assert_called_with("time limit, sending", T.AMBER, busy=True)
     assert app.jobs.get_nowait() == (audio, False, True, False)
     assert not app.machine.recording
 
@@ -152,7 +154,7 @@ def test_hotkey_recording_ignores_voice_timeouts(dictation):
     app._on_voice("dictate", "listen")
     app._on_cancel()
     app._on_down()
-    clock.now += 61.0
+    clock.now += app.cfg.voice_max_duration + 1.0
     app._tick_voice()
     assert app.recorder.active
     app._on_up()
