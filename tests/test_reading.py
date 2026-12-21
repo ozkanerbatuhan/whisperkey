@@ -337,3 +337,5 @@ def test_clean_keeps_colons_in_ordinary_text():
     text = "Note: start at 10:30:45 with a 1:2 ratio"
     assert clean(text) == text
     assert clean(r"\:rocket:") == ":rocket:"
+    assert clean("esp_hal::gpio::Output") == "esp hal::gpio::Output"
+    assert clean("std::vector::iterator") == "std::vector::iterator"
