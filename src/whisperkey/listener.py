@@ -34,6 +34,7 @@ FRAME = RATE // 100                 # 10 ms, what the canceller wants
 CHUNK = 10                          # frames per recognizer call (100 ms)
 SPEECH_RATIO = 3.0                  # speech = this many times the room noise...
 SPEECH_FLOOR = 150                  # ...and at least this loud (int16 RMS, after AEC)
+SPEECH_ONSET_FRAMES = 15            # 150 ms, longer than the start feedback tone
 DEBUG = bool(os.environ.get("WHISPERKEY_VOICE_DEBUG"))  # print everything heard
 CAPTURE_BEFORE = 2.5                # s of audio kept from before the name was recognized
 CAPTURE_GRACE = 1.5                 # s to start talking after a bare name
@@ -69,6 +70,10 @@ class Listener:
         self.state = "idle"                     # idle | reading | dictating
         self.playing_text = ""                  # sentence the speaker is saying
         self.last_speech = 0.0                  # monotonic time of the last loud frame
+        self.last_confirmed_speech = 0.0
+        self._loud_frames = 0
+        self._dictation_started_at = None
+        self._speech_lock = threading.Lock()
         self._mic: queue.Queue = queue.Queue(maxsize=500)
         self._far: deque = deque()              # 16 kHz int16 samples from the speaker
         self._far_lock = threading.Lock()
@@ -115,7 +120,7 @@ class Listener:
 
     def _callback(self, indata, frames, _time, _status) -> None:
         try:
-            self._mic.put_nowait(indata[:, 0].copy())
+            self._mic.put_nowait((time.monotonic(), indata[:, 0].copy()))
         except queue.Full:
             pass                                # recognizer fell behind; drop
 
@@ -145,7 +150,7 @@ class Listener:
         batch: list[bytes] = []
         while self._running:
             try:
-                mic = self._mic.get(timeout=0.5)
+                captured_at, mic = self._mic.get(timeout=0.5)
             except queue.Empty:
                 continue
             if len(mic) != FRAME:
@@ -158,11 +163,7 @@ class Listener:
             pcm = np.frombuffer(clean, np.int16)
             rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
             self._peak_rms = max(self._peak_rms, rms)
-            # speech = clearly above the room's own noise, whatever the microphone
-            if rms < self._noise * 2:
-                self._noise = 0.995 * self._noise + 0.005 * rms
-            if rms > max(SPEECH_FLOOR, SPEECH_RATIO * self._noise):
-                self.last_speech = time.monotonic()
+            self._track_speech(rms, captured_at)
             self._ring.append(pcm)
             if self._capture is not None:
                 self._capture.append(pcm)
@@ -226,6 +227,30 @@ class Listener:
             self._stream.close()
         except Exception:
             pass
+
+    def begin_dictation(self, started_at: float) -> None:
+        with self._speech_lock:
+            self._dictation_started_at = started_at
+            self._loud_frames = 0
+            self.last_confirmed_speech = 0.0
+
+    def _track_speech(self, rms: float, captured_at: float) -> None:
+        # Keep the original silence signal; only dictation onset needs stability.
+        if rms < self._noise * 2:
+            self._noise = 0.995 * self._noise + 0.005 * rms
+        loud = rms > max(SPEECH_FLOOR, SPEECH_RATIO * self._noise)
+        if loud:
+            self.last_speech = time.monotonic()
+        with self._speech_lock:
+            # Queued microphone frames can predate the recording too.
+            if self._dictation_started_at is None or captured_at <= self._dictation_started_at:
+                return
+            if loud:
+                self._loud_frames += 1
+                if self._loud_frames >= SPEECH_ONSET_FRAMES:
+                    self.last_confirmed_speech = captured_at
+            else:
+                self._loud_frames = 0
 
     # ------------------------------------------------------------ second stage
 

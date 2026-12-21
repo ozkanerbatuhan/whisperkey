@@ -88,13 +88,16 @@ def test_late_send_after_claude_dictation(app_module, app, monkeypatch, before_d
     ("claude", False, True, True, False),
 ])
 def test_foreground_send(app_module, app, monkeypatch, target, fallback, paste_ok, send, expected):
+    app.cfg.hotkey, app.cfg.lang_key, app.cfg.repaste_key = "ctrl+f12", "f4", "alt+f6"
     app.cfg.output_target = target
     app.cfg.voice_target = ""
     monkeypatch.setattr(output, "open_url", Mock(side_effect=OSError if fallback else None))
     app_module.paste.return_value = paste_ok
     run_worker(app, send=send)
     if target == "paste" or fallback:
-        app_module.paste.assert_called_once_with("hello", "ctrl+v", True)
+        app_module.paste.assert_called_once_with(
+            "hello", "ctrl+v", True, hotkey="ctrl+f12", lang_key="f4", repaste_key="alt+f6",
+        )
     else:
         app_module.paste.assert_not_called()
     if expected:
@@ -102,3 +105,15 @@ def test_foreground_send(app_module, app, monkeypatch, target, fallback, paste_o
         app_module.keyboard.send.assert_called_once_with("enter")
     else:
         app_module.keyboard.send.assert_not_called()
+
+
+def test_repaste_uses_configured_shortcuts(app_module, app):
+    app.cfg.hotkey, app.cfg.lang_key, app.cfg.repaste_key = "ctrl+f12", "f4", "alt+f6"
+    app.last_text = "again"
+    app_module.paste.return_value = False
+
+    app.repaste()
+
+    app_module.paste.assert_called_once_with(
+        "again", "ctrl+v", True, hotkey="ctrl+f12", lang_key="f4", repaste_key="alt+f6",
+    )

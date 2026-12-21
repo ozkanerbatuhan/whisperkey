@@ -111,6 +111,8 @@ class Config:
     voice_name: str = ""            # the wake name, asked on first start ("<name> listen")
     voice_model: str = "voices/vosk-model-small-tr-0.3"  # relative to the data dir
     voice_silence: float = 2.5      # spoken dictation ends after this much silence
+    voice_start_timeout: float = 8.0  # cancel if no speech starts within this many seconds
+    voice_max_duration: float = 300.0  # finish spoken dictation after this many seconds
     voice_phrases: dict = field(default_factory=dict)   # action -> [phrases]; empty = defaults
     # write everything the listener hears to transcripts/<date>.txt (rough,
     # small-model text; off by default - the microphone is always open)
@@ -143,14 +145,17 @@ class Config:
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
             if key in known and not key.startswith("_"):
-                if key == "replacements" and (
-                    not isinstance(value, dict)
-                    or any(not heard.strip() or not isinstance(written, str)
-                           for heard, written in value.items())
+                expected = type(getattr(cfg, key))
+                if type(value) is not expected and not (expected is float and type(value) is int):
+                    print(f"[warning] {key} must be {expected.__name__}; using default")
+                    continue
+                if key == "replacements" and any(
+                    not heard.strip() or not isinstance(written, str)
+                    for heard, written in value.items()
                 ):
                     print("[warning] replacements needs a mapping of phrases to strings; using default")
                     continue
-                if key in _NUMERIC_LIMITS and type(value) in (int, float):
+                if key in _NUMERIC_LIMITS:
                     minimum, maximum = _NUMERIC_LIMITS[key]
                     meets_minimum = value > 0 if minimum is None else value >= minimum
                     if not (meets_minimum and value < inf and value <= maximum):

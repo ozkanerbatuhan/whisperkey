@@ -68,9 +68,8 @@ def split_hotkey(hotkey: str) -> tuple[list[str], str]:
 def check_hotkey(hotkey: str) -> str | None:
     """Is the shortcut safe? If not, return the reason.
 
-    The talk key is **suppressed** globally - picking a bare letter with no
-    modifier would mean that letter can never be typed anywhere again. Hence
-    the rule.
+    The talk key is suppressed globally, so a bare typing or editing key
+    would stop working in every other application.
     """
     # split_hotkey drops empty parts, so "+f9" would look like "f9" here
     raw = [p.strip().lower() for p in (hotkey or "").split("+")]
@@ -85,7 +84,10 @@ def check_hotkey(hotkey: str) -> str | None:
         return "one main key only (f9 or f10)"
     mods = [p for p in parts if p in MODIFIERS]
     main = main_keys[0]
-    if not mods and len(main) == 1 and main.isalnum():
+    # Lowercasing can expand a single printable character (e.g. Turkish İ).
+    original = hotkey.strip()
+    printable = len(original) == 1 and original.isprintable()
+    if not mods and (printable or main in {"space", "enter", "tab", "backspace"}):
         return f"'{main}' alone will not do - it gets swallowed while typing, add a modifier"
     return None
 

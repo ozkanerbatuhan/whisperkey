@@ -347,7 +347,14 @@ whisperkey.bat                    run with a console
 whisperkey.bat --devices          list microphones
 whisperkey.bat --warmup           download and load the model
 whisperkey.bat --selftest a.wav   transcribe a file (no GUI, no microphone)
+transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
+                                  line per file, the model loads once
 ```
+
+`transcribe.bat` (or `whisperkey --transcribe`) takes `--language xx` and prints
+`{"file": ..., "text": ..., "language": ...}` per file, or `{"file": ..., "error": ...}`.
+[quietscribe](https://github.com/ozkanerbatuhan/quietscribe), a background
+meeting recorder, uses it as its Whisper backend.
 
 Installed as a package (`pip install -e .`), the same commands are available as
 `whisperkey`, `whisperkey --devices`, and so on.
@@ -378,6 +385,7 @@ Worth knowing:
 | `tts_speed`, `double_tap` | reading speed (0.8–2.5) and the double-tap window in seconds (default 0.35). |
 | `voice`, `voice_name`, `voice_model` | voice commands on/off, the wake name (asked on first start) and the Vosk model folder (its language picks the phrase templates). |
 | `voice_silence`, `voice_phrases` | silence (s) that ends a spoken dictation; `{"action": ["phrase", ...]}` overrides — only what differs from the defaults is stored. |
+| `voice_start_timeout`, `voice_max_duration` | cancel a spoken dictation if no speech starts within 8 s; finish it after at most 300 s (both in seconds, configurable). |
 | `voice_target` | JSON file naming the session (`pid`) that spoken dictation is typed into in the background; empty = paste into the focused window. |
 
 Whisper sometimes invents a subtitle credit on trailing silence ("Altyazı
