@@ -117,7 +117,7 @@ class Config:
         if not path.exists():
             return cfg
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
             if not isinstance(raw, dict):
                 raise ValueError("expected a JSON object")
         except Exception as exc:

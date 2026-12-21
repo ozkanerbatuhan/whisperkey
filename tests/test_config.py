@@ -40,6 +40,16 @@ def test_non_object_json_warns_and_uses_defaults(config_cls, tmp_path, capsys, v
     assert path.read_text(encoding="utf-8") == original
 
 
+def test_load_utf8_bom_and_save_plain_utf8(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"language": "fr"}', encoding="utf-8-sig")
+
+    settings = config_cls.load()
+    assert settings.language == "fr"
+    settings.save()
+    assert json.loads(path.read_text(encoding="utf-8"))["language"] == "fr"
+
+
 def test_unknown_setting_survives_edit(config_cls, tmp_path):
     path = tmp_path / "config.json"
     path.write_text('{"language": "fr", "future": {"enabled": true}}', encoding="utf-8")
