@@ -149,6 +149,8 @@ def clean(text: str) -> str:
     text = re.sub(r"\[\^[^\]\s]+\]", "", text)
     text = re.sub(rf"^(?: {{0,3}}#{{1,6}}(?:[ \t]+|$)|\s*{list_marker}\s+)", "", text, flags=re.M)
     text = re.sub(r"`([^`]*)`", r"\1", text)
+    # Remove shortcodes before splitting names like :white_check_mark: at underscores.
+    text = re.sub(r"(?<![\w:]):[a-z0-9_+-]+:(?![\w:])", "", text)
     # Speak each word in an identifier before looking for surrounding emphasis.
     text = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", text)
     # Only paired markers touching their contents are markup. Keep the * in 2 * 3.
