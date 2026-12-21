@@ -41,10 +41,14 @@ DEFAULT_PROMPT = (
     "and pushed. Let's run DRC and ERC before we merge the pull request."
 )
 
+# The one read-aloud speed range: config loading, the Settings label and the
+# speaker clamp all read it from here so they cannot drift apart again.
+TTS_SPEED_MIN, TTS_SPEED_MAX = 0.8, 2.5
+
 # A None minimum means strictly positive. Zero is valid for volume and idle timeout.
 _NUMERIC_LIMITS = {
     "sound_volume": (0, 1),
-    "tts_speed": (None, 4),
+    "tts_speed": (TTS_SPEED_MIN, TTS_SPEED_MAX),
     "beam_size": (1, inf),
     "voice_silence": (None, inf),
     "double_tap": (None, inf),
@@ -52,6 +56,28 @@ _NUMERIC_LIMITS = {
     "min_duration": (None, inf),
     "idle_unload_sec": (0, inf),
 }
+
+
+def check_number(key: str, value: float) -> str | None:
+    """Error message if `value` is out of range for `key`, else None.
+
+    Shared by Config.load() and the Settings window, so a value the window
+    saves is never one the next start quietly rejects. Keys without limits
+    (and non-numeric settings) always pass.
+    """
+    if key not in _NUMERIC_LIMITS:
+        return None
+    minimum, maximum = _NUMERIC_LIMITS[key]
+    meets_minimum = value > 0 if minimum is None else value >= minimum
+    if meets_minimum and value < inf and value <= maximum:
+        return None
+    if minimum is None:
+        bound = "above 0"
+    elif maximum == inf:
+        bound = f"at least {minimum:g}"
+    else:
+        bound = f"between {minimum:g} and {maximum:g}"
+    return f"{key} must be {bound}"
 
 
 @dataclass
@@ -158,12 +184,9 @@ class Config:
                 ):
                     print("[warning] replacements needs a mapping of phrases to strings; using default")
                     continue
-                if key in _NUMERIC_LIMITS:
-                    minimum, maximum = _NUMERIC_LIMITS[key]
-                    meets_minimum = value > 0 if minimum is None else value >= minimum
-                    if not (meets_minimum and value < inf and value <= maximum):
-                        print(f"[warning] {key} is out of range ({value!r}); using default")
-                        continue
+                if check_number(key, value) is not None:
+                    print(f"[warning] {key} is out of range ({value!r}); using default")
+                    continue
                 setattr(cfg, key, value)
             else:
                 cfg._unknown[key] = value
