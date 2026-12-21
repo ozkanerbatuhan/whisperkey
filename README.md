@@ -353,6 +353,8 @@ transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
 
 `transcribe.bat` (or `whisperkey --transcribe`) takes `--language xx` and prints
 `{"file": ..., "text": ..., "language": ...}` per file, or `{"file": ..., "error": ...}`.
+By default it removes trailing Whisper hallucinations and applies configured word
+replacements, just like dictation. Pass `--raw` for unchanged engine text.
 [quietscribe](https://github.com/ozkanerbatuhan/quietscribe), a background
 meeting recorder, uses it as its Whisper backend.
 
