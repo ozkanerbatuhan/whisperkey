@@ -122,6 +122,32 @@ otherwise you could never type that letter again.
 language, engine, the overlay/sound/keep-warm switches and a shortcut reminder.
 Right click gives the full menu.
 
+## Claude Desktop output
+
+To open each dictation as a new Claude Desktop Code draft, set
+`"output_target": "claude"` in `config.json`. This requires Claude Desktop
+with support for the `claude://code/new?prompt=...&folder=...` link format.
+> **Unofficial:** `claude://code/new` is not a documented Claude Desktop
+> interface. It works with current builds but may change or stop working
+> without notice; WhisperKey then falls back to pasting.
+
+Optionally set `claude_folder`
+to an absolute project folder path.
+
+The transcript is prefilled for review without pressing Enter, including
+dictations started by voice. The copy modifier and paste-again shortcut still
+work as usual. If the encoded link exceeds 2,000 characters or launching
+fails, whisperkey warns and delivers the full transcript using the normal paste
+routing, including the configured voice session and send commands for voice dictation.
+
+On Windows, whisperkey checks for the Claude URL protocol under
+`HKEY_CLASSES_ROOT\claude` and `HKEY_CURRENT_USER\Software\Classes\claude`.
+If your packaged Claude Desktop installation supports the link but registers
+it elsewhere, set `"claude_protocol_check": false` to attempt launching it
+directly. The check defaults to `true`, and launch errors still fall back to paste.
+
+Set `output_target` back to `paste` (the default) to restore normal delivery.
+
 ## Read aloud
 
 <img src="docs/reading-bar.png" width="440" alt="the reading bar: chapter title, time, speed controls and a strip split into chapters">

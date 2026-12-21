@@ -108,7 +108,9 @@ def test_numeric_range_boundaries_are_accepted(config_cls, tmp_path, capsys, vol
 
 
 def test_save_and_reload(config_cls, tmp_path):
-    settings = config_cls(language="tr", voice_phrases={"stop": ["dur", "bitir"]})
+    settings = config_cls(language="tr", voice_phrases={"stop": ["dur", "bitir"]},
+                          output_target="claude", claude_folder="projects",
+                          claude_protocol_check=False)
     settings.save()
 
     saved = json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))

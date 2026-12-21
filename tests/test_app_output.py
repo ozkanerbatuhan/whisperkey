@@ -1,0 +1,104 @@
+import importlib.util
+import queue
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import whisperkey  # noqa: E402
+from whisperkey import output  # noqa: E402
+from whisperkey.config import Config  # noqa: E402
+
+
+@pytest.fixture
+def app_module(monkeypatch):
+    # Exercise the worker without loading Windows, audio or GUI dependencies.
+    for name in ("tkinter", "whisperkey.audio", "whisperkey.console",
+                 "whisperkey.engine_proc", "whisperkey.listener", "whisperkey.paster",
+                 "whisperkey.sounds", "whisperkey.speaker", "whisperkey.ui.theme",
+                 "whisperkey.ui.onboarding", "whisperkey.ui.overlay", "whisperkey.ui.panel",
+                 "whisperkey.ui.settings", "whisperkey.ui.tray"):
+        monkeypatch.setitem(sys.modules, name, Mock())
+    monkeypatch.setattr(whisperkey, "console", sys.modules["whisperkey.console"], raising=False)
+    spec = importlib.util.spec_from_file_location(
+        "whisperkey._test_app", Path(whisperkey.__file__).with_name("app.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "time", Mock(monotonic=Mock(return_value=100.0)))
+    monkeypatch.setattr(module, "keyboard", Mock())
+    return module
+
+
+@pytest.fixture
+def app(app_module):
+    instance = app_module.App.__new__(app_module.App)
+    instance.cfg = Config(output_target="claude", voice_target="session")
+    instance._voice_ended = 99.0
+    instance._typed_pid = None
+    instance._typed_at = 0.0
+    instance._send_pending = False
+    instance.listener = None
+    instance.engine = Mock()
+    instance.engine.transcribe.return_value = SimpleNamespace(
+        text="hello", language="en", audio_sec=1.0, elapsed=0.1)
+    instance.jobs = queue.Queue()
+    instance._beep = Mock()
+    instance._show = Mock()
+    instance._fail = Mock()
+    return instance
+
+
+def run_worker(app, send=False):
+    app.jobs.put((object(), False, True, send))
+    app.jobs.put((None, False, False, False))
+    app._worker()
+
+
+@pytest.mark.parametrize("before_delivery", [True, False])
+@pytest.mark.parametrize("fallback", [True, False])
+def test_late_send_after_claude_dictation(app_module, app, monkeypatch, before_delivery, fallback):
+    monkeypatch.setattr(output, "open_url", Mock(side_effect=OSError if fallback else None))
+    app_module.console.target.return_value = 123
+    app_module.console.type_into.return_value = True
+    if before_delivery:
+        app._late_send()
+    run_worker(app)
+    if not before_delivery:
+        app._late_send()
+
+    if not fallback:
+        app_module.console.type_into.assert_not_called()
+    elif before_delivery:
+        app_module.console.type_into.assert_called_once_with(123, "hello", enter=True)
+    else:
+        assert app_module.console.type_into.call_args_list == [
+            call(123, "hello", enter=False), call(123, "", enter=True)]
+    app_module.keyboard.send.assert_not_called()
+
+
+@pytest.mark.parametrize("target, fallback, paste_ok, send, expected", [
+    ("paste", False, True, True, True),
+    ("claude", True, True, True, True),
+    ("claude", True, False, True, False),
+    ("claude", True, True, False, False),
+    ("claude", False, True, True, False),
+])
+def test_foreground_send(app_module, app, monkeypatch, target, fallback, paste_ok, send, expected):
+    app.cfg.output_target = target
+    app.cfg.voice_target = ""
+    monkeypatch.setattr(output, "open_url", Mock(side_effect=OSError if fallback else None))
+    app_module.paste.return_value = paste_ok
+    run_worker(app, send=send)
+    if target == "paste" or fallback:
+        app_module.paste.assert_called_once_with("hello", "ctrl+v", True)
+    else:
+        app_module.paste.assert_not_called()
+    if expected:
+        app_module.time.sleep.assert_called_once_with(0.15)
+        app_module.keyboard.send.assert_called_once_with("enter")
+    else:
+        app_module.keyboard.send.assert_not_called()

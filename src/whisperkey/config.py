@@ -82,6 +82,9 @@ class Config:
     tap_threshold: float = 0.4
 
     # pasting
+    output_target: str = "paste"   # paste | claude
+    claude_protocol_check: bool = True
+    claude_folder: str = ""        # optional project folder for a new Code draft
     paste_keys: str = "ctrl+v"      # if the terminal swallows it: shift+insert
     restore_clipboard: bool = True
 
