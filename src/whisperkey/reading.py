@@ -61,6 +61,28 @@ def _drop_indented_code(text: str) -> str:
     return "\n".join(kept)
 
 
+_QUOTE_PREFIX = re.compile(r"^[ \t]*(?:>[ \t]*)+")
+_ALERT = re.compile(r"\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*", re.I)
+
+
+def _strip_quotes(text: str) -> str:
+    lines = text.split("\n")
+    previous_depth = 0
+    for i, line in enumerate(lines):
+        prefix = _QUOTE_PREFIX.match(line)
+        if not prefix:
+            previous_depth = 0
+            continue
+        depth = prefix.group().count(">")
+        content = line[prefix.end():]
+        # Only a newly opened quote can introduce an alert, including a nested one.
+        if depth > previous_depth and (alert := _ALERT.fullmatch(content)):
+            content = alert.group(1).capitalize() + ":"
+        lines[i] = content
+        previous_depth = depth
+    return "\n".join(lines)
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
     text = _without_fences(text)
@@ -138,8 +160,8 @@ def clean(text: str) -> str:
         lambda m: m.group(1) or " ",
         text,
     )
-    # Strip only quote markers on the current line, before unwrapping inline code.
-    text = re.sub(r"^[ \t]*(?:>[ \t]*)+", "", text, flags=re.M)
+    # Recognize alerts before unwrapping inline code examples.
+    text = _strip_quotes(text)
     # A definition marker needs a non-empty preceding line; keep standalone colons.
     text = re.sub(r"(?<=\S)([ \t]*\n):[ \t]+", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.

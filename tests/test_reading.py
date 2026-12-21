@@ -395,6 +395,21 @@ def test_clean_preserves_literal_backslashes_at_line_ends():
     assert clean("last\\") == "last\\"
 
 
+def test_clean_reads_github_alerts_as_labels():
+    for label in ("Note", "Tip", "Important", "Warning", "Caution"):
+        assert clean(f"> [!{label.upper()}]\n> Read this.") == f"{label}:\nRead this."
+    assert clean("> text\n> > [!tIp]  \n>> Try this.") == "text\nTip:\nTry this."
+    assert clean("> text\n\n> [!note]") == "text\n\nNote:"
+
+
+def test_clean_keeps_literal_alert_markers():
+    assert clean("[!NOTE]") == "[!NOTE]"
+    assert clean("> text\n> [!NOTE]") == "text\n[!NOTE]"
+    assert clean("> [!NOTE] example") == "[!NOTE] example"
+    assert clean("> [!OTHER]") == "[!OTHER]"
+    assert clean("> `[!NOTE]`") == "[!NOTE]"
+
+
 def test_clean_strips_nested_blockquotes():
     assert clean("> > quoted reply\n>> also nested") == "quoted reply\nalso nested"
     assert clean("  >\t>deep\n>\n> last") == "deep\n\nlast"
