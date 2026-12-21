@@ -16,6 +16,7 @@ Local, offline, free. No account, no API key, nothing leaves the machine.
 [![Good first issues](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 [![Help wanted](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/help%20wanted?label=help%20wanted&color=008672)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
 [![PyPI](https://img.shields.io/pypi/v/whisperkey-win.svg)](https://pypi.org/project/whisperkey-win/)
+[![GitHub stars](https://img.shields.io/github/stars/ozkanerbatuhan/whisperkey?style=flat)](https://github.com/ozkanerbatuhan/whisperkey/stargazers)
 
 <img src="docs/demo.gif" width="720" alt="holding F9 in a terminal: the overlay listens, transcribes, and the spoken sentence is pasted at the prompt">
 
@@ -121,6 +122,32 @@ otherwise you could never type that letter again.
 **Tray icon.** Left click opens a small panel next to the cursor: status,
 language, engine, the overlay/sound/keep-warm switches and a shortcut reminder.
 Right click gives the full menu.
+
+## Claude Desktop output
+
+To open each dictation as a new Claude Desktop Code draft, set
+`"output_target": "claude"` in `config.json`. This requires Claude Desktop
+with support for the `claude://code/new?prompt=...&folder=...` link format.
+> **Unofficial:** `claude://code/new` is not a documented Claude Desktop
+> interface. It works with current builds but may change or stop working
+> without notice; WhisperKey then falls back to pasting.
+
+Optionally set `claude_folder`
+to an absolute project folder path.
+
+The transcript is prefilled for review without pressing Enter, including
+dictations started by voice. The copy modifier and paste-again shortcut still
+work as usual. If the encoded link exceeds 2,000 characters or launching
+fails, whisperkey warns and delivers the full transcript using the normal paste
+routing, including the configured voice session and send commands for voice dictation.
+
+On Windows, whisperkey checks for the Claude URL protocol under
+`HKEY_CLASSES_ROOT\claude` and `HKEY_CURRENT_USER\Software\Classes\claude`.
+If your packaged Claude Desktop installation supports the link but registers
+it elsewhere, set `"claude_protocol_check": false` to attempt launching it
+directly. The check defaults to `true`, and launch errors still fall back to paste.
+
+Set `output_target` back to `paste` (the default) to restore normal delivery.
 
 ## Read aloud
 
@@ -431,6 +458,8 @@ Thanks to everyone who has sent a pull request so far.
 <a href="https://github.com/ozkanerbatuhan/whisperkey/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=ozkanerbatuhan/whisperkey" alt="whisperkey contributors">
 </a>
+
+If whisperkey saves you some typing, a star on GitHub helps other people find it.
 
 ## License
 
