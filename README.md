@@ -376,6 +376,7 @@ Worth knowing:
 | `tts_voice`, `tts_source` | the Piper voice (relative to the data folder) and the file that is read. |
 | `tts_speed`, `double_tap` | reading speed (0.8–2.5) and the double-tap window in seconds (default 0.35). |
 | `voice`, `voice_name`, `voice_model` | voice commands on/off, the wake name (asked on first start) and the Vosk model folder (its language picks the phrase templates). |
+| `voice_preroll` | keep speech immediately after the voice dictation command (default `true`); set to `false` to disable. |
 | `voice_silence`, `voice_phrases` | silence (s) that ends a spoken dictation; `{"action": ["phrase", ...]}` overrides — only what differs from the defaults is stored. |
 | `voice_start_timeout`, `voice_max_duration` | cancel a spoken dictation if no speech starts within 8 s; finish it after at most 300 s (both in seconds, configurable). |
 | `voice_target` | JSON file naming the session (`pid`) that spoken dictation is typed into in the background; empty = paste into the focused window. |
