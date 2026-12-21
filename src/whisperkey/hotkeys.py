@@ -85,7 +85,7 @@ def pretty(hotkey: str) -> str:
     parts = []
     for part in hotkey.split("+"):
         part = part.strip()
-        parts.append(part.upper() if len(part) <= 3 else part.capitalize())
+        parts.append(part.upper() if len(part) <= 3 else part.title())
     return " + ".join(parts)
 
 
