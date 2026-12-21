@@ -137,6 +137,9 @@ def clean(text: str) -> str:
     for marker in (r"\*", "_", "~"):
         emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
         text = re.sub(emphasis, r"\2", text)
+    text = re.sub(r"(?<![\w=])==(?!\s)([^=\n]+?)(?<!\s)==(?![\w=])", r"\1", text)
+    # Subscripts and superscripts can sit inside a word (H~2~O).
+    text = re.sub(r"(?<![~^])([~^])(\w+)\1(?![~^])", r"\2", text)
     text = re.sub(r"\s*(→|->|=>)\s*", ", ", text)
     if escaped:
         text = re.sub(
