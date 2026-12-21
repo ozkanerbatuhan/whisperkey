@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
+from math import inf
 from pathlib import Path
 
 
@@ -39,6 +40,18 @@ DEFAULT_PROMPT = (
     "Today I hit a timing constraint error on the FPGA side, then committed "
     "and pushed. Let's run DRC and ERC before we merge the pull request."
 )
+
+# A None minimum means strictly positive. Zero is valid for volume and idle timeout.
+_NUMERIC_LIMITS = {
+    "sound_volume": (0, 1),
+    "tts_speed": (None, 4),
+    "beam_size": (1, inf),
+    "voice_silence": (None, inf),
+    "double_tap": (None, inf),
+    "tap_threshold": (None, inf),
+    "min_duration": (None, inf),
+    "idle_unload_sec": (0, inf),
+}
 
 
 @dataclass
@@ -69,6 +82,9 @@ class Config:
     tap_threshold: float = 0.4
 
     # pasting
+    output_target: str = "paste"   # paste | claude
+    claude_protocol_check: bool = True
+    claude_folder: str = ""        # optional project folder for a new Code draft
     paste_keys: str = "ctrl+v"      # if the terminal swallows it: shift+insert
     restore_clipboard: bool = True
 
@@ -94,6 +110,8 @@ class Config:
     voice_name: str = ""            # the wake name, asked on first start ("<name> listen")
     voice_model: str = "voices/vosk-model-small-tr-0.3"  # relative to the data dir
     voice_silence: float = 2.5      # spoken dictation ends after this much silence
+    voice_start_timeout: float = 8.0  # cancel if no speech starts within this many seconds
+    voice_max_duration: float = 300.0  # finish spoken dictation after this many seconds
     voice_phrases: dict = field(default_factory=dict)   # action -> [phrases]; empty = defaults
     # write everything the listener hears to transcripts/<date>.txt (rough,
     # small-model text; off by default - the microphone is always open)
@@ -117,7 +135,7 @@ class Config:
         if not path.exists():
             return cfg
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
             if not isinstance(raw, dict):
                 raise ValueError("expected a JSON object")
         except Exception as exc:
@@ -126,6 +144,16 @@ class Config:
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
             if key in known and not key.startswith("_"):
+                expected = type(getattr(cfg, key))
+                if type(value) is not expected and not (expected is float and type(value) is int):
+                    print(f"[warning] {key} must be {expected.__name__}; using default")
+                    continue
+                if key in _NUMERIC_LIMITS:
+                    minimum, maximum = _NUMERIC_LIMITS[key]
+                    meets_minimum = value > 0 if minimum is None else value >= minimum
+                    if not (meets_minimum and value < inf and value <= maximum):
+                        print(f"[warning] {key} is out of range ({value!r}); using default")
+                        continue
                 setattr(cfg, key, value)
             else:
                 cfg._unknown[key] = value

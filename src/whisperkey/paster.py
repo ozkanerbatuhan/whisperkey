@@ -80,25 +80,38 @@ def set_text(text: str) -> bool:
         _u32.CloseClipboard()
 
 
-def _release_modifiers(keys: tuple[str, ...] = ("ctrl", "shift", "alt", "f8", "f9", "f10")) -> None:
+def _release_modifiers(*shortcuts: str) -> None:
     """A key still held down breaks the paste (e.g. Ctrl held during Ctrl+V)."""
     import keyboard
 
-    for key in keys:
+    from .hotkeys import split_hotkey
+
+    modifiers = ["ctrl", "shift", "alt"]
+    main_keys = []
+    for shortcut in shortcuts:
+        mods, main = split_hotkey(shortcut)
+        modifiers.extend(mods)
+        if main:
+            main_keys.append(main)
+
+    for key in dict.fromkeys(modifiers + main_keys):
         try:
             keyboard.release(key)
         except Exception:
             pass
 
 
-def paste(text: str, paste_keys: str = "ctrl+v", restore: bool = True) -> bool:
+def paste(
+    text: str, paste_keys: str = "ctrl+v", restore: bool = True, *,
+    hotkey: str = "f9", lang_key: str = "f10", repaste_key: str = "f8",
+) -> bool:
     """Put the text on the clipboard and paste it into the focused window."""
     import keyboard
 
     previous = get_text() if restore else None
     if not set_text(text):
         return False
-    _release_modifiers()
+    _release_modifiers(repaste_key, hotkey, lang_key)
     time.sleep(0.05)
     keyboard.send(paste_keys)
     if previous is not None:

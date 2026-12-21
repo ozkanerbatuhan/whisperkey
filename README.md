@@ -16,6 +16,7 @@ Local, offline, free. No account, no API key, nothing leaves the machine.
 [![Good first issues](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 [![Help wanted](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/help%20wanted?label=help%20wanted&color=008672)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
 [![PyPI](https://img.shields.io/pypi/v/whisperkey-win.svg)](https://pypi.org/project/whisperkey-win/)
+[![GitHub stars](https://img.shields.io/github/stars/ozkanerbatuhan/whisperkey?style=flat)](https://github.com/ozkanerbatuhan/whisperkey/stargazers)
 
 <img src="docs/demo.gif" width="720" alt="holding F9 in a terminal: the overlay listens, transcribes, and the spoken sentence is pasted at the prompt">
 
@@ -121,6 +122,32 @@ otherwise you could never type that letter again.
 **Tray icon.** Left click opens a small panel next to the cursor: status,
 language, engine, the overlay/sound/keep-warm switches and a shortcut reminder.
 Right click gives the full menu.
+
+## Claude Desktop output
+
+To open each dictation as a new Claude Desktop Code draft, set
+`"output_target": "claude"` in `config.json`. This requires Claude Desktop
+with support for the `claude://code/new?prompt=...&folder=...` link format.
+> **Unofficial:** `claude://code/new` is not a documented Claude Desktop
+> interface. It works with current builds but may change or stop working
+> without notice; WhisperKey then falls back to pasting.
+
+Optionally set `claude_folder`
+to an absolute project folder path.
+
+The transcript is prefilled for review without pressing Enter, including
+dictations started by voice. The copy modifier and paste-again shortcut still
+work as usual. If the encoded link exceeds 2,000 characters or launching
+fails, whisperkey warns and delivers the full transcript using the normal paste
+routing, including the configured voice session and send commands for voice dictation.
+
+On Windows, whisperkey checks for the Claude URL protocol under
+`HKEY_CLASSES_ROOT\claude` and `HKEY_CURRENT_USER\Software\Classes\claude`.
+If your packaged Claude Desktop installation supports the link but registers
+it elsewhere, set `"claude_protocol_check": false` to attempt launching it
+directly. The check defaults to `true`, and launch errors still fall back to paste.
+
+Set `output_target` back to `paste` (the default) to restore normal delivery.
 
 ## Read aloud
 
@@ -320,7 +347,14 @@ whisperkey.bat                    run with a console
 whisperkey.bat --devices          list microphones
 whisperkey.bat --warmup           download and load the model
 whisperkey.bat --selftest a.wav   transcribe a file (no GUI, no microphone)
+transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
+                                  line per file, the model loads once
 ```
+
+`transcribe.bat` (or `whisperkey --transcribe`) takes `--language xx` and prints
+`{"file": ..., "text": ..., "language": ...}` per file, or `{"file": ..., "error": ...}`.
+[quietscribe](https://github.com/ozkanerbatuhan/quietscribe), a background
+meeting recorder, uses it as its Whisper backend.
 
 Installed as a package (`pip install -e .`), the same commands are available as
 `whisperkey`, `whisperkey --devices`, and so on.
@@ -350,6 +384,7 @@ Worth knowing:
 | `tts_speed`, `double_tap` | reading speed (0.8–2.5) and the double-tap window in seconds (default 0.35). |
 | `voice`, `voice_name`, `voice_model` | voice commands on/off, the wake name (asked on first start) and the Vosk model folder (its language picks the phrase templates). |
 | `voice_silence`, `voice_phrases` | silence (s) that ends a spoken dictation; `{"action": ["phrase", ...]}` overrides — only what differs from the defaults is stored. |
+| `voice_start_timeout`, `voice_max_duration` | cancel a spoken dictation if no speech starts within 8 s; finish it after at most 300 s (both in seconds, configurable). |
 | `voice_target` | JSON file naming the session (`pid`) that spoken dictation is typed into in the background; empty = paste into the focused window. |
 
 Whisper sometimes invents a subtitle credit on trailing silence ("Altyazı
@@ -431,6 +466,8 @@ Thanks to everyone who has sent a pull request so far.
 <a href="https://github.com/ozkanerbatuhan/whisperkey/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=ozkanerbatuhan/whisperkey" alt="whisperkey contributors">
 </a>
+
+If whisperkey saves you some typing, a star on GitHub helps other people find it.
 
 ## License
 

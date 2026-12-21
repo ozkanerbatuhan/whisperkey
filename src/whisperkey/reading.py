@@ -89,6 +89,12 @@ def clean(text: str) -> str:
     text = _drop_indented_code(text)
     text = _drop_setext_underlines(text)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
+    # Strip closing hashes before inline markup or entities can expose literal hashes.
+    # Keep the opener until list cleanup so heading text cannot become another block.
+    text = re.sub(
+        r"^((?: {0,3}>[ \t]?)* {0,3}#{1,6}(?=[ \t]).*?)[ \t]+#+[ \t]*$",
+        r"\1", text, flags=re.M,
+    )
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
@@ -144,21 +150,38 @@ def clean(text: str) -> str:
         return f"{open_tok}{idx}{close_tok}"
 
     text = _ESCAPED_OR_CODE.sub(_protect, text)
+    # Drop math before identifier cleanup; code spans keep their literal dollars.
+    text = re.sub(
+        r"(`[^`]*`)|\$\$.*?\$\$", lambda m: m.group(1) or " ", text, flags=re.S,
+    )
+    # A closing dollar followed by a digit belongs to a price, not inline math.
+    text = re.sub(
+        r"(`[^`]*`)|(?<!\$)\$(?!\$)(?!\s)[^$\n]+?(?<!\s)\$(?!\d)",
+        lambda m: m.group(1) or " ",
+        text,
+    )
     # Recognize alerts before unwrapping inline code examples.
     text = _strip_quotes(text)
-    text = re.sub(r"`([^`]*)`", r"\1", text)
+    # A definition marker needs a non-empty preceding line; keep standalone colons.
+    text = re.sub(r"(?<=\S)([ \t]*\n):[ \t]+", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
     list_marker = r"(?:[-*+]|\d+[.)])"
     text = re.sub(rf"^([ \t]*{list_marker}[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)
     text = re.sub(r"^[ \t]*\[\^[^\]\s]+\]:[ \t]*", "", text, flags=re.M)
     text = re.sub(r"\[\^[^\]\s]+\]", "", text)
-    text = re.sub(rf"^\s*(#+|{list_marker})\s+", "", text, flags=re.M)
+    text = re.sub(rf"^(?: {{0,3}}#{{1,6}}(?:[ \t]+|$)|\s*{list_marker}\s+)", "", text, flags=re.M)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
+    # Remove shortcodes before splitting names like :white_check_mark: at underscores.
+    text = re.sub(r"(?<![\w:]):[a-z0-9_+-]+:(?![\w:])", "", text)
     # Speak each word in an identifier before looking for surrounding emphasis.
     text = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", text)
     # Only paired markers touching their contents are markup. Keep the * in 2 * 3.
     for marker in (r"\*", "_", "~"):
         emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
         text = re.sub(emphasis, r"\2", text)
+    text = re.sub(r"(?<![\w=])==(?!\s)([^=\n]+?)(?<!\s)==(?![\w=])", r"\1", text)
+    # Subscripts and superscripts can sit inside a word (H~2~O).
+    text = re.sub(r"(?<![~^])([~^])(\w+)\1(?![~^])", r"\2", text)
     text = re.sub(r"\s*(→|->|=>)\s*", ", ", text)
     if escaped:
         text = re.sub(
@@ -284,7 +307,8 @@ HALLUCINATIONS = (
     "izlediğiniz için teşekkürler", "izlediğiniz için teşekkür ederim",
     "thanks for watching", "thank you for watching", "subtitles by the amara.org community",
 )
-_AUDIO_TAG = re.compile(r"(?:\[(?:music|müzik|blank_audio)\]|\((?:music|müzik)\))\Z", re.I)
+_SOUND = r"music|müzik|applause|laughter|laughs|inaudible|silence|noise|alkış|gülüşmeler|sessizlik"
+_AUDIO_TAG = re.compile(rf"(?:\[(?:{_SOUND}|blank_audio)\]|\((?:{_SOUND})\))\Z", re.I)
 
 
 def drop_hallucinations(text: str) -> str:

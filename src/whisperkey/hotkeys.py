@@ -39,6 +39,24 @@ def format_hotkey(names) -> str:
     return "+".join(mods + rest)
 
 
+def conflicts(cfg) -> list[str]:
+    """Report each pair of settings that share a shortcut."""
+    bindings: dict[str, list[str]] = {}
+    messages = []
+    for name in ("hotkey", "lang_key", "repaste_key", "tts_key", "tts_prev_key", "tts_next_key"):
+        value = getattr(cfg, name)
+        if not isinstance(value, str):
+            continue
+        key = format_hotkey(part.strip() for part in value.lower().split("+"))
+        if not key:
+            continue
+        previous = bindings.setdefault(key, [])
+        for other in previous:
+            messages.append(f"{other} and {name} both use {key}")
+        previous.append(name)
+    return messages
+
+
 def split_hotkey(hotkey: str) -> tuple[list[str], str]:
     """'ctrl+shift+f9' -> (['ctrl', 'shift'], 'f9'). Empty if there is no main key."""
     parts = [p.strip().lower() for p in (hotkey or "").split("+") if p.strip()]
@@ -50,14 +68,26 @@ def split_hotkey(hotkey: str) -> tuple[list[str], str]:
 def check_hotkey(hotkey: str) -> str | None:
     """Is the shortcut safe? If not, return the reason.
 
-    The talk key is **suppressed** globally - picking a bare letter with no
-    modifier would mean that letter can never be typed anywhere again. Hence
-    the rule.
+    The talk key is suppressed globally, so a bare typing or editing key
+    would stop working in every other application.
     """
-    mods, main = split_hotkey(hotkey)
-    if not main:
+    # split_hotkey drops empty parts, so "+f9" would look like "f9" here
+    raw = [p.strip().lower() for p in (hotkey or "").split("+")]
+    if hotkey and any(not p for p in raw):
+        return "empty key in the shortcut"
+    parts = [p for p in raw if p]
+    main_keys = [p for p in parts if p not in MODIFIERS]
+    if not main_keys:
         return "no main key"
-    if not mods and len(main) == 1 and main.isalnum():
+    # split_hotkey keeps only the last main key; the earlier ones would be lost
+    if len(main_keys) > 1:
+        return "one main key only (f9 or f10)"
+    mods = [p for p in parts if p in MODIFIERS]
+    main = main_keys[0]
+    # Lowercasing can expand a single printable character (e.g. Turkish İ).
+    original = hotkey.strip()
+    printable = len(original) == 1 and original.isprintable()
+    if not mods and (printable or main in {"space", "enter", "tab", "backspace"}):
         return f"'{main}' alone will not do - it gets swallowed while typing, add a modifier"
     return None
 
@@ -85,7 +115,7 @@ def pretty(hotkey: str) -> str:
     parts = []
     for part in hotkey.split("+"):
         part = part.strip()
-        parts.append(part.upper() if len(part) <= 3 else part.capitalize())
+        parts.append(part.upper() if len(part) <= 3 else part.title())
     return " + ".join(parts)
 
 

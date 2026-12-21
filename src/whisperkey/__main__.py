@@ -4,6 +4,8 @@
   python -m whisperkey --devices    list microphones
   python -m whisperkey --selftest X transcribe a file (no GUI, no microphone)
   python -m whisperkey --warmup     download/load the model and exit
+  python -m whisperkey --transcribe [--language xx] A.wav B.wav ...
+                                    one JSON line per file, one model load
 """
 
 from __future__ import annotations
@@ -62,6 +64,44 @@ def _selftest(path: str, cfg: Config) -> int:
     return 0 if result.text else 1
 
 
+def _load_mono(path: str, samplerate: int):
+    import numpy as np
+    import soundfile as sf
+
+    audio, rate = sf.read(path, dtype="float32", always_2d=True)
+    audio = audio.mean(axis=1)
+    if rate != samplerate:
+        idx = np.linspace(0, len(audio) - 1, int(len(audio) * samplerate / rate))
+        audio = np.interp(idx, np.arange(len(audio)), audio).astype("float32")
+    return audio
+
+
+def _transcribe(paths: list[str], language: str | None, cfg: Config) -> int:
+    """Transcribe files with one model load; one JSON line per file on stdout.
+
+    For other programs (for example a meeting recorder) that want text only:
+    {"file": ..., "text": ..., "language": ...} or {"file": ..., "error": ...}.
+    """
+    import json
+
+    from .engine import Engine
+
+    engine = Engine(cfg)
+    failed = 0
+    try:
+        for path in paths:
+            try:
+                result = engine.transcribe(_load_mono(path, cfg.samplerate), language)
+                line = {"file": path, "text": result.text, "language": result.language}
+            except Exception as exc:  # one bad file must not stop the batch
+                failed += 1
+                line = {"file": path, "error": str(exc)}
+            print(json.dumps(line, ensure_ascii=False), flush=True)
+    finally:
+        engine.close()
+    return 1 if failed == len(paths) else 0
+
+
 def _warmup(cfg: Config) -> int:
     from .engine import Engine
 
@@ -87,9 +127,26 @@ def main(argv: list[str] | None = None) -> int:
             print("usage: --selftest <audio-file>")
             return 2
         return _selftest(argv[i + 1], cfg)
+    if "--transcribe" in argv:
+        rest = [a for a in argv if a != "--transcribe"]
+        language = None
+        if "--language" in rest:
+            i = rest.index("--language")
+            if i + 1 >= len(rest):
+                print("usage: --transcribe [--language xx] <audio-file>...")
+                return 2
+            language = rest[i + 1]
+            del rest[i:i + 2]
+        if not rest:
+            print("usage: --transcribe [--language xx] <audio-file>...")
+            return 2
+        return _transcribe(rest, language, cfg)
 
     from .app import App
+    from .hotkeys import conflicts
 
+    for message in conflicts(cfg):
+        print(f"Warning: {message}", file=sys.stderr)
     App(cfg).run()
     return 0
 

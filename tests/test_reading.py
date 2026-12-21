@@ -31,6 +31,65 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_drops_inline_and_block_latex_math():
+    raw = "The area is $\\pi r^2$.\n\n$$\n\\int_0^1 x\\,dx\n$$\nDone."
+    assert clean(raw).split() == ["The", "area", "is", ".", "Done."]
+    assert clean("Before $$x + y$$ after") == "Before after"
+    assert clean("Total $5+5$ here") == "Total here"
+
+
+def test_clean_keeps_prices_and_non_math_dollar_delimiters():
+    for text in ("$5", "costs $5 and $10", "$5-$10", "keep $ x$ or $x $"):
+        assert clean(text) == text
+    assert clean("keep $x\ny$") == "keep $x\ny$"
+
+
+def test_clean_keeps_escaped_dollars_and_math_in_code_spans():
+    assert clean(r"Keep \$5 and `$x$`") == "Keep $5 and $x$"
+
+
+def test_clean_removes_optional_atx_closing_hashes():
+    assert clean("## Title ##") == "Title"
+    assert clean("   # One ########  \t\n######\tSix\t#\t") == "One\nSix"
+    assert clean("### ###") == ""
+    assert clean("> ## - Title ##") == "- Title"
+
+
+def test_clean_keeps_literal_heading_hashes():
+    assert clean("## C#") == "C#"
+    assert clean("## Issue #5") == "Issue #5"
+    assert clean("## Title ## continued") == "Title ## continued"
+    assert clean(r"## Title #\##") == "Title ###"
+    assert clean("## Title `##`") == "Title ##"
+    assert clean("## Title &#35;") == "Title #"
+
+
+def test_clean_keeps_hashes_outside_atx_headings():
+    assert clean("plain ##\n#tag ##") == "plain ##\n#tag ##"
+    assert clean("####### Title ##") == "####### Title ##"
+    assert clean(r"\## Title ##") == "## Title ##"
+    assert clean("`## Title ##`") == "## Title ##"
+
+
+def test_clean_drops_definition_list_markers():
+    assert clean("Latency\n: the time until the first word appears") == (
+        "Latency\nthe time until the first word appears"
+    )
+    assert clean("Term\n: first definition\n: second definition") == (
+        "Term\nfirst definition\nsecond definition"
+    )
+    assert clean("Term\n:   definition") == "Term\ndefinition"
+
+
+def test_clean_keeps_colons_outside_definition_lists():
+    assert clean(": leading colon") == ": leading colon"
+    assert clean("Term\n\n: after a blank line") == "Term\n\n: after a blank line"
+    assert clean("Term\n:literal") == "Term\n:literal"
+    assert clean("Term: definition") == "Term: definition"
+    assert clean("Term\n\\: escaped colon") == "Term\n: escaped colon"
+    assert clean("Term\n`: inline code`") == "Term\n: inline code"
+
+
 def test_ordered_lists_accept_parentheses_and_periods():
     for delimiter in (")", "."):
         assert clean(f"1{delimiter} first\n2{delimiter} second") == "first\nsecond"
@@ -136,6 +195,13 @@ def test_clean_keeps_literal_operators_and_unmatched_markers():
     assert clean("* item: 2 * 3") == "item: 2 * 3"
 
 
+def test_clean_reads_highlights_subscripts_and_superscripts():
+    assert clean("This is ==important== and H~2~O is x^2^") == "This is important and H2O is x2"
+    assert clean("==two words==, CO~2~ and x^10^.") == "two words, CO2 and x10."
+    assert clean("a == b, ~/path, approx ~5 and 2^10") == "a == b, ~/path, approx ~5 and 2^10"
+    assert clean(r"x\^2\^ and H\~2\~O") == "x^2^ and H~2~O"
+
+
 def test_clean_strips_paired_markers_around_text():
     assert clean("_italic_ **bold** ~~strike~~ and *a phrase*.") == (
         "italic bold strike and a phrase."
@@ -193,6 +259,20 @@ def test_whisper_music_and_silence_markers_are_dropped_only_at_the_end():
     assert drop_hallucinations("Hello. [Music] Thanks for watching!") == "Hello."
     assert drop_hallucinations("Play [Music] ♪ now") == "Play [Music] ♪ now"
     assert drop_hallucinations("I like music") == "I like music"
+
+
+def test_trailing_sound_tags_require_matching_brackets():
+    from whisperkey.reading import drop_hallucinations
+
+    for sound in (
+        "Applause", "Laughter", "laughs", "inaudible", "silence", "NOISE",
+        "ALKIŞ", "gülüşmeler", "SESSİZLİK",
+    ):
+        assert drop_hallucinations(f"OK. [{sound}]") == "OK."
+        assert drop_hallucinations(f"({sound})") == ""
+    assert drop_hallucinations("OK. [Music] (applause) [noise]") == "OK."
+    for text in ("[Applause] was loud", "I heard noise", "[noise)", "(laughs]", "[notes]"):
+        assert drop_hallucinations(text) == text
 
 
 def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
@@ -341,3 +421,16 @@ def test_clean_keeps_literal_greater_than_characters():
     assert clean(r"\> escaped") == "> escaped"
     assert clean("`>` literal") == "> literal"
     assert clean("`>>` literal") == ">> literal"
+
+
+def test_clean_drops_emoji_shortcodes():
+    assert clean("Shipped :rocket: today :tada:") == "Shipped today"
+    assert clean(":+1: Ready :white_check_mark: :-1: :100:") == "Ready"
+
+
+def test_clean_keeps_colons_in_ordinary_text():
+    text = "Note: start at 10:30:45 with a 1:2 ratio"
+    assert clean(text) == text
+    assert clean(r"\:rocket:") == ":rocket:"
+    assert clean("esp_hal::gpio::Output") == "esp hal::gpio::Output"
+    assert clean("std::vector::iterator") == "std::vector::iterator"
