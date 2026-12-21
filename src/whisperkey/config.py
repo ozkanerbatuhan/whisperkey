@@ -142,7 +142,11 @@ class Config:
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
             if key in known and not key.startswith("_"):
-                if key in _NUMERIC_LIMITS and type(value) in (int, float):
+                expected = type(getattr(cfg, key))
+                if type(value) is not expected and not (expected is float and type(value) is int):
+                    print(f"[warning] {key} must be {expected.__name__}; using default")
+                    continue
+                if key in _NUMERIC_LIMITS:
                     minimum, maximum = _NUMERIC_LIMITS[key]
                     meets_minimum = value > 0 if minimum is None else value >= minimum
                     if not (meets_minimum and value < inf and value <= maximum):
