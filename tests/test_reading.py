@@ -326,3 +326,14 @@ def test_clean_keeps_literal_greater_than_characters():
     assert clean(r"\> escaped") == "> escaped"
     assert clean("`>` literal") == "> literal"
     assert clean("`>>` literal") == ">> literal"
+
+
+def test_clean_drops_emoji_shortcodes():
+    assert clean("Shipped :rocket: today :tada:") == "Shipped today"
+    assert clean(":+1: Ready :white_check_mark: :-1: :100:") == "Ready"
+
+
+def test_clean_keeps_colons_in_ordinary_text():
+    text = "Note: start at 10:30:45 with a 1:2 ratio"
+    assert clean(text) == text
+    assert clean(r"\:rocket:") == ":rocket:"
