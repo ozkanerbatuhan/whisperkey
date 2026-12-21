@@ -368,6 +368,7 @@ Worth knowing:
 | `language` | `auto` or any Whisper language code. |
 | `language_cycle` | what the language key steps through, e.g. `["auto", "en", "de"]`. |
 | `initial_prompt` | shows the model the speaking style to expect. It measurably improves how English technical terms are spelled inside another language. Put your own vocabulary here. |
+| `replacements` | In `config.json`, map heard phrases to their preferred spelling, e.g. `{"jason": "JSON", "get hub": "GitHub"}`. Matches whole words without regard to case before copying or pasting. The longest match wins and replacements are applied once. Default `{}` leaves dictation unchanged. |
 | `idle_unload_sec` | how long the engine may sit idle before it is killed. `0` = never. |
 | `paste_keys` | set to `shift+insert` where a terminal swallows Ctrl+V. |
 | `copy_modifier` | held with the talk key, copies the text instead of pasting it. Default `ctrl`; empty turns it off. Ignored when the talk key already contains it. |

@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from whisperkey.reading import chapters, clean, sentences  # noqa: E402
+from whisperkey.reading import apply_replacements, chapters, clean, sentences  # noqa: E402
 
 
 def test_bold_labels_become_chapters():
@@ -419,3 +419,25 @@ def test_clean_keeps_colons_in_ordinary_text():
     assert clean(r"\:rocket:") == ":rocket:"
     assert clean("esp_hal::gpio::Output") == "esp hal::gpio::Output"
     assert clean("std::vector::iterator") == "std::vector::iterator"
+
+
+def test_replacements_match_whole_words_and_keep_written_case():
+    text = "JASON, jasonic and Get Hub."
+    assert apply_replacements(text, {}) == text
+    table = {"jason": "JSON", "get hub": "GitHub"}
+    assert apply_replacements(text, table) == "JSON, jasonic and GitHub."
+
+
+def test_replacements_handle_turkish_letters():
+    table = {"istanbul": "İstanbul", "ışık": "Işık"}
+    assert apply_replacements("İSTANBUL, IŞIK!", table) == "İstanbul, Işık!"
+
+
+def test_replacements_prefer_longer_phrases_without_rewriting_output():
+    table = {"get": "fetch", "get hub": "GitHub", "github": "site"}
+    assert apply_replacements("get hub, get GitHub", table) == "GitHub, fetch site"
+
+
+def test_replacements_are_literal_on_both_sides():
+    table = {"c++": "C++", "a.b": r"\1"}
+    assert apply_replacements("c++ a.b axb", table) == r"C++ \1 axb"

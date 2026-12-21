@@ -64,6 +64,7 @@ class Config:
     beam_size: int = 1
     vad: bool = True
     initial_prompt: str = DEFAULT_PROMPT
+    replacements: dict[str, str] = field(default_factory=dict)
 
     # memory
     idle_unload_sec: int = 300      # 0 = never unload
@@ -142,6 +143,13 @@ class Config:
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
             if key in known and not key.startswith("_"):
+                if key == "replacements" and (
+                    not isinstance(value, dict)
+                    or any(not heard.strip() or not isinstance(written, str)
+                           for heard, written in value.items())
+                ):
+                    print("[warning] replacements needs a mapping of phrases to strings; using default")
+                    continue
                 if key in _NUMERIC_LIMITS and type(value) in (int, float):
                     minimum, maximum = _NUMERIC_LIMITS[key]
                     meets_minimum = value > 0 if minimum is None else value >= minimum
