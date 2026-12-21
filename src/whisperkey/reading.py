@@ -176,8 +176,13 @@ def clean(text: str) -> str:
     # Speak each word in an identifier before looking for surrounding emphasis.
     text = re.sub(r"(?<=[^\W_])_+(?=[^\W_])", " ", text)
     # Only paired markers touching their contents are markup. Keep the * in 2 * 3.
+    # CommonMark treats * inside a word as emphasis (**bold**text). _ and ~
+    # do not, so an identifier such as snake_case is not stripped.
     for marker in (r"\*", "_", "~"):
-        emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
+        if marker == r"\*":
+            emphasis = r"(\*{1,3})(?!\s)([^*\n]+?)(?<!\s)\1"
+        else:
+            emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
         text = re.sub(emphasis, r"\2", text)
     text = re.sub(r"(?<![\w=])==(?!\s)([^=\n]+?)(?<!\s)==(?![\w=])", r"\1", text)
     # Subscripts and superscripts can sit inside a word (H~2~O).

@@ -214,6 +214,19 @@ def test_clean_reads_highlights_subscripts_and_superscripts():
     assert clean(r"x\^2\^ and H\~2\~O") == "x^2^ and H~2~O"
 
 
+def test_clean_strips_emphasis_tucked_inside_a_word():
+    assert clean("**bold**text") == "boldtext"
+    assert clean("un**frigging**believable") == "unfriggingbelievable"
+    assert clean("**Note:**Read this") == "Note:Read this"
+    assert clean("*emph*asis") == "emphasis"
+    assert clean("**bold** text") == "bold text"
+    # Underscores inside a word are identifiers, not emphasis, and a lone
+    # asterisk between spaces is arithmetic.
+    assert clean("snake_case") == "snake case"
+    assert clean("file_name.py") == "file name.py"
+    assert clean("5 * 3 = 15") == "5 * 3 = 15"
+
+
 def test_clean_strips_paired_markers_around_text():
     assert clean("_italic_ **bold** ~~strike~~ and *a phrase*.") == (
         "italic bold strike and a phrase."
