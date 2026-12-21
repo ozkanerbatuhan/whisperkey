@@ -69,6 +69,44 @@ def test_wrong_type_does_not_discard_other_settings(config_cls, tmp_path):
     assert config_cls.load().language == "fr"
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("sound_volume", -0.1),
+        ("sound_volume", 1.1),
+        ("tts_speed", 0),
+        ("tts_speed", 4.1),
+        ("beam_size", 0),
+        ("voice_silence", 0),
+        ("double_tap", -1),
+        ("tap_threshold", 0),
+        ("min_duration", -1),
+        ("idle_unload_sec", -1),
+        ("min_duration", float("nan")),
+        ("idle_unload_sec", float("inf")),
+    ],
+)
+def test_out_of_range_setting_warns_and_keeps_default(config_cls, tmp_path, capsys, key, value):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({key: value, "language": "fr"}), encoding="utf-8")
+
+    settings = config_cls.load()
+
+    assert getattr(settings, key) == getattr(config_cls(), key)
+    assert settings.language == "fr"
+    assert f"[warning] {key}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("volume", [0, 1])
+def test_numeric_range_boundaries_are_accepted(config_cls, tmp_path, capsys, volume):
+    path = tmp_path / "config.json"
+    values = {"sound_volume": volume, "tts_speed": 4, "beam_size": 1, "idle_unload_sec": 0}
+    path.write_text(json.dumps(values), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(**values)
+    assert capsys.readouterr().out == ""
+
+
 def test_save_and_reload(config_cls, tmp_path):
     settings = config_cls(language="tr", voice_phrases={"stop": ["dur", "bitir"]})
     settings.save()
