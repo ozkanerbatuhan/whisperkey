@@ -40,6 +40,9 @@ def test_bare_letter_is_rejected():
 
 def test_pretty_reads_like_a_shortcut():
     assert pretty("ctrl+shift+f9") == "Ctrl + Shift + F9"
+    assert pretty("ctrl+page down") == "Ctrl + Page Down"
+    assert pretty("windows+print screen") == "Windows + Print Screen"
+    assert pretty("shift+esc") == "Shift + ESC"
     assert pretty("f9") == "F9"
     assert pretty("") == "-"
 
