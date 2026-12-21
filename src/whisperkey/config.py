@@ -109,6 +109,7 @@ class Config:
     voice: bool = False
     voice_name: str = ""            # the wake name, asked on first start ("<name> listen")
     voice_model: str = "voices/vosk-model-small-tr-0.3"  # relative to the data dir
+    voice_preroll: bool = True
     voice_silence: float = 2.5      # spoken dictation ends after this much silence
     voice_start_timeout: float = 8.0  # cancel if no speech starts within this many seconds
     voice_max_duration: float = 300.0  # finish spoken dictation after this many seconds

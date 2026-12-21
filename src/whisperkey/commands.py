@@ -293,4 +293,23 @@ def strip_tail(text: str) -> str:
     return text
 
 
+def strip_head(text: str) -> str:
+    """Drop a dictation command only at the beginning of the transcript."""
+    words = list(_words(text))
+    if not words or words[0][0] != 0:
+        return text
+    names = wake_names()
+    for phrase, action in WAKE.items():
+        if action != "dictate":
+            continue
+        want = phrase.split()
+        if len(want) > 1 and want[0] in names:
+            if [norm(word) for _, word in words[:len(want)]] == want:
+                start, word = words[len(want) - 1]
+                tail = text[start + len(word):].lstrip()
+                if not tail or tail[0] in ",.!?:;":
+                    return tail.lstrip(",.!?:; \t\r\n")
+    return text
+
+
 configure()

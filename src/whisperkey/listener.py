@@ -55,6 +55,12 @@ class Listener:
         self.language = language
         self._model = None
         self._model_lock = threading.Lock()
+        self._vosk_n = self._gram_base = 0
+        self._vosk_frames: deque = deque(maxlen=1000)
+        self.dictate_mark: int | None = None
+        self._raw: deque = deque(maxlen=1000)
+        self._raw_lock = threading.Lock()
+        self._held_raw: list = []
         self._ring: deque = deque(maxlen=int(CAPTURE_BEFORE * 100))   # 10 ms frames
         self._capture = None
         self._capture_done = None
@@ -115,14 +121,24 @@ class Listener:
         self._running = True
         threading.Thread(target=self._run, daemon=True).start()
 
+    @property
+    def running(self) -> bool:
+        return self._running
+
     def stop(self) -> None:
         self._running = False
 
     def _callback(self, indata, frames, _time, _status) -> None:
-        try:
-            self._mic.put_nowait((time.monotonic(), indata[:, 0].copy()))
-        except queue.Full:
-            pass                                # recognizer fell behind; drop
+        at, mic = time.monotonic(), indata[:, 0].copy()
+        if len(mic) != FRAME:
+            return
+        with self._raw_lock:
+            n = self._raw[-1][0] + 1 if self._raw else 1
+            self._raw.append((n, at, mic))
+            try:
+                self._mic.put_nowait((n, at, mic))
+            except queue.Full:
+                return                          # recognizer fell behind; drop
 
     def _run(self) -> None:
         from livekit import rtc
@@ -148,12 +164,11 @@ class Listener:
         print("[whisperkey] voice commands on")
 
         batch: list[bytes] = []
+        batch_frames: list[int] = []
         while self._running:
             try:
-                captured_at, mic = self._mic.get(timeout=0.5)
+                n, captured_at, mic = self._mic.get(timeout=0.5)
             except queue.Empty:
-                continue
-            if len(mic) != FRAME:
                 continue
             far = rtc.AudioFrame(self._far_frame().tobytes(), RATE, 1, FRAME)
             apm.process_reverse_stream(far)
@@ -163,22 +178,31 @@ class Listener:
             pcm = np.frombuffer(clean, np.int16)
             rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
             self._peak_rms = max(self._peak_rms, rms)
+            # speech = clearly above the room's own noise, whatever the microphone
             self._track_speech(rms, captured_at)
             self._ring.append(pcm)
             if self._capture is not None:
                 self._capture.append(pcm)
                 self._capture_tick()
             batch.append(clean)
+            batch_frames.append(n)
             if len(batch) < CHUNK:
                 continue
             chunk, batch = b"".join(batch), []
 
             if self._grammar_state != self.state or gram is None:
-                gram = KaldiRecognizer(model, RATE, json.dumps(commands.grammar(self.state),
+                state = self.state
+                gram = KaldiRecognizer(model, RATE, json.dumps(commands.grammar(state),
                                                               ensure_ascii=False))
+                self._gram_base = self._vosk_n
                 gram.SetWords(True)
-                self._grammar_state = self.state
+                self._grammar_state = state
 
+            # Vosk timestamps skip frames dropped by the microphone queue.
+            for n in batch_frames:
+                self._vosk_n += 1
+                self._vosk_frames.append((self._vosk_n, n))
+            batch_frames.clear()
             free_final = free.AcceptWaveform(chunk)
             if free_final:
                 text = json.loads(free.Result()).get("text", "")
@@ -199,14 +223,18 @@ class Listener:
                         self.last_speech = time.monotonic()
             if gram.AcceptWaveform(chunk):
                 result = json.loads(gram.Result())
+                result["state"] = self._grammar_state
+                result["mark"] = self._end_frame(result)
                 text = result.get("text", "")
                 if self._capture is not None:
                     pass                        # the second stage is already listening
                 elif (self.command_model and self.state != "dictating"
+                        and (result["state"] == self.state
+                             or self._applicable_action(result) == "send")
                         and commands.addresses_me(text)):
                     # "<name> ...": hand the sentence to Whisper (second stage)
                     self._start_capture(result)
-                elif text in commands.phrases(self.state):
+                elif self._applicable_action(result) is not None:
                     # the grammar recognizer finishes first; give the free one a
                     # moment to finish the same words before judging
                     self._pending = (time.monotonic(), result)
@@ -252,6 +280,31 @@ class Listener:
             else:
                 self._loud_frames = 0
 
+    def _end_frame(self, result: dict) -> int | None:
+        words = result.get("result", [])
+        # Unknown trailing words may already be the start of the dictation.
+        while words and words[-1].get("word") == "[unk]":
+            words = words[:-1]
+        if not words:
+            return None
+        end = self._gram_base + round(words[-1]["end"] * 100)
+        return next((raw for vosk, raw in reversed(self._vosk_frames) if vosk == end), None)
+
+    def hold_preroll(self, until: float) -> None:
+        # Keep references to the raw history before a long recording evicts it.
+        with self._raw_lock:
+            self._held_raw = [frame for frame in self._raw if frame[1] < until]
+
+    def preroll(self, mark: int | None, until: float) -> np.ndarray | None:
+        if mark is None:
+            return None
+        with self._raw_lock:
+            raw = {n: (at, mic) for n, at, mic in self._held_raw}
+            raw.update({n: (at, mic) for n, at, mic in self._raw})
+            self._held_raw = []
+            frames = [mic for n, (at, mic) in raw.items() if n > mark and at < until]
+        return np.concatenate(frames).astype(np.float32) / 32768.0 if frames else None
+
     # ------------------------------------------------------------ second stage
 
     def _start_capture(self, result: dict) -> None:
@@ -296,7 +349,12 @@ class Listener:
                     action = commands.phrases(state)[phrase]
             print(f"[voice] second stage: {text!r} -> {action}")
             self._log("whisper", text, action or "", conf)
+            if not self._running:
+                return
             if action:
+                if action == "dictate":
+                    self.dictate_mark = (result["mark"]
+                                         if commands.WAKE.get(phrase) == "dictate" else None)
                 self._recent.clear()
                 self.on_command(action, text)
             else:
@@ -381,10 +439,19 @@ class Listener:
         except OSError:
             pass
 
+    def _applicable_action(self, result: dict) -> str | None:
+        action = commands.phrases(self.state).get(result.get("text", ""))
+        # Silence can finish dictation while a send result is in flight.
+        if action == "send" or result.get("state") == self.state:
+            return action
+        return None
+
     def _decide(self, result: dict, free) -> None:
+        if not self._running:
+            return
         phrase = result.get("text", "")
-        table = commands.phrases(self.state)
-        if phrase not in table:
+        action = self._applicable_action(result)
+        if action is None:
             return
         conf = [w.get("conf", 1.0) for w in result.get("result", [])]
         now = time.monotonic()
@@ -398,11 +465,13 @@ class Listener:
                 return
             # the free recognizer hears the speaker more than you while reading
             # (reading controls only - closing a session needs both to agree)
-            ok = ok or (table[phrase] in commands.READING_ACTIONS
+            ok = ok or (action in commands.READING_ACTIONS
                         and commands.trusted_alone(conf))
         print(f"[voice] {phrase!r} conf={[round(c, 2) for c in conf]} "
               f"free={heard.strip()!r} -> {'yes' if ok else 'no'}")
         self._log("accepted" if ok else "rejected", heard.strip(), phrase, conf)
-        if ok:
+        if ok and self._running and self._applicable_action(result) == action:
+            if action == "dictate":
+                self.dictate_mark = result["mark"]
             self._recent.clear()
-            self.on_command(table[phrase], phrase)
+            self.on_command(action, phrase)
