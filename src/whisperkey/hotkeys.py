@@ -39,6 +39,24 @@ def format_hotkey(names) -> str:
     return "+".join(mods + rest)
 
 
+def conflicts(cfg) -> list[str]:
+    """Report each pair of settings that share a shortcut."""
+    bindings: dict[str, list[str]] = {}
+    messages = []
+    for name in ("hotkey", "lang_key", "repaste_key", "tts_key", "tts_prev_key", "tts_next_key"):
+        value = getattr(cfg, name)
+        if not isinstance(value, str):
+            continue
+        key = format_hotkey(part.strip() for part in value.lower().split("+"))
+        if not key:
+            continue
+        previous = bindings.setdefault(key, [])
+        for other in previous:
+            messages.append(f"{other} and {name} both use {key}")
+        previous.append(name)
+    return messages
+
+
 def split_hotkey(hotkey: str) -> tuple[list[str], str]:
     """'ctrl+shift+f9' -> (['ctrl', 'shift'], 'f9'). Empty if there is no main key."""
     parts = [p.strip().lower() for p in (hotkey or "").split("+") if p.strip()]
