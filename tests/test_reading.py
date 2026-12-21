@@ -136,6 +136,13 @@ def test_clean_keeps_literal_operators_and_unmatched_markers():
     assert clean("* item: 2 * 3") == "item: 2 * 3"
 
 
+def test_clean_reads_highlights_subscripts_and_superscripts():
+    assert clean("This is ==important== and H~2~O is x^2^") == "This is important and H2O is x2"
+    assert clean("==two words==, CO~2~ and x^10^.") == "two words, CO2 and x10."
+    assert clean("a == b, ~/path, approx ~5 and 2^10") == "a == b, ~/path, approx ~5 and 2^10"
+    assert clean(r"x\^2\^ and H\~2\~O") == "x^2^ and H~2~O"
+
+
 def test_clean_strips_paired_markers_around_text():
     assert clean("_italic_ **bold** ~~strike~~ and *a phrase*.") == (
         "italic bold strike and a phrase."
