@@ -252,7 +252,10 @@ class App:
                                      if self.cfg.voice_transcript else None,
                                      command_model=self.cfg.voice_command_model,
                                      model_dir=str(MODEL_DIR), language=self._voice_lang(),
-                                     command_device=self.cfg.voice_command_device)
+                                     command_device=self.cfg.voice_command_device,
+                                     start_limit=self.cfg.voice_start_limit,
+                                     rejection_limit=self.cfg.voice_rejection_limit,
+                                     limit_window=self.cfg.voice_limit_window)
             self.speaker.tap = self.listener.feed_far
             self.listener.start()
             self.listener.warm_command_model()
@@ -286,7 +289,7 @@ class App:
         table.update({a: p for a, p in (self.cfg.voice_phrases or {}).items() if a in table})
         CommandsDialog(self.root, table, self._sync_voice if first else None, first)
 
-    def _on_voice(self, action: str, phrase: str) -> None:
+    def _on_voice(self, action: str, phrase: str) -> bool | None:
         """A spoken command, from the listener thread."""
         sp = self.speaker
         if action == "dictate":
@@ -299,6 +302,10 @@ class App:
                     if self._voice_dictation:
                         ends = next(iter(commands.DICTATING), "")
                         self._show(f"listening - say '{ends}'", T.LIVE)
+                        return True
+            return False
+        elif action == "rate_limit":
+            self.post_ui(self.tray.notify, phrase)
         elif action in ("done", "send"):
             with self._recording_lock:
                 if self._voice_dictation or self.machine.recording:
