@@ -16,6 +16,7 @@ Local, offline, free. No account, no API key, nothing leaves the machine.
 [![Good first issues](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 [![Help wanted](https://img.shields.io/github/issues/ozkanerbatuhan/whisperkey/help%20wanted?label=help%20wanted&color=008672)](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)
 [![PyPI](https://img.shields.io/pypi/v/whisperkey-win.svg)](https://pypi.org/project/whisperkey-win/)
+[![GitHub stars](https://img.shields.io/github/stars/ozkanerbatuhan/whisperkey?style=flat)](https://github.com/ozkanerbatuhan/whisperkey/stargazers)
 
 <img src="docs/demo.gif" width="720" alt="holding F9 in a terminal: the overlay listens, transcribes, and the spoken sentence is pasted at the prompt">
 
@@ -457,6 +458,8 @@ Thanks to everyone who has sent a pull request so far.
 <a href="https://github.com/ozkanerbatuhan/whisperkey/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=ozkanerbatuhan/whisperkey" alt="whisperkey contributors">
 </a>
+
+If whisperkey saves you some typing, a star on GitHub helps other people find it.
 
 ## License
 
