@@ -54,9 +54,19 @@ def check_hotkey(hotkey: str) -> str | None:
     modifier would mean that letter can never be typed anywhere again. Hence
     the rule.
     """
-    mods, main = split_hotkey(hotkey)
-    if not main:
+    # split_hotkey drops empty parts, so "+f9" would look like "f9" here
+    raw = [p.strip().lower() for p in (hotkey or "").split("+")]
+    if hotkey and any(not p for p in raw):
+        return "empty key in the shortcut"
+    parts = [p for p in raw if p]
+    main_keys = [p for p in parts if p not in MODIFIERS]
+    if not main_keys:
         return "no main key"
+    # split_hotkey keeps only the last main key; the earlier ones would be lost
+    if len(main_keys) > 1:
+        return "one main key only (f9 or f10)"
+    mods = [p for p in parts if p in MODIFIERS]
+    main = main_keys[0]
     if not mods and len(main) == 1 and main.isalnum():
         return f"'{main}' alone will not do - it gets swallowed while typing, add a modifier"
     return None
