@@ -128,6 +128,16 @@ def clean(text: str) -> str:
         return f"{open_tok}{idx}{close_tok}"
 
     text = _ESCAPED_OR_CODE.sub(_protect, text)
+    # Drop math before identifier cleanup; code spans keep their literal dollars.
+    text = re.sub(
+        r"(`[^`]*`)|\$\$.*?\$\$", lambda m: m.group(1) or " ", text, flags=re.S,
+    )
+    # A closing dollar followed by a digit belongs to a price, not inline math.
+    text = re.sub(
+        r"(`[^`]*`)|(?<!\$)\$(?!\$)(?!\s)[^$\n]+?(?<!\s)\$(?!\d)",
+        lambda m: m.group(1) or " ",
+        text,
+    )
     # Strip only quote markers on the current line, before unwrapping inline code.
     text = re.sub(r"^[ \t]*(?:>[ \t]*)+", "", text, flags=re.M)
     # A definition marker needs a non-empty preceding line; keep standalone colons.

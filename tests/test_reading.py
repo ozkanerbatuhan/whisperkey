@@ -31,6 +31,23 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_drops_inline_and_block_latex_math():
+    raw = "The area is $\\pi r^2$.\n\n$$\n\\int_0^1 x\\,dx\n$$\nDone."
+    assert clean(raw).split() == ["The", "area", "is", ".", "Done."]
+    assert clean("Before $$x + y$$ after") == "Before after"
+    assert clean("Total $5+5$ here") == "Total here"
+
+
+def test_clean_keeps_prices_and_non_math_dollar_delimiters():
+    for text in ("$5", "costs $5 and $10", "$5-$10", "keep $ x$ or $x $"):
+        assert clean(text) == text
+    assert clean("keep $x\ny$") == "keep $x\ny$"
+
+
+def test_clean_keeps_escaped_dollars_and_math_in_code_spans():
+    assert clean(r"Keep \$5 and `$x$`") == "Keep $5 and $x$"
+
+
 def test_clean_removes_optional_atx_closing_hashes():
     assert clean("## Title ##") == "Title"
     assert clean("   # One ########  \t\n######\tSix\t#\t") == "One\nSix"
