@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import os
 import sys
@@ -118,33 +119,41 @@ def _warmup(cfg: Config) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     _fix_streams()
-    argv = list(sys.argv[1:] if argv is None else argv)
-    cfg = Config.load()
+    parser = argparse.ArgumentParser(
+        prog="python -m whisperkey", allow_abbrev=False,
+        description="Run WhisperKey in the tray, or choose a command below.",
+    )
+    commands = parser.add_mutually_exclusive_group()
+    commands.add_argument("--devices", action="store_true", help="list microphones")
+    commands.add_argument("--warmup", action="store_true", help="load the model and exit")
+    commands.add_argument("--selftest", metavar="FILE", help="transcribe a test recording")
+    commands.add_argument("--transcribe", action="store_true", help="write one JSON line per file")
+    parser.add_argument("--language", metavar="CODE", help="language for --transcribe")
+    parser.add_argument("files", nargs="*", metavar="FILE", help="recordings for --transcribe")
 
-    if "--devices" in argv:
+    # Keep literal filenames out of both passes of parse_intermixed_args.
+    tokens = sys.argv[1:] if argv is None else argv
+    end = tokens.index("--") if "--" in tokens else len(tokens)
+    try:
+        args = parser.parse_intermixed_args(tokens[:end])
+        args.files.extend(tokens[end + 1:])
+        if args.transcribe and not args.files:
+            parser.error("--transcribe requires at least one file")
+        if not args.transcribe and (args.files or args.language is not None):
+            parser.error("files and --language require --transcribe")
+    except SystemExit as exc:
+        # Keep main() callable by returning argparse's help and usage status codes.
+        return int(exc.code)
+
+    if args.devices:
         return _devices()
-    if "--warmup" in argv:
+    cfg = Config.load()
+    if args.warmup:
         return _warmup(cfg)
-    if "--selftest" in argv:
-        i = argv.index("--selftest")
-        if i + 1 >= len(argv):
-            print("usage: --selftest <audio-file>")
-            return 2
-        return _selftest(argv[i + 1], cfg)
-    if "--transcribe" in argv:
-        rest = [a for a in argv if a != "--transcribe"]
-        language = None
-        if "--language" in rest:
-            i = rest.index("--language")
-            if i + 1 >= len(rest):
-                print("usage: --transcribe [--language xx] <audio-file>...")
-                return 2
-            language = rest[i + 1]
-            del rest[i:i + 2]
-        if not rest:
-            print("usage: --transcribe [--language xx] <audio-file>...")
-            return 2
-        return _transcribe(rest, language, cfg)
+    if args.selftest is not None:
+        return _selftest(args.selftest, cfg)
+    if args.transcribe:
+        return _transcribe(args.files, args.language, cfg)
 
     from .app import App
     from .hotkeys import conflicts
