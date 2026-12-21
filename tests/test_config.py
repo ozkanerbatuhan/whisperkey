@@ -179,3 +179,20 @@ def test_integer_volume_is_valid(config_cls, tmp_path, capsys):
 
     assert config_cls.load().sound_volume == 1
     assert not capsys.readouterr().out
+
+
+def test_replacements_round_trip(config_cls):
+    cfg = config_cls()
+    cfg.replacements["get hub"] = "GitHub"
+    cfg.save()
+    assert config_cls.load().replacements == {"get hub": "GitHub"}
+    assert config_cls().replacements == {}
+
+
+def test_invalid_replacements_keep_other_settings(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    for table in (None, ["word"], {"": "insert"}, {"word": 123}):
+        path.write_text(json.dumps({"replacements": table, "beam_size": 3}), encoding="utf-8")
+        cfg = config_cls.load()
+        assert cfg.replacements == {}
+        assert cfg.beam_size == 3

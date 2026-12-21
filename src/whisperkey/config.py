@@ -64,6 +64,7 @@ class Config:
     beam_size: int = 1
     vad: bool = True
     initial_prompt: str = DEFAULT_PROMPT
+    replacements: dict[str, str] = field(default_factory=dict)
 
     # memory
     idle_unload_sec: int = 300      # 0 = never unload
@@ -147,6 +148,12 @@ class Config:
                 expected = type(getattr(cfg, key))
                 if type(value) is not expected and not (expected is float and type(value) is int):
                     print(f"[warning] {key} must be {expected.__name__}; using default")
+                    continue
+                if key == "replacements" and any(
+                    not heard.strip() or not isinstance(written, str)
+                    for heard, written in value.items()
+                ):
+                    print("[warning] replacements needs a mapping of phrases to strings; using default")
                     continue
                 if key in _NUMERIC_LIMITS:
                     minimum, maximum = _NUMERIC_LIMITS[key]

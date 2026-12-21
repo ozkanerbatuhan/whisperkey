@@ -29,7 +29,7 @@ from .hotkeys import Hotkeys, KeyCapture, copy_only_modifier, pretty
 from .listener import Listener
 from .paster import copy_only as clip_only
 from .paster import paste
-from .reading import drop_hallucinations
+from .reading import apply_replacements, drop_hallucinations
 from .sounds import Sounds
 from .speaker import Speaker
 from .states import Action, Mode, PttMachine
@@ -450,6 +450,7 @@ class App:
             if self.listener is not None:
                 # the closing "Dayı tamam" is heard by Whisper too
                 result.text = drop_hallucinations(commands.strip_tail(result.text))
+            result.text = apply_replacements(result.text, self.cfg.replacements)
             if not result.text:
                 print(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
                 self._show("no speech", T.FAIL, 1800)
