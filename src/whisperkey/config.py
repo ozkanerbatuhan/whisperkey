@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from math import inf
@@ -91,6 +92,26 @@ def check_number(key: str, value: float) -> str | None:
     else:
         bound = f"between {minimum:g} and {maximum:g}"
     return f"{key} must be {bound}"
+
+
+def _preserve_broken(path: Path) -> Path | None:
+    """Copy an unreadable config aside so the next save cannot erase it.
+
+    An older copy is never overwritten: the next free numbered name is used.
+    Returns where the copy went, or None if it could not be made.
+    """
+    for number in range(1, 1000):
+        suffix = ".broken" if number == 1 else f".broken.{number - 1}"
+        copy = path.with_name(path.name + suffix)
+        try:
+            with path.open("rb") as source, copy.open("xb") as target:
+                shutil.copyfileobj(source, target)
+        except FileExistsError:
+            continue
+        except OSError:
+            return None
+        return copy
+    return None
 
 
 @dataclass
@@ -183,7 +204,9 @@ class Config:
             if not isinstance(raw, dict):
                 raise ValueError("expected a JSON object")
         except Exception as exc:
-            print(f"[warning] could not read config.json ({exc}); using defaults")
+            copy = _preserve_broken(path)
+            kept = f"; original kept at {copy}" if copy is not None else ""
+            print(f"[warning] could not read config.json ({exc}); using defaults{kept}")
             return cfg
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
