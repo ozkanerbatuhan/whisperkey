@@ -17,8 +17,10 @@ position, so the change is heard at once instead of at the next sentence.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -27,14 +29,17 @@ import sounddevice as sd
 from .config import TTS_SPEED_MAX, TTS_SPEED_MIN
 from .reading import chapters, sentences
 
+log = logging.getLogger(__name__)
 SPEED_MIN, SPEED_MAX, SPEED_STEP = TTS_SPEED_MIN, TTS_SPEED_MAX, 0.1
 SECONDS_PER_CHAR = 0.065        # rough estimate at 1x until a sentence is rendered
 
 
 class Speaker:
     def __init__(self, voice_path: str, source: str, speed: float = 1.5,
-                 device: str | None = None):
+                 device: str | None = None,
+                 on_error: Callable[[str], None] | None = None):
         self.voice_path = voice_path
+        self.on_error = on_error        # short message for the overlay, from any thread
         self.source = Path(source).expanduser()
         # Clamp here too, not only in set_speed(): a hand-edited config value
         # must not read outside the range until the first speed key press.
@@ -93,10 +98,32 @@ class Speaker:
                 while (todo := self._next_missing()) is None:
                     self._wake.wait()
                 gen, speed, text = self._gen, self.speed, self._parts[todo]
-            audio = self._render(text, speed)
+            try:
+                audio = self._render(text, speed)
+            except Exception as exc:
+                # Drop this reading, so the loop does not retry the same
+                # sentence forever; the thread itself must stay alive.
+                with self._wake:
+                    stale = gen != self._gen
+                    if not stale:
+                        self._gen += 1
+                        self._parts, self._starts, self._titles = [], [], []
+                        self._audio = []
+                        self._idx = self._pos = 0
+                if not stale:
+                    self._fail(exc)
+                continue
             with self._lock:
                 if gen == self._gen and todo < len(self._audio):
                     self._audio[todo] = audio
+
+    def _fail(self, exc: Exception) -> None:
+        """Stop reading after a voice error and tell the user (the path goes to the log)."""
+        log.error("read aloud: cannot use voice %s: %s", self.voice_path, exc)
+        self.stop()
+        if self.on_error is not None:
+            self.on_error("voice not found" if isinstance(exc, FileNotFoundError)
+                          else "read aloud failed")
 
     def _next_missing(self) -> int | None:
         for i in range(self._idx, len(self._audio)):
@@ -186,9 +213,14 @@ class Speaker:
             self._starts, self._titles = starts, titles
             self._audio = [None] * len(parts)
             self._idx = self._pos = 0
-            self.state = "playing"
             self._wake.notify()
-        self._open_stream()
+        # The stream opens the voice; "playing" is set only once that worked.
+        try:
+            self._open_stream()
+        except Exception as exc:
+            self._fail(exc)
+            return
+        self.state = "playing"
 
     def pause(self) -> None:
         if self.state == "playing":
