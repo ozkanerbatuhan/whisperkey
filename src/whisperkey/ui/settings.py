@@ -13,6 +13,7 @@ from ..config import COMPUTE, DEVICES, TTS_SPEED_MAX, TTS_SPEED_MIN, check_numbe
 from ..hotkeys import check_hotkey, conflicts, pretty
 from . import theme as T
 from .keyfield import KeyField
+from .vocabulary import Vocabulary
 
 MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
 LANGS = ["auto", "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr",
@@ -44,16 +45,22 @@ class SettingsWindow:
         self._capturing: KeyField | None = None
         self.row = 0
         # two columns: dictation on the left, read-aloud and voice on the right
-        outer = tk.Frame(self.win, bg=T.SHELL, padx=22, pady=18)
+        outer = tk.Frame(self.win, bg=T.SHELL, padx=22, pady=10)
         outer.pack(fill="both", expand=True)
-        self.left = tk.Frame(outer, bg=T.SHELL)
+        self.tabs = ttk.Notebook(outer, style="d.TNotebook")
+        self.left = tk.Frame(self.tabs, bg=T.SHELL, pady=3)
+        self.preferences = tk.Frame(self.tabs, bg=T.SHELL, pady=3)
+        self.vocabulary = Vocabulary(self.tabs, self.cfg)
+        self.tabs.add(self.left, text="Dictation")
+        self.tabs.add(self.vocabulary, text="Vocabulary")
+        self.tabs.add(self.preferences, text="Appearance")
         self.right = tk.Frame(outer, bg=T.SHELL)
         self.foot = tk.Frame(outer, bg=T.SHELL)
-        self.left.grid(row=0, column=0, sticky="n")
+        self.tabs.grid(row=0, column=0, sticky="ns")
         self.right.grid(row=0, column=1, sticky="n", padx=(32, 0))
         self.foot.grid(row=1, column=0, columnspan=2, sticky="ew")
         self.foot.columnconfigure(0, weight=1)
-        for col in (self.left, self.right):
+        for col in (self.left, self.preferences, self.right):
             col.columnconfigure(1, weight=1, minsize=210)
         self.body = self.left
 
@@ -88,6 +95,11 @@ class SettingsWindow:
         self.win.option_add("*TCombobox*Listbox.selectForeground", T.INK)
         style = ttk.Style(self.win)
         style.theme_use("clam")
+        style.configure("d.TNotebook", background=T.SHELL, borderwidth=0)
+        style.configure("d.TNotebook.Tab", background=T.WELL, foreground=T.INK,
+                        padding=(12, 5), font=T.FONT_UI_SEMI)
+        style.map("d.TNotebook.Tab", foreground=[("selected", T.AMBER)],
+                  background=[("selected", T.RAIL)])
         style.configure(
             "d.TCombobox",
             fieldbackground=T.WELL, background=T.WELL, foreground=T.INK,
@@ -105,19 +117,19 @@ class SettingsWindow:
     # -- row builders
 
     def _section(self, title: str) -> None:
-        pad = (18, 6) if self.row else (0, 6)
+        pad = (8, 3) if self.row else (0, 3)
         tk.Label(self.body, text=title, bg=T.SHELL, fg=T.INK,
                  font=T.FONT_UI_SEMI, anchor="w").grid(
             row=self.row, column=0, columnspan=2, sticky="w", pady=pad)
         self.row += 1
         tk.Frame(self.body, bg=T.RAIL, height=1).grid(
-            row=self.row, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+            row=self.row, column=0, columnspan=2, sticky="ew", pady=(0, 4))
         self.row += 1
 
     def _label(self, text: str) -> None:
         tk.Label(self.body, text=text, bg=T.SHELL, fg=T.INK_DIM,
                  font=T.FONT_UI, anchor="w").grid(
-            row=self.row, column=0, sticky="w", pady=4, padx=(0, 16))
+            row=self.row, column=0, sticky="w", pady=2, padx=(0, 16))
 
     def _combo(self, key: str, text: str, values: list[str], value: str) -> None:
         self._label(text)
@@ -125,7 +137,7 @@ class SettingsWindow:
         self.vars[key] = var
         ttk.Combobox(self.body, textvariable=var, values=values, state="readonly",
                      style="d.TCombobox", width=24).grid(
-            row=self.row, column=1, sticky="ew", pady=4)
+            row=self.row, column=1, sticky="ew", pady=2)
         self.row += 1
 
     def _entry(self, key: str, text: str, value: str, width: int = 26) -> None:
@@ -135,21 +147,21 @@ class SettingsWindow:
         tk.Entry(self.body, textvariable=var, width=width, bg=T.WELL, fg=T.INK,
                  insertbackground=T.INK, relief="flat", highlightthickness=1,
                  highlightbackground=T.RAIL, highlightcolor=T.AMBER,
-                 font=T.FONT_UI).grid(row=self.row, column=1, sticky="ew", pady=4)
+                 font=T.FONT_UI).grid(row=self.row, column=1, sticky="ew", pady=2)
         self.row += 1
 
     def _keyfield(self, key: str, text: str, value: str, optional: bool = False) -> None:
         self._label(text)
         field = KeyField(self.body, value, self._capture_start, self._capture_cancel)
         field.optional = optional       # Backspace clears it (feature off)
-        field.grid(row=self.row, column=1, sticky="ew", pady=4)
+        field.grid(row=self.row, column=1, sticky="ew", pady=2)
         self.keyfields[key] = field
         self.row += 1
 
     def _slider(self, key: str, text: str, value: float) -> None:
         self._label(text)
         holder = tk.Frame(self.body, bg=T.SHELL)
-        holder.grid(row=self.row, column=1, sticky="ew", pady=4)
+        holder.grid(row=self.row, column=1, sticky="ew", pady=2)
         var = tk.IntVar(value=int(round(value * 100)))
         self.vars[key] = var
         tk.Scale(
@@ -209,6 +221,7 @@ class SettingsWindow:
         self._check("restore_clipboard", "Restore the previous clipboard contents",
                     cfg.restore_clipboard)
 
+        self.body, self.row = self.preferences, 0
         self._section("Appearance")
         self._check("overlay", "Show the overlay while talking", cfg.overlay)
         self._entry("overlay_offset", "Overlay height above the bottom (px)",
@@ -245,10 +258,10 @@ class SettingsWindow:
 
         self.note = tk.Label(self.foot, text="", bg=T.SHELL, fg=T.AMBER,
                              font=T.FONT_UI, anchor="w")
-        self.note.grid(row=0, column=0, sticky="w", pady=(16, 4))
+        self.note.grid(row=0, column=0, sticky="w", pady=(6, 0))
 
         bar = tk.Frame(self.foot, bg=T.SHELL)
-        bar.grid(row=1, column=0, sticky="e", pady=(6, 0))
+        bar.grid(row=0, column=1, sticky="e", pady=(6, 0))
         self._button(bar, "Close", self.close, T.INK_DIM).pack(side="right", padx=(8, 0))
         self._button(bar, "Save", self.save, T.AMBER).pack(side="right")
 
@@ -301,7 +314,13 @@ class SettingsWindow:
 
     def save(self) -> None:
         cfg = self.cfg
-        old_model = (cfg.model, cfg.device, cfg.compute_type)
+        old_model = (cfg.model, cfg.device, cfg.compute_type, cfg.initial_prompt)
+        try:
+            replacements = self.vocabulary.replacements()
+        except ValueError as exc:
+            self.tabs.select(self.vocabulary)
+            self.note.configure(text=str(exc), fg=T.FAIL)
+            return
         old_keys = (cfg.hotkey, cfg.lang_key, cfg.repaste_key,
                     cfg.tts_key, cfg.tts_prev_key, cfg.tts_next_key)
 
@@ -367,9 +386,11 @@ class SettingsWindow:
         for key, value in numbers.items():
             setattr(cfg, key, value)
 
+        cfg.initial_prompt = self.vocabulary.prompt.get("1.0", "end-1c")
+        cfg.replacements = replacements
         cfg.save()
         self.app.apply_settings(
-            reload_model=(cfg.model, cfg.device, cfg.compute_type) != old_model,
+            reload_model=(cfg.model, cfg.device, cfg.compute_type, cfg.initial_prompt) != old_model,
             rebind=(cfg.hotkey, cfg.lang_key, cfg.repaste_key,
                     cfg.tts_key, cfg.tts_prev_key, cfg.tts_next_key) != old_keys,
         )
