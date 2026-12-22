@@ -34,7 +34,7 @@ def dictation(monkeypatch):
     app = module.App.__new__(module.App)
     app.cfg = Config(copy_modifier="")
     app.machine = PttMachine()
-    app.recorder = Mock(active=False)
+    app.recorder = Mock(active=False, samplerate=app.cfg.samplerate, device=app.cfg.input_device)
     app._recording_lock = threading.RLock()
     for name in ("numpy", "sounddevice"):
         monkeypatch.setitem(sys.modules, name, Mock())
@@ -72,6 +72,69 @@ def dictation(monkeypatch):
     app.recorder.cancel.side_effect = cancel
     app.recorder.stop.side_effect = stop
     return app, clock, audio
+
+
+@pytest.fixture
+def settings(dictation):
+    app, _, _ = dictation
+    app.overlay = Mock()
+    app.sounds = Mock()
+    app.tray = Mock()
+    app.panel = Mock(visible=False)
+    app._sync_voice = Mock()
+    app._hide = Mock()
+    return app
+
+
+@pytest.mark.parametrize("change", ["unrelated", "input_device", "samplerate"])
+def test_save_during_hands_free_recording(settings, dictation, change):
+    app = settings
+    _, clock, audio = dictation
+    original = app.recorder
+    original.start.side_effect = lambda: setattr(original, "active", True)
+    app._on_down()
+    clock.now += 0.1
+    app._on_up()
+    if change == "input_device":
+        app.cfg.input_device = "USB mic"
+    elif change == "samplerate":
+        # At the new rate this one-second recording would look too short.
+        app.cfg.samplerate = 48000
+    else:
+        app.cfg.beep = not app.cfg.beep
+    app.apply_settings(reload_model=False, rebind=False)
+    assert app.recorder is original
+    assert original.active
+    app._on_down()
+    original.stop.assert_called_once_with()
+    assert not original.active
+    assert app.jobs.get_nowait() == (audio, False, False, False)
+    assert (app.recorder is original) == (change == "unrelated")
+
+
+def test_idle_save_only_replaces_recorder_for_new_input(settings):
+    app = settings
+    original = app.recorder
+    app.apply_settings(False, False)
+    assert app.recorder is original
+    app.cfg.input_device = "USB mic"
+    app.apply_settings(False, False)
+    assert app.recorder is not original
+
+
+def test_cancel_after_multiple_saves_applies_latest_input(settings):
+    app = settings
+    original = app.recorder
+    factory = sys.modules["whisperkey.audio"].Recorder
+    app._on_down()
+    for mic in ("USB mic", "Headset"):
+        app.cfg.input_device = mic
+        app.apply_settings(False, False)
+    factory.assert_not_called()
+    app._on_cancel()
+    original.cancel.assert_called_once_with()
+    factory.assert_called_once_with(app.cfg.samplerate, "Headset")
+    assert app.jobs.empty()
 
 
 @pytest.mark.parametrize("timeout,max_duration", [(8.0, 300.0), (5.0, 300.0), (8.0, 3.0)])

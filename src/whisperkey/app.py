@@ -174,6 +174,7 @@ class App:
             if self.machine.cancel() is Action.CANCEL:
                 self._voice_dictation = self._voice_send = False
                 self.recorder.cancel()
+                self._sync_recorder()
                 self._beep("stop")
                 self._show("cancelled", T.INK_DIM, 700)
 
@@ -449,7 +450,9 @@ class App:
         self._show_recording(label)
 
     def _stop(self, *, at_limit: bool = False) -> None:
+        samplerate = self.recorder.samplerate
         audio = self.recorder.stop()
+        self._sync_recorder()
         voice, send = self._voice_dictation, self._voice_send
         self._voice_dictation = self._voice_send = False
         if voice:
@@ -457,7 +460,7 @@ class App:
             self._send_pending = False
             self._typed_pid = None
         self._beep("stop")
-        if audio is None or len(audio) / self.cfg.samplerate < self.cfg.min_duration:
+        if audio is None or len(audio) / samplerate < self.cfg.min_duration:
             self._hide()
             return
         self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
@@ -675,13 +678,24 @@ class App:
     def settings_closed(self) -> None:
         self._settings = None
 
+    def _sync_recorder(self) -> None:
+        # Settings can change mid-dictation. Keep the stream and its frames
+        # until stop or cancel, then apply the latest saved input settings.
+        with self._recording_lock:
+            if self.recorder.active:
+                return
+            if (self.recorder.samplerate, self.recorder.device) != (
+                self.cfg.samplerate, self.cfg.input_device
+            ):
+                self.recorder = Recorder(self.cfg.samplerate, self.cfg.input_device)
+
     def apply_settings(self, reload_model: bool, rebind: bool) -> None:
         self.machine.tap_threshold = self.cfg.tap_threshold
         self.overlay.offset = self.cfg.overlay_offset
         self.overlay.set_language(self.cfg.language)
         self.sounds.enabled = self.cfg.beep
         self.sounds.set_volume(self.cfg.sound_volume)
-        self.recorder = Recorder(self.cfg.samplerate, self.cfg.input_device)
+        self._sync_recorder()
         if reload_model:
             threading.Thread(target=self.engine.unload, daemon=True).start()
         if rebind:
