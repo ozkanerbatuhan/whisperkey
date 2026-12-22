@@ -4,9 +4,8 @@
 
 ### 1. Voice commands: field tuning
 
-- `listener.SPEECH_RMS` (450) decides when a spoken dictation has gone quiet.
-  Microphones differ a lot; derive it from the measured room noise instead of
-  a constant.
+- The silence threshold follows the room noise (`listener._track_speech`), but
+  the estimate never rises when the room is loud from the start (#5).
 - Talking over the speaker: in a synthetic test the echo canceller also
   suppressed the near-end word. Measure with a real voice before tuning.
 - A wake-only model (openWakeWord, Porcupine) could replace the grammar
@@ -23,8 +22,8 @@
 
 ### 3. Wanted features (open for contributors)
 
-- Dictation: word replacements (#105), spoken punctuation (#106), translate
-  mode (#107), recent transcripts in the tray (#108).
+- Dictation: spoken punctuation (#106), translate mode (#107), recent
+  transcripts in the tray (#108), transcribing while you speak (#196).
 - Packaging: a standalone `.exe` on each release (#109), Scoop and winget (#110).
 - Read aloud: an optional Kokoro engine (#111).
 - Platforms: the platform layer (#80), then macOS (#81) and Linux (#82).
