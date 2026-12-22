@@ -12,9 +12,8 @@ import tkinter as tk
 
 from ..hotkeys import pretty
 from . import theme as T
-
-MARGIN = 12
-TASKBAR = 56          # keep the panel off the taskbar when the cursor is on it
+from .monitors import pointer_area
+from .placement import panel_geometry
 
 
 class Panel:
@@ -211,14 +210,8 @@ class Panel:
     def _place(self) -> None:
         self.win.update_idletasks()
         w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
-        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
         px, py = self.root.winfo_pointerxy()
-        x = min(max(MARGIN, px - w // 2), sw - w - MARGIN)
-        y = py - h - MARGIN
-        if y < MARGIN:                      # taskbar on top: open downwards
-            y = min(py + MARGIN, sh - h - MARGIN)
-        y = min(y, sh - TASKBAR - h)
-        self.win.geometry(f"{w}x{h}+{int(x)}+{max(MARGIN, int(y))}")
+        self.win.geometry(panel_geometry(pointer_area(px, py), w, h, px, py))
 
     def show(self) -> None:
         self.refresh()
