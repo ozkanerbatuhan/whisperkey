@@ -108,6 +108,8 @@ def paste(
     """Put the text on the clipboard and paste it into the focused window."""
     import keyboard
 
+    # Reject invalid shortcuts before changing the clipboard or starting key replay.
+    keyboard.parse_hotkey(paste_keys)
     previous = get_text() if restore else None
     if not set_text(text):
         return False

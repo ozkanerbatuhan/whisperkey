@@ -197,9 +197,17 @@ class Config:
                         options = ", ".join(_CHOICES[key])
                         print(f"[warning] {key} must be one of {options}; using default")
                         continue
-                if key == "paste_keys" and not value.strip():
-                    print("[warning] paste_keys must not be blank; using default")
-                    continue
+                if key == "paste_keys":
+                    if not value.strip():
+                        print("[warning] paste_keys must not be blank; using default")
+                        continue
+                    from keyboard import parse_hotkey
+
+                    try:
+                        parse_hotkey(value)
+                    except ValueError:
+                        print(f"[warning] paste_keys is invalid ({value!r}); using default")
+                        continue
                 if key == "language_cycle" and any(
                     not isinstance(code, str) or not code.strip() for code in value
                 ):

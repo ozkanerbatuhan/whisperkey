@@ -100,4 +100,26 @@ def test_paste_releases_shortcuts_before_sending(monkeypatch, shortcuts, expecte
     monkeypatch.setattr(paster, "time", MagicMock())
 
     assert paster.paste("hello", restore=False, **shortcuts)
-    assert keyboard.mock_calls == [call.release(key) for key in expected] + [call.send("ctrl+v")]
+    assert keyboard.mock_calls == (
+        [call.parse_hotkey("ctrl+v")]
+        + [call.release(key) for key in expected]
+        + [call.send("ctrl+v")]
+    )
+
+
+def test_invalid_paste_shortcut_does_not_touch_clipboard(monkeypatch):
+    keyboard = MagicMock()
+    keyboard.parse_hotkey.side_effect = ValueError("unknown paste key")
+    monkeypatch.setitem(sys.modules, "keyboard", keyboard)
+    get_text = MagicMock()
+    set_text = MagicMock()
+    monkeypatch.setattr(paster, "get_text", get_text)
+    monkeypatch.setattr(paster, "set_text", set_text)
+    monkeypatch.setattr(paster, "time", MagicMock())
+
+    with pytest.raises(ValueError, match="unknown paste key"):
+        paster.paste("hello", "ctrl+vv")
+
+    get_text.assert_not_called()
+    set_text.assert_not_called()
+    keyboard.send.assert_not_called()

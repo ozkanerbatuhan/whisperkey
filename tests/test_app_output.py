@@ -227,3 +227,17 @@ def test_repaste_during_clipboard_restore(app_module, app):
         worker.join(timeout=5)
     assert not worker.is_alive()
     assert calls == [worker, worker]
+
+
+def test_failed_delivery_does_not_stop_later_dictation(app_module, app):
+    app.cfg.output_target = "paste"
+    app_module.paste.side_effect = [ValueError("unknown paste key"), True]
+    app.jobs.put((object(), False, False, False))
+    app.jobs.put((object(), False, False, False))
+    app.jobs.put((None, False, False, False))
+
+    app._worker()
+
+    app._fail.assert_called_once_with("delivery failed: unknown paste key")
+    app._beep.assert_called_once_with("done")
+    assert app_module.paste.call_count == 2

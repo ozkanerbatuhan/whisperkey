@@ -530,14 +530,18 @@ class App:
             print(f"[{result.language}] {result.text}   "
                   f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
 
-            ok, label, foreground_pasted = output.deliver(
-                result.text, self.cfg, self._paste, clip_only, self._deliver_to_session,
-                voice=voice, send=send, copy_only=copy_only,
-            )
-            if foreground_pasted and send:
-                time.sleep(0.15)    # let the paste land before Enter
-                keyboard.send("enter")
-                label = f"sent: {label or self._preview(result.text)}"
+            try:
+                ok, label, foreground_pasted = output.deliver(
+                    result.text, self.cfg, self._paste, clip_only, self._deliver_to_session,
+                    voice=voice, send=send, copy_only=copy_only,
+                )
+                if foreground_pasted and send:
+                    time.sleep(0.15)    # let the paste land before Enter
+                    keyboard.send("enter")
+                    label = f"sent: {label or self._preview(result.text)}"
+            except Exception as exc:
+                self._fail(f"delivery failed: {exc}")
+                continue
             label = label or self._preview(result.text)
             if ok:
                 self._beep("done")
