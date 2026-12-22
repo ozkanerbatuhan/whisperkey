@@ -195,11 +195,16 @@ def _drop_url(match: re.Match[str]) -> str:
 
 
 # A YAML front matter block starts on the very first line and closes with --- or ...
-# Require a non-blank first content line (or immediate close) so a leading horizontal
-# rule followed by a blank line and later prose is never swallowed.
+# A leading horizontal rule looks the same, so every line has to look like YAML too,
+# starting with a "key:". Otherwise the text up to the next rule would be lost.
+# The alternatives never match the same line, which keeps an unclosed block fast.
+_YAML_KEY = r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|\w[\w .-]*):(?=[ \t\r\n])[^\r\n]*"""
 _FRONT_MATTER = re.compile(
-    r"\A---[ \t]*\r?\n(?:(?![ \t]*\r?\n).*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)",
-    re.S,
+    r"\A---[ \t]*\r?\n"
+    r"(?:(?:#[^\r\n]*\r?\n)*" + _YAML_KEY + r"\r?\n"
+    # Blank, indented, comment, closing bracket, list item or another key.
+    r"(?:(?:[ \t#\]}][^\r\n]*|-(?:[ \t][^\r\n]*)?|" + _YAML_KEY + r")?\r?\n)*?)?"
+    r"(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)"
 )
 
 

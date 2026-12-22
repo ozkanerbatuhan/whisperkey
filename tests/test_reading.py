@@ -1,8 +1,12 @@
 import sys
+import time
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from whisperkey import reading  # noqa: E402
 from whisperkey.reading import apply_replacements, chapters, clean, decode_text, sentences  # noqa: E402
 
 
@@ -709,6 +713,41 @@ def test_clean_and_chapters_drop_yaml_front_matter():
     assert clean("---\n---\n\n# Hi") == "Hi"
     assert clean("---\ntitle: x\n---\n") == ""
     assert chapters("---\ntitle: x\n---\n") == []
+
+
+def test_front_matter_accepts_the_usual_yaml_lines():
+    raw = (
+        "---\n# made by a tool\n\"title\": x\ndate created: 2026-12-22\ntags:\n- a\n  - b\n"
+        "links: [\n  one,\n]\nsummary: |\n  Some prose.\n\n  More prose.\nurl: https://a.b/c\n"
+        "---\n\nText."
+    )
+    assert clean(raw) == "Text."
+    assert clean(raw.replace("\n", "\r\n")) == "Text."
+    assert chapters(raw) == [("Text.", "Text.")]
+
+
+@pytest.mark.parametrize("block", [
+    "First paragraph.\n\nMore of it.",
+    "Intro line.\n\n# One\n\nBody one.",
+    "# Title\n\nBody.",
+    "# Title\n\n- first\n- second",
+    "- first\n- second",
+    "Note: this is prose.\n\nMore of it.",
+    "https://example.com is prose.",
+])
+def test_text_between_a_leading_rule_and_the_next_one_is_kept(block):
+    raw = f"---\n{block}\n\n---\n\nEnd."
+    assert sentences(clean(raw)) == [*sentences(clean(block)), "End."]
+    assert chapters(raw)[-1][1].endswith("End.")
+    assert len(chapters(raw)) > 1
+
+
+def test_long_unclosed_front_matter_is_fast():
+    for line in ("title: x\n", "  \n", "\r\n", "- a\r\n", "# a\n"):
+        raw = "---\ntitle: x\n" + line * 50_000
+        start = time.perf_counter()
+        assert reading._drop_front_matter(raw) == raw
+        assert time.perf_counter() - start < 1
 
 
 def test_unclosed_front_matter_is_kept():
