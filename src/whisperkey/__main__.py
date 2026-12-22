@@ -4,7 +4,7 @@
   python -m whisperkey --devices    list microphones
   python -m whisperkey --selftest X transcribe a file (no GUI, no microphone)
   python -m whisperkey --warmup     download/load the model and exit
-  python -m whisperkey --transcribe [--language xx] A.wav B.wav ...
+  python -m whisperkey --transcribe [--raw] [--language xx] A.wav B.wav ...
                                     one JSON line per file, one model load
 """
 
@@ -63,18 +63,20 @@ def _load_mono(path: str, samplerate: int):
     return decode_audio(path, sampling_rate=samplerate)
 
 
-def _transcribe(paths: list[str], language: str | None, cfg: Config) -> int:
+def _transcribe(paths: list[str], language: str | None, cfg: Config, *, raw: bool = False) -> int:
     """Transcribe files with one model load; one JSON line per file on stdout.
 
     For other programs (for example a meeting recorder) that want text only:
     {"file": ..., "text": ..., "language": ...} or {"file": ..., "error": ...}.
-    Status messages go to stderr, so stdout holds nothing but those lines.
+    Text uses dictation cleanup unless raw is requested. Status messages go to
+    stderr, so stdout holds nothing but JSON lines.
     """
     import contextlib
     import glob
     import json
 
     from .engine import Engine
+    from .reading import apply_replacements, drop_hallucinations
 
     out = sys.stdout
     succeeded = False
@@ -89,7 +91,10 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config) -> int:
                 for path in matches:
                     try:
                         result = engine.transcribe(_load_mono(path, cfg.samplerate), language)
-                        line = {"file": path, "text": result.text, "language": result.language}
+                        text = result.text
+                        if not raw:
+                            text = apply_replacements(drop_hallucinations(text), cfg.replacements)
+                        line = {"file": path, "text": text, "language": result.language}
                         succeeded = True
                     except Exception as exc:  # one bad file must not stop the batch
                         line = {"file": path, "error": str(exc)}
@@ -121,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_argument("--selftest", metavar="FILE", help="transcribe a test recording")
     commands.add_argument("--transcribe", action="store_true", help="write one JSON line per file")
     parser.add_argument("--language", metavar="CODE", help="language for --transcribe")
+    parser.add_argument("--raw", action="store_true",
+                        help="print the engine text of --transcribe without cleanup")
     parser.add_argument("files", nargs="*", metavar="FILE", help="recordings for --transcribe")
 
     # Keep literal filenames out of both passes of parse_intermixed_args.
@@ -131,8 +138,8 @@ def main(argv: list[str] | None = None) -> int:
         args.files.extend(tokens[end + 1:])
         if args.transcribe and not args.files:
             parser.error("--transcribe requires at least one file")
-        if not args.transcribe and (args.files or args.language is not None):
-            parser.error("files and --language require --transcribe")
+        if not args.transcribe and (args.files or args.raw or args.language is not None):
+            parser.error("files, --language and --raw require --transcribe")
     except SystemExit as exc:
         # Keep main() callable by returning argparse's help and usage status codes.
         return int(exc.code)
@@ -145,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.selftest is not None:
         return _selftest(args.selftest, cfg)
     if args.transcribe:
-        return _transcribe(args.files, args.language, cfg)
+        return _transcribe(args.files, args.language, cfg, raw=args.raw)
 
     from .app import App
     from .hotkeys import conflicts
