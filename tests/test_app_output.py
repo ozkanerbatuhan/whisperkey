@@ -1,6 +1,7 @@
 import importlib.util
 import queue
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -158,6 +159,71 @@ def test_repaste_uses_configured_shortcuts(app_module, app):
 
     app.repaste()
 
+    app_module.paste.assert_not_called()
+    app.jobs.put((None, False, False, False))
+    app._worker()
     app_module.paste.assert_called_once_with(
         "again", "ctrl+v", True, hotkey="ctrl+f12", lang_key="f4", repaste_key="alt+f6",
     )
+    app._fail.assert_called_once_with("clipboard locked")
+
+
+def test_repaste_waits_for_dictation_and_keeps_original_text(app_module, app):
+    app.cfg.output_target = "paste"
+    app.last_text = "previous"
+    app.jobs.put((object(), False, False, False))
+    app.repaste()
+    app_module.paste.assert_not_called()
+    app_module.paste.return_value = True
+    app.jobs.put((None, False, False, False))
+    app._worker()
+
+    assert [c.args[0] for c in app_module.paste.call_args_list] == ["hello", "previous"]
+    app.engine.transcribe.assert_called_once()
+    assert app.last_text == "hello"
+    app._show.assert_called_with("previous", app_module.T.DONE, 900)
+
+
+def test_repaste_without_text_is_a_noop(app):
+    app.last_text = ""
+    app.repaste()
+    assert app.jobs.empty()
+
+
+def test_paste_exception_does_not_stop_later_dictation(app_module, app):
+    app.cfg.output_target = "paste"
+    app.last_text = "previous"
+    app_module.paste.side_effect = [OSError("shortcut rejected"), True]
+    app.repaste()
+    run_worker(app)
+    app._fail.assert_called_once_with("paste failed: shortcut rejected")
+    assert app.last_text == "hello"
+
+
+def test_repaste_during_clipboard_restore(app_module, app):
+    app.cfg.output_target = "paste"
+    pasting = threading.Event()
+    restored = threading.Event()
+    calls = []
+
+    def paste(*args, **kwargs):
+        calls.append(threading.current_thread())
+        if len(calls) == 1:
+            pasting.set()
+            restored.wait(timeout=5)
+        return True
+
+    app_module.paste.side_effect = paste
+    app.jobs.put((object(), False, False, False))
+    worker = threading.Thread(target=app._worker, daemon=True)
+    worker.start()
+    try:
+        assert pasting.wait(timeout=5)
+        app.repaste()
+        assert calls == [worker]
+    finally:
+        restored.set()
+        app.jobs.put((None, False, False, False))
+        worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert calls == [worker, worker]
