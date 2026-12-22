@@ -109,6 +109,44 @@ def _drop_tables(text: str) -> str:
     return "\n".join(kept)
 
 
+_URL_TRAIL = ".,;:!?"
+_URL_OPENERS = {"(": ")", "[": "]"}
+
+
+def _split_url_tail(url: str) -> tuple[str, str]:
+    """Return the address and the punctuation that should stay in the sentence.
+
+    A closing bracket stays on the address only when the address opened it,
+    so Foo_(bar) is one link and (https://example.com) keeps the outer bracket
+    for the caller to drop.
+    """
+    closers = {closer: opener for opener, closer in _URL_OPENERS.items()}
+    trail = ""
+    while url:
+        last = url[-1]
+        if last in _URL_TRAIL:
+            trail = last + trail
+            url = url[:-1]
+            continue
+        opener = closers.get(last)
+        if opener is not None and url.count(opener) < url.count(last):
+            trail = last + trail
+            url = url[:-1]
+            continue
+        break
+    return url, trail
+
+
+def _drop_url(match: re.Match[str]) -> str:
+    _address, trail = _split_url_tail(match.group("url"))
+    prefix = match.group("pre") or ""
+    # `pre` is only "(" and "[", so the closer lookup cannot miss.
+    while prefix and trail.startswith(_URL_OPENERS[prefix[-1]]):
+        prefix = prefix[:-1]
+        trail = trail[1:]
+    return prefix + " " + trail
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
     text = _without_fences(text)
@@ -136,6 +174,11 @@ def clean(text: str) -> str:
     # An angle-bracket autolink carries a scheme, so the tag rule ignores it
     # and the URL rule would leave the closing ">" behind: drop the whole link.
     text = re.sub(r"<(?:https?://|mailto:)[^>\s]+>", " ", text, flags=re.I)
+    # A path in angle brackets can look like a tag (<a b.md>, <my file.md>).
+    # Unwrap the link before the tag rule deletes the path and leaves [text]().
+    angle_dest = r"<[^<>\n]*>"
+    text = re.sub(r"!\[([^\]]*)\]\(" + angle_dest + r"\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\(" + angle_dest + r"\)", r"\1", text)
     # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
     # Block boundaries separate words, but inline markup can split a single word.
     text = re.sub(
@@ -152,9 +195,13 @@ def clean(text: str) -> str:
     text = re.sub(r"\[([^\]]+)\]\(" + destination + r"+\)", r"\1", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
-    text = re.sub(r"https?://\S+", " ", text)
+    # Leave trailing punctuation, and a closing bracket the address did not open.
+    text = re.sub(r"(?P<pre>[([]*)(?P<url>https?://\S+)", _drop_url, text)
     # Require a dotted host after www. and skip both sides of email addresses.
-    text = re.sub(r"(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w\S*", " ", text, flags=re.I)
+    text = re.sub(
+        r"(?P<pre>[([]*)(?P<url>(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w\S*)",
+        _drop_url, text, flags=re.I,
+    )
     # Protect backslash-escaped ASCII punctuation outside inline code spans
     # so markdown cleanup and emphasis rules leave the literal character intact.
     escaped: list[str] = []
@@ -210,10 +257,16 @@ def clean(text: str) -> str:
         else:
             emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
         text = re.sub(emphasis, r"\2", text)
-    text = re.sub(r"(?<![\w=])==(?!\s)([^=\n]+?)(?<!\s)==(?![\w=])", r"\1", text)
+    # A doubled equals sign followed by ">" is part of an arrow, not a highlight.
+    text = re.sub(r"(?<![\w=])==(?![\s>])([^=\n]+?)(?<!\s)==(?![\w=>])", r"\1", text)
     # Subscripts and superscripts can sit inside a word (H~2~O).
     text = re.sub(r"(?<![~^])([~^])(\w+)\1(?![~^])", r"\2", text)
-    text = re.sub(r"\s*(→|->|=>)\s*", ", ", text)
+    # Match both arrowheads before shorter right-pointing suffixes. A left-only
+    # ASCII arrow needs token boundaries to avoid altering comparisons like x<-5.
+    text = re.sub(
+        r"\s*(?:<(?:-+|=+)>|(?:-+|=+)>|[→←↔⇐⇒⇔]|(?<!\S)<(?:-+|={2,})(?!\S))\s*",
+        ", ", text,
+    )
     if escaped:
         text = re.sub(
             rf"{open_tok}(\d+){close_tok}",
@@ -228,11 +281,16 @@ _ABBREVIATIONS = {
     "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
     "doç.", "bkz.", "yy.", "sn.",
 }
+# Like "no.", these also end ordinary sentences, so they only count before a number.
+_NUMBER_ABBREVIATIONS = {"p.", "pp.", "vol.", "ch.", "sec."}
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
 _CLOSERS = "\"'”’)]}"
 
 
 def sentences(text: str) -> list[str]:
+    # These marks end a sentence even without whitespace. Keep punctuation
+    # runs and closing quotes together before applying the usual word rules.
+    text = re.sub(rf"[。！？।॥]+[{re.escape(_CLOSERS)}」』）】》]*", r"\g<0>\n", text)
     parts = []
     # A line break still ends a sentence, even after an abbreviation.
     for line in text.splitlines():
@@ -247,11 +305,12 @@ def sentences(text: str) -> list[str]:
             elif word.endswith("."):
                 word = word.lstrip("([\"'“‘")
                 lower = word.lower()
-                if lower == "no.":
-                    if re.match(r"\d", line[token.end():].lstrip()):
-                        continue
-                elif (
+                before_number = re.match(r"\d", line[token.end():].lstrip())
+                if (
                     lower in _ABBREVIATIONS
+                    or (lower == "no." and before_number)
+                    # A closing quote or bracket after the full stop ends the reference.
+                    or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
                 ):
@@ -336,18 +395,31 @@ def chapters(raw: str) -> list[tuple[str, str]]:
 
 # Whisper invents these on silence: it learned them from subtitle credits and
 # video outros. Only dropped when they are the whole text or its last sentence.
-_SUBSCRIBE_OUTROS = (
+_SENTENCE_OUTROS = (
+    "untertitel der amara.org-community",
+    "sous-titres réalisés par la communauté d'amara.org",
+    "gracias por ver el video",
+    "продолжение следует",
     "please subscribe", "like and subscribe",
     "don't forget to subscribe", "please subscribe to my channel",
 )
+# These markers can also be literal Markdown or parenthetical text.
+_SENTENCE_TAG = re.compile(
+    r"(?:\[\s*silence\s*\]|\[music playing\]|\(upbeat music\)|\*laughs\*)\Z",
+    re.I,
+)
 HALLUCINATIONS = (
-    *_SUBSCRIBE_OUTROS,
+    *_SENTENCE_OUTROS,
     "altyazı m.k.", "altyazı m.k", "abone olmayı unutmayın",
     "izlediğiniz için teşekkürler", "izlediğiniz için teşekkür ederim",
     "thanks for watching", "thank you for watching", "subtitles by the amara.org community",
 )
 _SOUND = r"music|müzik|applause|laughter|laughs|inaudible|silence|noise|alkış|gülüşmeler|sessizlik"
 _AUDIO_TAG = re.compile(rf"(?:\[(?:{_SOUND}|blank_audio)\]|\((?:{_SOUND})\))\Z", re.I)
+
+
+def _sentence_boundary(prefix: str) -> bool:
+    return not prefix.strip() or prefix.rstrip()[-1] in ".!?…"
 
 
 def drop_hallucinations(text: str) -> str:
@@ -358,6 +430,10 @@ def drop_hallucinations(text: str) -> str:
         changed = False
         out = out.rstrip("♪♫ \t\r\n")
         tag = _AUDIO_TAG.search(out)
+        if not tag:
+            marker = _SENTENCE_TAG.search(out)
+            if marker and _sentence_boundary(out[:marker.start()]):
+                tag = marker
         if tag:
             out = out[:tag.start()].rstrip()
             changed = True
@@ -373,7 +449,7 @@ def drop_hallucinations(text: str) -> str:
             ):
                 prefix = out[: len(turkish) - len(h)]
                 # Keep genuine dictation such as "Remember to like and subscribe."
-                if h in _SUBSCRIBE_OUTROS and prefix.strip() and prefix.rstrip()[-1] not in ".!?…":
+                if h in _SENTENCE_OUTROS and not _sentence_boundary(prefix):
                     continue
                 out = prefix.rstrip(" ,;:-")
                 changed = True

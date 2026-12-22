@@ -15,6 +15,7 @@ import io
 import os
 import sys
 
+from . import __version__
 from .config import Config
 
 
@@ -121,6 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m whisperkey", allow_abbrev=False,
         description="Run WhisperKey in the tray, or choose a command below.",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"whisperkey {__version__}",
     )
     commands = parser.add_mutually_exclusive_group()
     commands.add_argument("--devices", action="store_true", help="list microphones")
