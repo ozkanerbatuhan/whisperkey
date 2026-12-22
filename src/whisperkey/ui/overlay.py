@@ -13,6 +13,8 @@ import tkinter as tk
 import tkinter.font as tkfont
 
 from . import theme as T
+from .monitors import foreground_area
+from .placement import overlay_geometry
 
 GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000
@@ -88,11 +90,7 @@ class Overlay:
                   style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
 
     def _place(self) -> None:
-        sw = self.win.winfo_screenwidth()
-        sh = self.win.winfo_screenheight()
-        x = (sw - T.WIDTH) // 2
-        y = sh - T.HEIGHT - self.offset
-        self.win.geometry(f"{T.WIDTH}x{T.HEIGHT}+{x}+{y}")
+        self.win.geometry(overlay_geometry(foreground_area(), T.WIDTH, T.HEIGHT, self.offset))
 
     # -- drawing
 
@@ -305,8 +303,9 @@ class Overlay:
             self._stop_scan()
         self.canvas.itemconfigure(self.label, text=text)
         self.canvas.itemconfigure(self.stripe, fill=color)
+        # A new recording can start while the previous status is still visible.
+        self._place()
         if not self._visible:
-            self._place()
             self._apply_exstyle()
             _u32.ShowWindow(ctypes.c_void_p(self._hwnd), SW_SHOWNOACTIVATE)
             self._visible = True
