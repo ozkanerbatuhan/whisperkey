@@ -27,6 +27,7 @@ from .config import DATA_DIR, MODEL_DIR, Config
 from .engine_proc import EngineProxy
 from .hotkeys import Hotkeys, KeyCapture, copy_only_modifier, pretty
 from .listener import Listener
+from .model_download import DownloadError
 from .paster import copy_only as clip_only
 from .paster import paste
 from .reading import apply_replacements, drop_hallucinations
@@ -433,6 +434,7 @@ class App:
             self._hide()
             return
         self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
+        self._job_waiting = True
         self.jobs.put((audio, self._copy_only, voice, send))
 
     def _fail(self, message: str) -> None:
@@ -443,9 +445,21 @@ class App:
 
     # ---------------------------------------------------------------- worker
 
+    _job_waiting = False    # a dictation waits for the engine
+
     def _engine_state(self, kind: str, message: str) -> None:
-        if kind == "loading":
-            self._show("warming up", T.AMBER, busy=True)
+        # The engine starts together with the recording, so these arrive while
+        # the microphone is open: "listening" has to stay on screen.
+        if self.recorder.active:
+            return
+        if kind in ("downloading", "loading"):
+            if self._job_waiting:
+                self._show(message, T.AMBER, busy=True)
+            elif kind == "downloading":
+                # nothing follows a cancelled recording, so let it hide itself
+                self._show(message, T.AMBER, 3000, busy=True)
+        elif kind == "download_error":
+            self._show(message, T.FAIL, 5000)
 
     def _worker(self) -> None:
         while True:
@@ -454,9 +468,14 @@ class App:
                 return
             try:
                 result = self.engine.transcribe(audio)
+            except DownloadError as exc:
+                self._fail(str(exc))
+                continue
             except Exception as exc:
                 self._fail(f"transcription failed: {exc}")
                 continue
+            finally:
+                self._job_waiting = False
 
             # Whisper makes up subtitle credits ("Altyazı M.K.") on trailing silence
             result.text = drop_hallucinations(result.text)

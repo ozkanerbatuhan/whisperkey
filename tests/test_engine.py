@@ -26,6 +26,7 @@ def model_with_text():
 
 
 def test_cuda_constructor_error_skips_download_retry(engine, monkeypatch):
+    monkeypatch.setattr("whisperkey.engine.model_path", Mock(return_value="cached"))
     cpu = model_with_text()
     constructor = Mock(side_effect=[RuntimeError("CUDA driver error"), cpu])
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=constructor))
@@ -249,6 +250,7 @@ def test_proxy_updates_backend_without_cpu_fallback():
 
 
 def test_constructor_oom_retries_locally_at_lower_precision(engine, monkeypatch):
+    monkeypatch.setattr("whisperkey.engine.model_path", Mock(return_value="cached"))
     constructor = Mock(side_effect=[RuntimeError("out of memory"), model_with_text()])
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=constructor))
 

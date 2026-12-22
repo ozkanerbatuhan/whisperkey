@@ -52,6 +52,41 @@ def app(app_module):
     return instance
 
 
+def test_download_overlay(app, app_module):
+    app.recorder = SimpleNamespace(active=False)
+    app._job_waiting = True
+    app._engine_state("downloading", "downloading model 12 MB")
+    app._show.assert_called_once_with("downloading model 12 MB", app_module.T.AMBER, busy=True)
+    app._engine_state("download_error", "model download failed - disk full")
+    app._show.assert_called_with("model download failed - disk full", app_module.T.FAIL, 5000)
+
+
+def test_engine_states_keep_the_recording_overlay(app):
+    app.recorder = SimpleNamespace(active=True)
+    app._engine_state("downloading", "downloading model 12 MB")
+    app._engine_state("loading", "warming up")
+    app._engine_state("download_error", "model download failed - check network")
+    app._show.assert_not_called()
+
+
+def test_engine_states_do_not_stay_after_a_cancelled_recording(app, app_module):
+    app.recorder = SimpleNamespace(active=False)
+    app._engine_state("downloading", "downloading model 12 MB")
+    app._show.assert_called_once_with("downloading model 12 MB", app_module.T.AMBER, 3000, busy=True)
+    app._engine_state("loading", "warming up")
+    app._show.assert_called_once()
+
+
+def test_job_waits_only_until_the_engine_answers(app):
+    app._job_waiting = True
+    waiting = []
+    reply = app.engine.transcribe.return_value
+    app.engine.transcribe.side_effect = lambda audio: waiting.append(app._job_waiting) or reply
+    run_worker(app)
+    assert waiting == [True]
+    assert app._job_waiting is False
+
+
 def test_recording_overlay_clears_missing_mic_warning(app):
     app.recorder = SimpleNamespace(using_default=True)
     app._show_recording("listening")
