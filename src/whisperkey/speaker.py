@@ -28,6 +28,7 @@ import sounddevice as sd
 
 from .config import TTS_SPEED_MAX, TTS_SPEED_MIN
 from .reading import chapters, decode_text, sentences
+from .streams import streams
 
 log = logging.getLogger(__name__)
 SPEED_MIN, SPEED_MAX, SPEED_STEP = TTS_SPEED_MIN, TTS_SPEED_MAX, 0.1
@@ -158,17 +159,16 @@ class Speaker:
 
     def _open_stream(self) -> None:
         self._close_stream()
-        self._stream = sd.OutputStream(samplerate=self.rate, channels=1, dtype="int16",
-                                       device=self.device, callback=self._callback,
-                                       blocksize=1024)
-        self._stream.start()
+        self._stream = streams.start(
+            sd.OutputStream, samplerate=self.rate, channels=1, dtype="int16",
+            device=self.device, callback=self._callback, blocksize=1024,
+        )
 
     def _close_stream(self) -> None:
         stream, self._stream = self._stream, None
         if stream is not None:
             try:
-                stream.stop()
-                stream.close()
+                streams.close(stream)
             except Exception:
                 pass
 

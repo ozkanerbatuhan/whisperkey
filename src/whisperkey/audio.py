@@ -8,6 +8,8 @@ import time
 import numpy as np
 import sounddevice as sd
 
+from .streams import streams
+
 
 class MicError(RuntimeError):
     pass
@@ -15,7 +17,9 @@ class MicError(RuntimeError):
 
 def list_devices() -> list[tuple[int, str, int]]:
     out = []
-    for idx, dev in enumerate(sd.query_devices()):
+    with streams.lock:
+        devices = sd.query_devices()
+    for idx, dev in enumerate(devices):
         if dev["max_input_channels"] > 0:
             out.append((idx, dev["name"], dev["max_input_channels"]))
     return out
@@ -28,7 +32,6 @@ def resolve_device(name: str):
     for idx, dev_name, _ in list_devices():
         if name.lower() in dev_name.lower():
             return idx
-    print(f"[warning] microphone '{name}' not found; using the default")
     return None
 
 
@@ -37,7 +40,8 @@ class Recorder:
 
     def __init__(self, samplerate: int = 16000, device: str = ""):
         self.samplerate = samplerate
-        self.device = resolve_device(device)
+        self.device = device
+        self.using_default = False
         self._stream = None
         self._frames: list[np.ndarray] = []
         self._level = 0.0
@@ -70,14 +74,15 @@ class Recorder:
         with self._lock:
             self._frames = []
         try:
-            self._stream = sd.InputStream(
+            self._stream, self.using_default = streams.record(
+                sd, resolve_device, self.device,
                 samplerate=self.samplerate,
                 channels=1,
                 dtype="float32",
-                device=self.device,
                 callback=self._callback,
             )
-            self._stream.start()
+            if self.using_default:
+                print(f"[warning] microphone '{self.device}' not found; using the default")
             self.started_at = time.monotonic()
         except Exception as exc:
             self._stream = None
@@ -89,8 +94,7 @@ class Recorder:
         self._level = 0.0
         if self._stream is not None:
             try:
-                self._stream.stop()
-                self._stream.close()
+                streams.close(self._stream)
             finally:
                 self._stream = None
 

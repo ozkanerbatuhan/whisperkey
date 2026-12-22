@@ -140,7 +140,7 @@ class App:
             if action is Action.STOP:
                 self._stop()
             elif self.machine.mode is Mode.TOGGLE:
-                self._show(f"listening ({pretty(self.cfg.hotkey)} ends it)", T.LIVE)
+                self._show_recording(f"listening ({pretty(self.cfg.hotkey)} ends it)")
 
     def _on_cancel(self) -> None:
         with self._recording_lock:
@@ -303,7 +303,7 @@ class App:
                     self._start(voice=True)
                     if self._voice_dictation:
                         ends = next(iter(commands.DICTATING), "")
-                        self._show(f"listening - say '{ends}'", T.LIVE)
+                        self._show_recording(f"listening - say '{ends}'")
                         return True
             return False
         elif action == "rate_limit":
@@ -396,6 +396,11 @@ class App:
 
     # ---------------------------------------------------------------- recording
 
+    def _show_recording(self, label: str) -> None:
+        if self.recorder.using_default:
+            label = "mic missing - using default"
+        self._show(label, T.LIVE)
+
     def _start(self, voice: bool = False) -> None:
         if self.speaker is not None and self.speaker.state == "playing":
             self.speaker.pause()          # do not talk over the dictation
@@ -414,7 +419,7 @@ class App:
         self.engine.start_async()
         self._beep("start")
         label = "copying" if self._copy_only else "listening"
-        self._show(label, T.LIVE)
+        self._show_recording(label)
 
     def _stop(self, *, at_limit: bool = False) -> None:
         audio = self.recorder.stop()
