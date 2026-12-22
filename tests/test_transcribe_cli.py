@@ -18,7 +18,7 @@ class FakeEngine:
 
     def transcribe(self, audio, language=None):
         return SimpleNamespace(text=f"said {audio}", language=language or "en",
-                               audio_sec=1.0, elapsed=0.1)
+                               audio_sec=1.0, elapsed=0.1, segments=[(0.25, 1.0, " Hello")])
 
     def close(self):
         print("[whisperkey] model released")
@@ -221,3 +221,39 @@ def test_transcribe_applies_replacements_after_cleanup(monkeypatch, capsys):
 def test_raw_without_files_is_usage_error(monkeypatch, capsys):
     code, _, _ = _run(monkeypatch, capsys, ["--transcribe", "--raw"])
     assert code == 2
+
+
+def test_subtitle_output_and_overwrite(tmp_path, monkeypatch, capsys):
+    audio = tmp_path / "talk.en.wav"
+    audio.touch()
+    output = audio.with_suffix(".srt")
+    args = ["--transcribe", "--format", "srt", str(audio)]
+    output.write_text("original", encoding="utf-8")
+    code, out, _ = _run(monkeypatch, capsys, args)
+    assert code == 1 and "--force" in json.loads(out)["error"]
+    assert output.read_text(encoding="utf-8") == "original"
+
+    code, out, _ = _run(monkeypatch, capsys, [*args, "--force"])
+    assert code == 0
+    assert json.loads(out) == {"file": str(audio), "text": f"said {audio}",
+                               "language": "en", "output": str(output)}
+    assert output.read_text(encoding="utf-8") == "1\n00:00:00,250 --> 00:00:01,000\nHello\n\n"
+
+
+def test_vtt_continues_after_collision(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.vtt").touch()
+    code, out, _ = _run(monkeypatch, capsys, ["--transcribe", "a.wav", "--format", "vtt", "b.wav"])
+    first, second = map(json.loads, out.splitlines())
+    assert code == 0 and "error" in first
+    assert second["output"] == "b.vtt"
+    assert (tmp_path / "b.vtt").read_text(encoding="utf-8").startswith("WEBVTT\n\n")
+
+
+def test_force_cannot_replace_input(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "talk.srt"
+    source.write_bytes(b"recording")
+    code, out, _ = _run(monkeypatch, capsys, ["--transcribe", "--format", "srt", "--force", "talk.srt"])
+    assert code == 1 and "error" in json.loads(out)
+    assert source.read_bytes() == b"recording"
