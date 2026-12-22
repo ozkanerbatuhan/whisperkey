@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from whisperkey.config import Config  # noqa: E402
-from whisperkey.states import PttMachine  # noqa: E402
+from whisperkey.states import Mode, PttMachine  # noqa: E402
 from whisperkey.ui import theme as T  # noqa: E402
 
 
@@ -49,6 +49,8 @@ def dictation(monkeypatch):
     app.speaker = SimpleNamespace(state="idle")
     app.engine = Mock()
     app.jobs = queue.Queue()
+    app._shortcuts = queue.SimpleQueue()
+    app._quitting = False
     app._voice_dictation = app._voice_send = False
     app._beep = Mock()
     app._show = Mock()
@@ -149,15 +151,35 @@ def test_short_loud_frame_still_extends_silence_after_speech(dictation):
     assert app.jobs.get_nowait() == (audio, False, True, False)
 
 
+def drain_shortcuts(app):
+    app._shortcuts.put(None)
+    app._shortcut_worker()
+
+
+def test_tap_keeps_key_timing_despite_slow_mic_start(dictation):
+    app, clock, _ = dictation
+    app._on_down()
+    clock.now += 0.1
+    app._on_up()
+    app.recorder.start.assert_not_called()
+    drain_shortcuts(app)
+    assert app.machine.mode is Mode.TOGGLE
+    assert app.recorder.active
+    app.recorder.stop.assert_not_called()
+
+
 def test_hotkey_recording_ignores_voice_timeouts(dictation):
     app, clock, audio = dictation
     app._on_voice("dictate", "listen")
     app._on_cancel()
     app._on_down()
+    drain_shortcuts(app)
     clock.now += app.cfg.voice_max_duration + 1.0
     app._tick_voice()
     assert app.recorder.active
     app._on_up()
+    assert app.recorder.active
+    drain_shortcuts(app)
     assert app.jobs.get_nowait() == (audio, False, False, False)
 
 
