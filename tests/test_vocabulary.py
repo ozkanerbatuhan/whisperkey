@@ -1,0 +1,92 @@
+import importlib.util
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+SRC = Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(SRC))
+
+from whisperkey.config import Config  # noqa: E402
+
+
+def load_ui(name, monkeypatch):
+    path = SRC / "whisperkey" / "ui" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"whisperkey.ui.{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def field(value):
+    return Mock(get=Mock(return_value=value))
+
+
+@pytest.fixture
+def window(monkeypatch):
+    # Exercise the real Save handler without importing Tk or audio on CI.
+    monkeypatch.setitem(sys.modules, "tkinter", SimpleNamespace(Frame=object, ttk=Mock()))
+    monkeypatch.setitem(sys.modules, "whisperkey.audio", Mock())
+    monkeypatch.setitem(sys.modules, "whisperkey.ui.keyfield", Mock())
+    vocabulary = load_ui("vocabulary", monkeypatch)
+    settings = load_ui("settings", monkeypatch)
+    win = settings.SettingsWindow.__new__(settings.SettingsWindow)
+    win.cfg = Config()
+    win.cfg.save = Mock()
+    win.app, win.note, win.tabs = Mock(), Mock(), Mock()
+    win.keyfields = {}
+    win.vars = {k: field(str(v) if type(v) in (int, float) else v)
+                for k, v in vars(win.cfg).items()}
+    win.vars["sound_volume"] = field(50)
+    win._defaults = {}
+    for action, _ in settings.VOICE_ACTIONS:
+        win._defaults[action] = ["test"]
+        win.vars[f"phrase:{action}"] = field("test")
+    editor = vocabulary.Vocabulary.__new__(vocabulary.Vocabulary)
+    editor.prompt = field(win.cfg.initial_prompt)
+    editor.rows = []
+    editor.update_idletasks = Mock()
+    editor.after_idle = Mock()
+    win.vocabulary = editor
+    return win
+
+
+def test_replacements_apply_without_reloading(window):
+    window.vocabulary.rows = [(field("get hub"), field("GitHub")), (field("um"), field(""))]
+    window.save()
+    assert window.cfg.replacements == {"get hub": "GitHub", "um": ""}
+    window.app.apply_settings.assert_called_once_with(reload_model=False, rebind=False)
+    window.vocabulary.rows.clear()
+    window.save()
+    assert window.cfg.replacements == {}
+
+
+def test_spaces_around_heard_are_dropped(window):
+    window.vocabulary.rows = [(field(" fpga "), field("FPGA "))]
+    window.save()
+    assert window.cfg.replacements == {"fpga": "FPGA "}
+
+
+@pytest.mark.parametrize("text", ["FPGA\nGitHub", ""])
+def test_prompt_change_only_reloads_once(window, text):
+    window.vocabulary.prompt = field(text)
+    window.save()
+    assert window.cfg.initial_prompt == text
+    window.app.apply_settings.assert_called_once_with(reload_model=True, rebind=False)
+    window.save()
+    window.app.apply_settings.assert_called_with(reload_model=False, rebind=False)
+
+
+@pytest.mark.parametrize("heard", ["", "   ", "existing", "Existing", "existing "])
+def test_bad_row_does_not_change_running_config(window, heard):
+    window.vocabulary.rows = [(field("existing"), field("one")), (field(heard), field("two"))]
+    window.vocabulary.prompt = field("changed")
+    window.save()
+    window.cfg.save.assert_not_called()
+    window.app.apply_settings.assert_not_called()
+    assert window.cfg.initial_prompt == Config().initial_prompt
+    assert window.cfg.replacements == {}
+    assert "Replacement 2" in window.note.configure.call_args.kwargs["text"]
