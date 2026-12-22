@@ -64,6 +64,12 @@ def test_replacements_apply_without_reloading(window):
     assert window.cfg.replacements == {}
 
 
+def test_spaces_around_heard_are_dropped(window):
+    window.vocabulary.rows = [(field(" fpga "), field("FPGA "))]
+    window.save()
+    assert window.cfg.replacements == {"fpga": "FPGA "}
+
+
 @pytest.mark.parametrize("text", ["FPGA\nGitHub", ""])
 def test_prompt_change_only_reloads_once(window, text):
     window.vocabulary.prompt = field(text)
@@ -74,7 +80,7 @@ def test_prompt_change_only_reloads_once(window, text):
     window.app.apply_settings.assert_called_with(reload_model=False, rebind=False)
 
 
-@pytest.mark.parametrize("heard", ["", "   ", "existing"])
+@pytest.mark.parametrize("heard", ["", "   ", "existing", "Existing", "existing "])
 def test_bad_row_does_not_change_running_config(window, heard):
     window.vocabulary.rows = [(field("existing"), field("one")), (field(heard), field("two"))]
     window.vocabulary.prompt = field("changed")

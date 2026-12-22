@@ -12,7 +12,7 @@ FIELD = dict(bg=T.WELL, fg=T.INK, insertbackground=T.INK, relief="flat",
 
 class Vocabulary(tk.Frame):
     def __init__(self, parent, cfg):
-        super().__init__(parent, bg=T.SHELL, pady=8)
+        super().__init__(parent, bg=T.SHELL, padx=8, pady=8)
         tk.Label(self, text="Initial prompt", bg=T.SHELL, fg=T.INK,
                  font=T.FONT_UI_SEMI).pack(anchor="w")
         tk.Label(self, text="Give Whisper examples of names or technical terms.",
@@ -32,7 +32,7 @@ class Vocabulary(tk.Frame):
                   relief="flat", font=T.FONT_UI_SEMI).pack(side="bottom", anchor="w", pady=6)
 
         self.canvas = tk.Canvas(self, width=1, height=160, bg=T.SHELL, highlightthickness=0)
-        scroll = ttk.Scrollbar(self, command=self.canvas.yview)
+        scroll = ttk.Scrollbar(self, command=self.canvas.yview, style="d.Vertical.TScrollbar")
         scroll.pack(side="right", fill="y")
         self.canvas.configure(yscrollcommand=scroll.set)
         self.canvas.pack(fill="both", expand=True)
@@ -70,14 +70,17 @@ class Vocabulary(tk.Frame):
         self.rows[-1][0].focus_set()
 
     def replacements(self):
-        result = {}
+        # Matching ignores case and needs whole words, so "Get Hub" repeats
+        # "get hub", and a space typed after a word would keep it from matching.
+        result, seen = {}, set()
         for index, (heard, written) in enumerate(self.rows, 1):
-            key = heard.get()
-            if not key.strip() or key in result:
+            key = heard.get().strip()
+            if not key or key.lower() in seen:
                 self.update_idletasks()
                 self.after_idle(self._focus_row, heard)
-                reason = "Heard cannot be empty" if not key.strip() else "Duplicate Heard value"
+                reason = "Duplicate Heard value" if key else "Heard cannot be empty"
                 raise ValueError(f"Replacement {index}: {reason}")
+            seen.add(key.lower())
             result[key] = written.get()
         return result
 

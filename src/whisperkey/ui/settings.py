@@ -48,8 +48,8 @@ class SettingsWindow:
         outer = tk.Frame(self.win, bg=T.SHELL, padx=22, pady=10)
         outer.pack(fill="both", expand=True)
         self.tabs = ttk.Notebook(outer, style="d.TNotebook")
-        self.left = tk.Frame(self.tabs, bg=T.SHELL, pady=3)
-        self.preferences = tk.Frame(self.tabs, bg=T.SHELL, pady=3)
+        self.left = tk.Frame(self.tabs, bg=T.SHELL, padx=8, pady=3)
+        self.preferences = tk.Frame(self.tabs, bg=T.SHELL, padx=8, pady=3)
         self.vocabulary = Vocabulary(self.tabs, self.cfg)
         self.tabs.add(self.left, text="Dictation")
         self.tabs.add(self.vocabulary, text="Vocabulary")
@@ -95,11 +95,16 @@ class SettingsWindow:
         self.win.option_add("*TCombobox*Listbox.selectForeground", T.INK)
         style = ttk.Style(self.win)
         style.theme_use("clam")
-        style.configure("d.TNotebook", background=T.SHELL, borderwidth=0)
-        style.configure("d.TNotebook.Tab", background=T.WELL, foreground=T.INK,
+        # clam draws light edges around tabs and scrollbars unless told otherwise
+        edges = dict(bordercolor=T.RAIL, lightcolor=T.SHELL, darkcolor=T.SHELL)
+        style.configure("d.TNotebook", background=T.SHELL, borderwidth=0, **edges)
+        style.configure("d.Vertical.TScrollbar", background=T.WELL, troughcolor=T.SHELL,
+                        arrowcolor=T.INK_DIM, **edges)
+        style.map("d.Vertical.TScrollbar", background=[("active", T.RAIL), ("disabled", T.SHELL)])
+        style.configure("d.TNotebook.Tab", background=T.WELL, foreground=T.INK, **edges,
                         padding=(12, 5), font=T.FONT_UI_SEMI)
         style.map("d.TNotebook.Tab", foreground=[("selected", T.AMBER)],
-                  background=[("selected", T.RAIL)])
+                  background=[("selected", T.RAIL)], lightcolor=[("selected", T.RAIL)])
         style.configure(
             "d.TCombobox",
             fieldbackground=T.WELL, background=T.WELL, foreground=T.INK,
