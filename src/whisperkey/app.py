@@ -87,6 +87,7 @@ class App:
         self.overlay.on_seek = lambda f: self._off_ui(self._seek, f)
         self.overlay.on_speed = lambda step: self._off_ui(self._speed, step)
         self._shortcuts = queue.SimpleQueue()
+        self._mic_failed_at = 0.0
         self.keys = Hotkeys(cfg, self._on_down, self._on_up,
                             lambda: self._enqueue(self._on_cancel),
                             lambda: self._enqueue(self.cycle_language),
@@ -154,6 +155,8 @@ class App:
 
     def _press(self, now: float, copy_only: bool) -> None:
         with self._recording_lock:
+            if now < self._mic_failed_at:
+                return  # auto-repeat queued while the microphone failed to open
             action = self.machine.key_down(now)
             if action is Action.START:
                 self._copy_only = copy_only
@@ -435,6 +438,7 @@ class App:
         try:
             self.recorder.start()
         except MicError as exc:
+            self._mic_failed_at = time.monotonic()
             self.machine.cancel()
             self._fail(f"microphone did not open: {exc}")
             return
