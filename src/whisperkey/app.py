@@ -3,7 +3,8 @@
 Thread layout:
   main thread  tkinter (overlay, settings) - all UI work goes through it
   tray thread  pystray
-  hook thread  keyboard callbacks
+  hook thread  capture key state and enqueue work
+  shortcuts    ordered key actions, independent of slow transcription and paste
   worker       single consumer: transcription and pasting, keeps speech order
 
 No other thread touches the UI; everything is handed to the main thread
@@ -85,10 +86,15 @@ class App:
         self._tap_timer: threading.Timer | None = None
         self.overlay.on_seek = lambda f: self._off_ui(self._seek, f)
         self.overlay.on_speed = lambda step: self._off_ui(self._speed, step)
-        self.keys = Hotkeys(cfg, self._on_down, self._on_up, self._on_cancel,
-                            self.cycle_language, self.repaste, self._speaker_keys)
+        self._shortcuts = queue.SimpleQueue()
+        self._mic_failed_at = 0.0
+        self.keys = Hotkeys(cfg, self._on_down, self._on_up,
+                            lambda: self._enqueue(self._on_cancel),
+                            lambda: self._enqueue(self.cycle_language),
+                            self.repaste, self._speaker_keys)
         self.capture = KeyCapture()
 
+        threading.Thread(target=self._shortcut_worker, daemon=True).start()
         threading.Thread(target=self._worker, daemon=True).start()
 
     # ---------------------------------------------------------------- helpers
@@ -124,19 +130,43 @@ class App:
 
     # ---------------------------------------------------------------- hotkeys
 
+    def _enqueue(self, fn, *args) -> None:
+        self._shortcuts.put((fn, args))
+
+    def _shortcut_worker(self) -> None:
+        while True:
+            action = self._shortcuts.get()
+            if action is None or self._quitting:
+                return
+            fn, args = action
+            try:
+                fn(*args)
+            except Exception as exc:
+                self._fail(f"shortcut failed: {exc}")
+
     def _on_down(self) -> None:
+        # Opening the mic can outlast a tap or the copy modifier press.
+        now = time.monotonic()
+        mod = copy_only_modifier(self.cfg.hotkey, self.cfg.copy_modifier)
+        self._enqueue(self._press, now, mod is not None and Hotkeys.modifier_held(mod))
+
+    def _on_up(self) -> None:
+        self._enqueue(self._release, time.monotonic())
+
+    def _press(self, now: float, copy_only: bool) -> None:
         with self._recording_lock:
-            action = self.machine.key_down(time.time())
+            if now < self._mic_failed_at:
+                return  # auto-repeat queued while the microphone failed to open
+            action = self.machine.key_down(now)
             if action is Action.START:
-                mod = copy_only_modifier(self.cfg.hotkey, self.cfg.copy_modifier)
-                self._copy_only = mod is not None and Hotkeys.modifier_held(mod)
+                self._copy_only = copy_only
                 self._start()
             elif action is Action.STOP:
                 self._stop()
 
-    def _on_up(self) -> None:
+    def _release(self, now: float) -> None:
         with self._recording_lock:
-            action = self.machine.key_up(time.time())
+            action = self.machine.key_up(now)
             if action is Action.STOP:
                 self._stop()
             elif self.machine.mode is Mode.TOGGLE:
@@ -147,6 +177,7 @@ class App:
             if self.machine.cancel() is Action.CANCEL:
                 self._voice_dictation = self._voice_send = False
                 self.recorder.cancel()
+                self._sync_recorder()
                 self._beep("stop")
                 self._show("cancelled", T.INK_DIM, 700)
 
@@ -156,8 +187,8 @@ class App:
         if not self.cfg.tts_key:
             return {}
         return {self.cfg.tts_key: self._on_tts_tap,
-                self.cfg.tts_prev_key: lambda: self._chapter_key(-1),
-                self.cfg.tts_next_key: lambda: self._chapter_key(+1)}
+                self.cfg.tts_prev_key: lambda: self._enqueue(self._chapter_key, -1),
+                self.cfg.tts_next_key: lambda: self._enqueue(self._chapter_key, +1)}
 
     def _chapter_key(self, step: int) -> None:
         """Chapter keys move through the reading while its bar is up; otherwise
@@ -189,7 +220,7 @@ class App:
         timer, self._tap_timer = self._tap_timer, None
         if timer is not None and timer.is_alive():
             timer.cancel()
-            keyboard.send("play/pause media")
+            self._enqueue(keyboard.send, "play/pause media")
             return
         self._tap_timer = threading.Timer(self.cfg.double_tap, self._tts_toggle)
         self._tap_timer.start()
@@ -407,6 +438,7 @@ class App:
         try:
             self.recorder.start()
         except MicError as exc:
+            self._mic_failed_at = time.monotonic()
             self.machine.cancel()
             self._fail(f"microphone did not open: {exc}")
             return
@@ -422,7 +454,9 @@ class App:
         self._show_recording(label)
 
     def _stop(self, *, at_limit: bool = False) -> None:
+        samplerate = self.recorder.samplerate
         audio = self.recorder.stop()
+        self._sync_recorder()
         voice, send = self._voice_dictation, self._voice_send
         self._voice_dictation = self._voice_send = False
         if voice:
@@ -430,7 +464,7 @@ class App:
             self._send_pending = False
             self._typed_pid = None
         self._beep("stop")
-        if audio is None or len(audio) / self.cfg.samplerate < self.cfg.min_duration:
+        if audio is None or len(audio) / samplerate < self.cfg.min_duration:
             self._hide()
             return
         self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
@@ -463,7 +497,11 @@ class App:
 
     def _worker(self) -> None:
         while True:
-            audio, copy_only, voice, send = self.jobs.get()
+            job = self.jobs.get()
+            if isinstance(job, str):
+                self._repaste(job)
+                continue
+            audio, copy_only, voice, send = job
             if audio is None:
                 return
             try:
@@ -573,10 +611,23 @@ class App:
         )
 
     def repaste(self) -> None:
-        if not self.last_text:
+        # Snapshot the text at keypress. The same worker finishes any ongoing
+        # dictation paste (including clipboard restoration) before this one.
+        text = self.last_text
+        if text:
+            self.jobs.put(text)
+
+    def _repaste(self, text: str) -> None:
+        try:
+            ok = self._paste(text, self.cfg.paste_keys, self.cfg.restore_clipboard)
+        except Exception as exc:
+            # A rejected shortcut must not stop the transcription worker.
+            self._fail(f"paste failed: {exc}")
             return
-        if self._paste(self.last_text, self.cfg.paste_keys, self.cfg.restore_clipboard):
-            self._show(self._preview(self.last_text), T.DONE, 900)
+        if ok:
+            self._show(self._preview(text), T.DONE, 900)
+        else:
+            self._fail("clipboard locked")
 
     def toggle_keep_warm(self) -> None:
         self.cfg.keep_warm = not self.cfg.keep_warm
@@ -635,13 +686,24 @@ class App:
     def settings_closed(self) -> None:
         self._settings = None
 
+    def _sync_recorder(self) -> None:
+        # Settings can change mid-dictation. Keep the stream and its frames
+        # until stop or cancel, then apply the latest saved input settings.
+        with self._recording_lock:
+            if self.recorder.active:
+                return
+            if (self.recorder.samplerate, self.recorder.device) != (
+                self.cfg.samplerate, self.cfg.input_device
+            ):
+                self.recorder = Recorder(self.cfg.samplerate, self.cfg.input_device)
+
     def apply_settings(self, reload_model: bool, rebind: bool) -> None:
         self.machine.tap_threshold = self.cfg.tap_threshold
         self.overlay.offset = self.cfg.overlay_offset
         self.overlay.set_language(self.cfg.language)
         self.sounds.enabled = self.cfg.beep
         self.sounds.set_volume(self.cfg.sound_volume)
-        self.recorder = Recorder(self.cfg.samplerate, self.cfg.input_device)
+        self._sync_recorder()
         if reload_model:
             threading.Thread(target=self.engine.unload, daemon=True).start()
         if rebind:
@@ -660,6 +722,7 @@ class App:
         self._quitting = True
         self.capture.cancel()
         self.keys.unbind()
+        self._shortcuts.put(None)
         if self.speaker is not None:
             self.speaker.stop()
         if self.listener is not None:

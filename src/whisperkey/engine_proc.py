@@ -64,6 +64,13 @@ def _worker(conn, cfg_dict: dict) -> None:
         conn.send(reply)
 
 
+def _join_worker(proc) -> None:
+    proc.join(timeout=2.0)
+    if proc.is_alive():
+        proc.terminate()
+        proc.join(timeout=2.0)
+
+
 class EngineProxy:
     """Manages the child process: starts it on demand, ends it when idle."""
 
@@ -108,7 +115,14 @@ class EngineProxy:
             )
             proc.start()
             child.close()
-            reply = self._receive(parent)
+            try:
+                reply = self._receive(parent)
+            except (EOFError, OSError) as exc:
+                parent.close()
+                _join_worker(proc)
+                raise RuntimeError(
+                    f"the engine process died while loading the model (exit code {proc.exitcode})"
+                ) from exc
             kind, payload = reply[:2]
             if kind != "ready":
                 parent.close()
@@ -168,10 +182,7 @@ class EngineProxy:
                 pass
             self._conn = None
         if self._proc is not None:
-            self._proc.join(timeout=2.0)
-            if self._proc.is_alive():
-                self._proc.terminate()
-                self._proc.join(timeout=2.0)
+            _join_worker(self._proc)
             self._proc = None
         self._backend = "idle"
 

@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from whisperkey.config import Config  # noqa: E402
-from whisperkey.states import PttMachine  # noqa: E402
+from whisperkey.states import Mode, PttMachine  # noqa: E402
 from whisperkey.ui import theme as T  # noqa: E402
 
 
@@ -34,7 +34,7 @@ def dictation(monkeypatch):
     app = module.App.__new__(module.App)
     app.cfg = Config(copy_modifier="")
     app.machine = PttMachine()
-    app.recorder = Mock(active=False)
+    app.recorder = Mock(active=False, samplerate=app.cfg.samplerate, device=app.cfg.input_device)
     app._recording_lock = threading.RLock()
     for name in ("numpy", "sounddevice"):
         monkeypatch.setitem(sys.modules, name, Mock())
@@ -49,6 +49,9 @@ def dictation(monkeypatch):
     app.speaker = SimpleNamespace(state="idle")
     app.engine = Mock()
     app.jobs = queue.Queue()
+    app._shortcuts = queue.SimpleQueue()
+    app._mic_failed_at = 0.0
+    app._quitting = False
     app._voice_dictation = app._voice_send = False
     app._beep = Mock()
     app._show = Mock()
@@ -70,6 +73,72 @@ def dictation(monkeypatch):
     app.recorder.cancel.side_effect = cancel
     app.recorder.stop.side_effect = stop
     return app, clock, audio
+
+
+@pytest.fixture
+def settings(dictation):
+    app, _, _ = dictation
+    app.overlay = Mock()
+    app.sounds = Mock()
+    app.tray = Mock()
+    app.panel = Mock(visible=False)
+    app._sync_voice = Mock()
+    app._hide = Mock()
+    return app
+
+
+@pytest.mark.parametrize("change", ["unrelated", "input_device", "samplerate"])
+def test_save_during_hands_free_recording(settings, dictation, change):
+    app = settings
+    _, clock, audio = dictation
+    original = app.recorder
+    original.start.side_effect = lambda: setattr(original, "active", True)
+    app._on_down()
+    clock.now += 0.1
+    app._on_up()
+    drain_shortcuts(app)
+    if change == "input_device":
+        app.cfg.input_device = "USB mic"
+    elif change == "samplerate":
+        # At the new rate this one-second recording would look too short.
+        app.cfg.samplerate = 48000
+    else:
+        app.cfg.beep = not app.cfg.beep
+    app.apply_settings(reload_model=False, rebind=False)
+    assert app.recorder is original
+    assert original.active
+    app._on_down()
+    drain_shortcuts(app)
+    original.stop.assert_called_once_with()
+    assert not original.active
+    assert app.jobs.get_nowait() == (audio, False, False, False)
+    assert (app.recorder is original) == (change == "unrelated")
+
+
+def test_idle_save_only_replaces_recorder_for_new_input(settings):
+    app = settings
+    original = app.recorder
+    app.apply_settings(False, False)
+    assert app.recorder is original
+    app.cfg.input_device = "USB mic"
+    app.apply_settings(False, False)
+    assert app.recorder is not original
+
+
+def test_cancel_after_multiple_saves_applies_latest_input(settings):
+    app = settings
+    original = app.recorder
+    factory = sys.modules["whisperkey.audio"].Recorder
+    app._on_down()
+    drain_shortcuts(app)
+    for mic in ("USB mic", "Headset"):
+        app.cfg.input_device = mic
+        app.apply_settings(False, False)
+    factory.assert_not_called()
+    app._on_cancel()
+    original.cancel.assert_called_once_with()
+    factory.assert_called_once_with(app.cfg.samplerate, "Headset")
+    assert app.jobs.empty()
 
 
 @pytest.mark.parametrize("timeout,max_duration", [(8.0, 300.0), (5.0, 300.0), (8.0, 3.0)])
@@ -149,15 +218,59 @@ def test_short_loud_frame_still_extends_silence_after_speech(dictation):
     assert app.jobs.get_nowait() == (audio, False, True, False)
 
 
+def drain_shortcuts(app):
+    app._shortcuts.put(None)
+    app._shortcut_worker()
+
+
+def test_tap_keeps_key_timing_despite_slow_mic_start(dictation):
+    app, clock, _ = dictation
+    app._on_down()
+    clock.now += 0.1
+    app._on_up()
+    app.recorder.start.assert_not_called()
+    drain_shortcuts(app)
+    assert app.machine.mode is Mode.TOGGLE
+    assert app.recorder.active
+    app.recorder.stop.assert_not_called()
+
+
+def test_held_key_does_not_retry_after_a_slow_mic_failure(dictation, monkeypatch):
+    app, clock, _ = dictation
+    app._fail = Mock()
+    # the audio module is a mock here, so give `except MicError` a real class
+    monkeypatch.setitem(app._start.__func__.__globals__, "MicError", OSError)
+
+    def fail_slowly():
+        clock.now += 0.5
+        raise OSError("unplugged")
+
+    app.recorder.start.side_effect = fail_slowly
+    for _ in range(10):  # auto-repeat while the first attempt is still running
+        app._on_down()
+        clock.now += 0.03
+    app._on_up()
+    drain_shortcuts(app)
+    app.recorder.start.assert_called_once_with()
+    app._fail.assert_called_once()
+    clock.now += 1.0
+    app._on_down()       # a new press tries again
+    drain_shortcuts(app)
+    assert app.recorder.start.call_count == 2
+
+
 def test_hotkey_recording_ignores_voice_timeouts(dictation):
     app, clock, audio = dictation
     app._on_voice("dictate", "listen")
     app._on_cancel()
     app._on_down()
+    drain_shortcuts(app)
     clock.now += app.cfg.voice_max_duration + 1.0
     app._tick_voice()
     assert app.recorder.active
     app._on_up()
+    assert app.recorder.active
+    drain_shortcuts(app)
     assert app.jobs.get_nowait() == (audio, False, False, False)
 
 
