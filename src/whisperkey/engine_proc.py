@@ -56,7 +56,8 @@ def _worker(conn, cfg_dict: dict) -> None:
         backend = engine.backend
         try:
             result = engine.transcribe(audio, language)
-            reply = ("ok", result.text, result.language, result.audio_sec, result.elapsed)
+            reply = ("ok", result.text, result.language, result.audio_sec, result.elapsed,
+                     result.segments)
         except Exception as exc:
             reply = ("fail", f"{exc}")
         if engine.backend != backend:
@@ -224,6 +225,6 @@ class EngineProxy:
             self._last_use = time.time()
         if reply[0] != "ok":
             raise RuntimeError(reply[1])
-        _, text, detected, _, elapsed = reply
+        _, text, detected, _, elapsed, segments = reply
         return Result(text=text, language=detected, audio_sec=audio_sec,
-                      elapsed=elapsed)
+                      elapsed=elapsed, segments=segments)

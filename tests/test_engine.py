@@ -21,7 +21,7 @@ def engine(monkeypatch):
 
 def model_with_text():
     model = Mock()
-    model.transcribe.return_value = ([SimpleNamespace(text=" hello ")],
+    model.transcribe.return_value = ([SimpleNamespace(start=0.1, end=0.9, text=" hello ")],
                                     SimpleNamespace(language="en"))
     return model
 
@@ -69,7 +69,7 @@ def test_transcribe_retries_same_audio(engine, monkeypatch, capsys, lazy):
     error = RuntimeError("cuDNN error")
 
     def failing_segments():
-        yield SimpleNamespace(text="partial")
+        yield SimpleNamespace(start=0, end=0.1, text="partial")
         raise error
 
     if lazy:
@@ -225,7 +225,7 @@ def test_transcribe_oom_retries_lower_precision(engine, monkeypatch, cpu_needed)
     cuda, smaller, cpu = Mock(), model_with_text(), model_with_text()
 
     def failing_segments():
-        yield SimpleNamespace(text="partial")
+        yield SimpleNamespace(start=0, end=0.1, text="partial")
         raise RuntimeError("CUDA out of memory")
 
     cuda.transcribe.return_value = (failing_segments(), SimpleNamespace(language="tr"))
@@ -324,4 +324,5 @@ def test_worker_reports_lower_precision_after_transcription(engine, monkeypatch)
     replies = [call.args[0] for call in conn.send.call_args_list]
     assert replies[:2] == [("ready", "cuda/float16"), ("backend", "cuda/int8_float16")]
     assert replies[2][:3] == ("ok", "hello", "en")
+    assert replies[2][-1] == [(0.1, 0.9, " hello ")]
     assert len(replies) == 3

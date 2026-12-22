@@ -358,6 +358,12 @@ replacements, just like dictation. Pass `--raw` for unchanged engine text.
 [quietscribe](https://github.com/ozkanerbatuhan/quietscribe), a background
 meeting recorder, uses it as its Whisper backend.
 
+For subtitles, run `whisperkey --transcribe --format srt talk.wav` or use
+`--format vtt`. This writes `talk.srt` or `talk.vtt` beside the recording and
+adds an `output` path to the JSON line. Cues use the original model segments
+before text cleanup. An existing subtitle file produces an error for that
+recording unless you pass `--force`. The rest of the batch continues.
+
 Installed as a package (`pip install -e .`), the same commands are available as
 `whisperkey`, `whisperkey --devices`, and so on.
 

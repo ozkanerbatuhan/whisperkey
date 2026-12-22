@@ -13,7 +13,7 @@ import os
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import MODEL_DIR, Config
@@ -26,6 +26,7 @@ class Result:
     language: str
     audio_sec: float
     elapsed: float
+    segments: list[tuple[float, float, str]] = field(default_factory=list)
 
 
 def _enable_cuda_dlls() -> None:
@@ -206,7 +207,7 @@ class Engine:
             t0 = time.time()
             while True:
                 try:
-                    text, info = self._decode(audio, lang)
+                    segments, info = self._decode(audio, lang)
                 except Exception as exc:
                     if self._device != "cuda" or not _cuda_error(exc):
                         raise
@@ -217,7 +218,7 @@ class Engine:
                         self._fall_back(exc)
                         device, compute = "cpu", "int8"
                 else:
-                    return self._result(text, info, audio_sec, t0)
+                    return self._result(segments, info, audio_sec, t0)
 
                 # Leave the exception handler before freeing the failed model,
                 # so the traceback cannot keep the transcription alive.
@@ -234,12 +235,13 @@ class Engine:
             initial_prompt=self.cfg.initial_prompt or None,
         )
         # CUDA errors can surface only when faster-whisper's generator is consumed.
-        return "".join(s.text for s in segments).strip(), info
+        return [(s.start, s.end, s.text) for s in segments], info
 
-    def _result(self, text, info, audio_sec, t0) -> Result:
+    def _result(self, segments, info, audio_sec, t0) -> Result:
         self._last_use = time.time()
         return Result(
-            text=text,
+            text="".join(text for _, _, text in segments).strip(),
+            segments=segments,
             language=getattr(info, "language", "?") or "?",
             audio_sec=audio_sec,
             elapsed=time.time() - t0,

@@ -4,7 +4,7 @@
   python -m whisperkey --devices    list microphones
   python -m whisperkey --selftest X transcribe a file (no GUI, no microphone)
   python -m whisperkey --warmup     download/load the model and exit
-  python -m whisperkey --transcribe [--raw] [--language xx] A.wav B.wav ...
+  python -m whisperkey --transcribe [--raw] [--language xx] [--format srt|vtt] [--force] A.wav B.wav ...
                                     one JSON line per file, one model load
 """
 
@@ -14,6 +14,7 @@ import argparse
 import io
 import os
 import sys
+from pathlib import Path
 
 from . import __version__
 from .config import Config
@@ -64,7 +65,40 @@ def _load_mono(path: str, samplerate: int):
     return decode_audio(path, sampling_rate=samplerate)
 
 
-def _transcribe(paths: list[str], language: str | None, cfg: Config, *, raw: bool = False) -> int:
+def _subtitle_path(source: Path, fmt: str, force: bool) -> Path:
+    output = source.with_suffix("." + fmt)
+    if output.is_symlink():
+        raise ValueError(f"refusing to write through a symbolic link: {output}")
+    if output.exists():
+        if not force:
+            raise FileExistsError(f"{output} exists; use --force to replace it")
+        if source.exists() and output.samefile(source):
+            raise ValueError("subtitle output would overwrite the recording")
+    return output
+
+
+def _write_subtitles(output: Path, text: str, force: bool) -> None:
+    if not force:
+        # Another process may have created the file during transcription.
+        with output.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+        return
+
+    # Finish writing before replacing an existing subtitle file.
+    from tempfile import NamedTemporaryFile
+
+    stream = NamedTemporaryFile(dir=output.parent, delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            stream.write(text.encode("utf-8"))
+        temp.replace(output)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
+                raw: bool = False, fmt: str | None = None, force: bool = False) -> int:
     """Transcribe files with one model load; one JSON line per file on stdout.
 
     For other programs (for example a meeting recorder) that want text only:
@@ -78,6 +112,7 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *, raw: boo
 
     from .engine import Engine
     from .reading import apply_replacements, drop_hallucinations
+    from .subtitles import format_subtitles
 
     out = sys.stdout
     succeeded = False
@@ -93,11 +128,15 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *, raw: boo
                           file=out, flush=True)
                 for path in matches:
                     try:
+                        output = _subtitle_path(Path(path), fmt, force) if fmt else None
                         result = engine.transcribe(_load_mono(path, cfg.samplerate), language)
                         text = result.text
                         if not raw:
                             text = apply_replacements(drop_hallucinations(text), cfg.replacements)
                         line = {"file": path, "text": text, "language": result.language}
+                        if output is not None:
+                            _write_subtitles(output, format_subtitles(result.segments, fmt), force)
+                            line["output"] = str(output)
                         succeeded = True
                     except Exception as exc:  # one bad file must not stop the batch
                         line = {"file": path, "error": str(exc)}
@@ -134,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--language", metavar="CODE", help="language for --transcribe")
     parser.add_argument("--raw", action="store_true",
                         help="print the engine text of --transcribe without cleanup")
+    parser.add_argument("--format", choices=("srt", "vtt"), help="write subtitles beside each recording")
+    parser.add_argument("--force", action="store_true", help="replace existing subtitle files")
     parser.add_argument("files", nargs="*", metavar="FILE", help="recordings for --transcribe")
 
     # Keep literal filenames out of both passes of parse_intermixed_args.
@@ -144,6 +185,10 @@ def main(argv: list[str] | None = None) -> int:
         args.files.extend(tokens[end + 1:])
         if args.transcribe and not args.files:
             parser.error("--transcribe requires at least one file")
+        if args.format and not args.transcribe:
+            parser.error("--format requires --transcribe")
+        if args.force and not args.format:
+            parser.error("--force requires --format")
         if not args.transcribe and (args.files or args.raw or args.language is not None):
             parser.error("files, --language and --raw require --transcribe")
     except SystemExit as exc:
@@ -158,7 +203,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.selftest is not None:
         return _selftest(args.selftest, cfg)
     if args.transcribe:
-        return _transcribe(args.files, args.language, cfg, raw=args.raw)
+        return _transcribe(args.files, args.language, cfg, raw=args.raw,
+                           fmt=args.format, force=args.force)
 
     from .app import App
     from .hotkeys import conflicts
