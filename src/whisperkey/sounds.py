@@ -25,7 +25,7 @@ KINDS = ("start", "stop", "done", "fail")
 # fallback: square-wave tones played when a wav is missing (old behavior)
 TONES = {"start": (880, 60), "stop": (620, 60), "done": (1320, 45), "fail": (300, 180)}
 
-_FLAGS = winsound.SND_MEMORY | winsound.SND_ASYNC | winsound.SND_NODEFAULT
+_FLAGS = winsound.SND_MEMORY | winsound.SND_NODEFAULT
 
 
 def _scaled(path: Path, volume: float) -> bytes:
@@ -85,13 +85,17 @@ class Sounds:
         if not self.enabled or kind not in TONES:
             return
         data = self._data(kind)
-        if data is not None:
-            try:
-                winsound.PlaySound(data, _FLAGS)
-                return
-            except Exception:
-                self._cache[kind] = None
-        self._fallback(kind)
+        if data is None:
+            self._fallback(kind)
+            return
+        # winsound cannot play a memory buffer asynchronously on its own.
+        threading.Thread(target=self._play_wav, args=(kind, data), daemon=True).start()
+
+    def _play_wav(self, kind: str, data: bytes) -> None:
+        try:
+            winsound.PlaySound(data, _FLAGS)
+        except RuntimeError:
+            self._fallback(kind)
 
     def _fallback(self, kind: str) -> None:
         # Beep is synchronous; the caller may be the hook thread, do not block it
