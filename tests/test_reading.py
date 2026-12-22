@@ -158,6 +158,24 @@ def test_clean_drops_indented_code_blocks():
     assert clean("- item\n    more text") == "item\n more text"
 
 
+def test_clean_keeps_list_continuations_and_nested_lists_after_blank_lines():
+    assert clean("- item one\n\n    continued paragraph\n- two") == (
+        "item one\n\n continued paragraph\ntwo"
+    )
+    assert clean("- outer\n\n    - inner\n\n      inner note\n- next") == (
+        "outer\ninner\n\n inner note\nnext"
+    )
+    assert clean("1. first\n\n    continued\n\n       x = 1\n\n2. second") == (
+        "first\n\n continued\nsecond"
+    )
+    # Code indented 4+ spaces beyond the item's content is still dropped.
+    assert clean("- item\n\n      x = 1\n      y = 2\n\n- two") == "item\ntwo"
+    # Real indented code after the list ends is still dropped.
+    assert clean("- item\n\nafter list\n\n    x = 1\n\nend") == (
+        "item\n\nafter list\n\nend"
+    )
+
+
 def test_chapters_drop_indented_code_blocks():
     got = chapters("Intro text.\n\n    x = 1\n    y = 2\n\n## Real\nbody")
     assert [t for t, _ in got] == ["Intro text.", "Real"]

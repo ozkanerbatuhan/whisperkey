@@ -41,21 +41,53 @@ def _without_fences(text: str) -> str:
     return "".join(kept)
 
 
+_LIST_ITEM = re.compile(r"^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)")
+_THEMATIC_BREAK = re.compile(r"^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*$")
+
+
+def _column_width(prefix: str) -> int:
+    col = 0
+    for ch in prefix:
+        col += 4 - (col % 4) if ch == "\t" else 1
+    return col
+
+
+def _indent_width(line: str) -> int:
+    return _column_width(line[: len(line) - len(line.lstrip(" \t"))])
+
+
 def _drop_indented_code(text: str) -> str:
-    """Drop CommonMark indented code: 4+ spaces or a tab after a blank line."""
+    """Drop CommonMark indented code: 4+ spaces past the enclosing list item."""
     lines = text.split("\n")
     kept: list[str] = []
+    list_indents: list[int] = []
     i = 0
     while i < len(lines):
         line = lines[i]
-        indented = bool(line.strip()) and bool(re.match(r"^(?: {4}|\t)", line))
-        if indented and (not kept or not kept[-1].strip()):
-            # The block runs until a non-blank line indented less than 4 spaces.
+        if not line.strip():
+            kept.append(line)
+            i += 1
+            continue
+
+        indent = _indent_width(line)
+        base = list_indents[-1] if list_indents else 0
+        code_threshold = base + 4
+        after_blank = not kept or not kept[-1].strip()
+        if after_blank and indent >= code_threshold:
+            # The block runs until a non-blank line indented less than the threshold.
             while i < len(lines) and (
-                not lines[i].strip() or re.match(r"^(?: {4}|\t)", lines[i])
+                not lines[i].strip() or _indent_width(lines[i]) >= code_threshold
             ):
                 i += 1
             continue
+
+        while list_indents and indent < list_indents[-1]:
+            list_indents.pop()
+
+        match = _LIST_ITEM.match(line)
+        if match and not _THEMATIC_BREAK.match(line):
+            list_indents.append(_column_width(match.group(1)))
+
         kept.append(line)
         i += 1
     return "\n".join(kept)
