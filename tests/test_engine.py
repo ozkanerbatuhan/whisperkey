@@ -1,7 +1,8 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest import TestCase
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -121,6 +122,33 @@ def test_transcribe_other_errors_propagate(engine, monkeypatch, device, error):
     with pytest.raises(RuntimeError, match=error):
         engine.transcribe([0])
     assert open_model.call_count == 1
+
+
+class TestWorkerStartup(TestCase):
+    def test_broken_pipe_while_loading(self):
+        for error in (EOFError(), OSError("broken pipe")):
+            with self.subTest(error=error):
+                parent, child = Mock(), Mock()
+                parent.recv.side_effect = [("state", "loading", "Loading model"), error]
+                proc = Mock(exitcode=7)
+                proc.is_alive.return_value = False
+                proxy = EngineProxy(Config())
+                self.addCleanup(proxy.close)
+
+                message = "died while loading the model.*exit code 7"
+                with (
+                    patch("whisperkey.engine_proc.mp.Pipe", return_value=(parent, child)),
+                    patch("whisperkey.engine_proc.mp.Process", return_value=proc),
+                    self.assertRaisesRegex(RuntimeError, message) as caught,
+                ):
+                    proxy.start()
+
+                self.assertIs(caught.exception.__cause__, error)
+                parent.close.assert_called_once_with()
+                child.close.assert_called_once_with()
+                proc.join.assert_called_once_with(timeout=2.0)
+                proc.terminate.assert_not_called()
+                self.assertFalse(proxy.loaded)
 
 
 def test_proxy_remembers_worker_fallback(monkeypatch, capsys):
