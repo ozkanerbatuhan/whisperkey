@@ -58,15 +58,9 @@ def _selftest(path: str, cfg: Config) -> int:
 
 
 def _load_mono(path: str, samplerate: int):
-    import numpy as np
-    import soundfile as sf
+    from faster_whisper import decode_audio
 
-    audio, rate = sf.read(path, dtype="float32", always_2d=True)
-    audio = audio.mean(axis=1)
-    if rate != samplerate:
-        idx = np.linspace(0, len(audio) - 1, int(len(audio) * samplerate / rate))
-        audio = np.interp(idx, np.arange(len(audio)), audio).astype("float32")
-    return audio
+    return decode_audio(path, sampling_rate=samplerate)
 
 
 def _transcribe(paths: list[str], language: str | None, cfg: Config) -> int:
