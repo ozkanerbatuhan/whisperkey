@@ -19,6 +19,8 @@ def _make_win32_mocks(lock_ptr=0x2000, set_result=0x1000):
     u32 = MagicMock()
     k32 = MagicMock()
     u32.OpenClipboard.return_value = 1
+    u32.CreateWindowExW.return_value = 0x1234
+    u32.GetClipboardOwner.return_value = 0x1234
     u32.SetClipboardData.return_value = set_result
     k32.GlobalAlloc.return_value = 0x1000
     k32.GlobalLock.return_value = lock_ptr
@@ -130,7 +132,6 @@ def test_paste_restores_image_and_text_formats(monkeypatch):
     u32, _ = _make_win32_mocks()
     u32.EnumClipboardFormats.side_effect = [2, paster.CF_UNICODETEXT, 0]
     u32.GetClipboardData.side_effect = [0x6000, 0x7000]
-    u32.GetClipboardSequenceNumber.return_value = 10
     ole = MagicMock()
     ole.OleDuplicateData.side_effect = [0x8000, 0x9000]
     monkeypatch.setattr(paster, "_u32", u32)
@@ -143,6 +144,7 @@ def test_paste_restores_image_and_text_formats(monkeypatch):
 
     assert paster.paste("dictated words")
 
+    u32.DestroyWindow.assert_called_once_with(0x1234)
     assert [item.args[0] for item in u32.SetClipboardData.call_args_list] == [
         2, paster.CF_UNICODETEXT,
     ]
@@ -155,7 +157,7 @@ def test_paste_keeps_a_new_copy_made_during_the_delay(monkeypatch):
     u32, k32 = _make_win32_mocks()
     u32.EnumClipboardFormats.side_effect = [paster.CF_UNICODETEXT, 0]
     u32.GetClipboardData.return_value = 0x6000
-    u32.GetClipboardSequenceNumber.side_effect = [10, 11]
+    u32.GetClipboardOwner.return_value = 0x2345
     ole = MagicMock()
     ole.OleDuplicateData.return_value = 0x8000
     monkeypatch.setattr(paster, "_u32", u32)
@@ -192,7 +194,6 @@ def test_paste_restores_clipboard_when_key_sending_raises(monkeypatch):
     u32, _ = _make_win32_mocks()
     u32.EnumClipboardFormats.side_effect = [paster.CF_UNICODETEXT, 0]
     u32.GetClipboardData.return_value = 0x6000
-    u32.GetClipboardSequenceNumber.return_value = 10
     ole = MagicMock()
     ole.OleDuplicateData.return_value = 0x8000
     keyboard = MagicMock()

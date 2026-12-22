@@ -19,6 +19,7 @@ CF_DSPBITMAP = 0x82
 CF_DSPMETAFILEPICT = 0x83
 CF_DSPENHMETAFILE = 0x8E
 GMEM_MOVEABLE = 0x0002
+HWND_MESSAGE = -3
 
 _u32 = ctypes.WinDLL("user32", use_last_error=True)
 _gdi = ctypes.windll.gdi32
@@ -33,7 +34,15 @@ _k32.GlobalFree.restype = ctypes.c_void_p
 _u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
 _u32.SetClipboardData.restype = ctypes.c_void_p
 _u32.GetClipboardData.restype = ctypes.c_void_p
-_u32.GetClipboardSequenceNumber.restype = ctypes.c_uint
+_u32.GetClipboardOwner.restype = ctypes.c_void_p
+_u32.OpenClipboard.argtypes = [ctypes.c_void_p]
+_u32.CreateWindowExW.argtypes = [
+    ctypes.c_ulong, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_ulong,
+    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+]
+_u32.CreateWindowExW.restype = ctypes.c_void_p
+_u32.DestroyWindow.argtypes = [ctypes.c_void_p]
 _ole.OleDuplicateData.argtypes = [ctypes.c_void_p, ctypes.c_ushort, ctypes.c_uint]
 _ole.OleDuplicateData.restype = ctypes.c_void_p
 _gdi.DeleteObject.argtypes = [ctypes.c_void_p]
@@ -42,9 +51,9 @@ _gdi.DeleteEnhMetaFile.argtypes = [ctypes.c_void_p]
 _DISPLAY_FORMATS = {CF_DSPBITMAP: CF_BITMAP, CF_DSPENHMETAFILE: CF_ENHMETAFILE}
 
 
-def _open_clipboard(tries: int = 10) -> bool:
+def _open_clipboard(tries: int = 10, *, owner: int | None = None) -> bool:
     for _ in range(tries):
-        if _u32.OpenClipboard(None):
+        if _u32.OpenClipboard(owner):
             return True
         time.sleep(0.02)
     return False
@@ -107,13 +116,13 @@ def _free_snapshot(snapshot: dict[int, int]) -> None:
             _k32.GlobalFree(ptr)
 
 
-def _restore_snapshot(snapshot: dict[int, int], sequence: int) -> None:
-    if not _open_clipboard():
+def _restore_snapshot(snapshot: dict[int, int], owner: int) -> None:
+    if not _open_clipboard(owner=owner):
         print("[warning] clipboard is locked; could not restore its previous contents")
         return
     try:
         # A new copy during the paste delay belongs to the user.
-        if _u32.GetClipboardSequenceNumber() != sequence:
+        if _u32.GetClipboardOwner() != owner:
             return
         if _u32.EmptyClipboard():
             _put_snapshot_open(snapshot)
@@ -189,16 +198,24 @@ def paste(
     # Reject invalid shortcuts before changing the clipboard or starting key replay.
     keyboard.parse_hotkey(paste_keys)
     snapshot: dict[int, int] = {}
-    sequence = None
+    owner = None
+    restore_pending = False
     try:
         if restore:
-            if not _open_clipboard():
+            # The hidden window lets us distinguish our temporary clipboard from
+            # a new copy even when Windows synthesizes formats on CloseClipboard.
+            owner = _u32.CreateWindowExW(
+                0, "STATIC", None, 0, 0, 0, 0, 0, HWND_MESSAGE, None, None, None,
+            )
+            if not owner:
+                raise RuntimeError("could not create a clipboard owner; clipboard left unchanged")
+            if not _open_clipboard(owner=owner):
                 return False
             try:
                 _snapshot_open(snapshot)
                 if not _set_text_open(text, snapshot):
                     return False
-                sequence = _u32.GetClipboardSequenceNumber()
+                restore_pending = True
             finally:
                 _u32.CloseClipboard()
         elif not set_text(text):
@@ -212,10 +229,12 @@ def paste(
         return True
     finally:
         try:
-            if sequence is not None:
-                _restore_snapshot(snapshot, sequence)
+            if restore_pending:
+                _restore_snapshot(snapshot, owner)
         finally:
             _free_snapshot(snapshot)
+            if owner:
+                _u32.DestroyWindow(owner)
 
 
 def copy_only(text: str) -> bool:
