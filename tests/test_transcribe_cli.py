@@ -144,6 +144,14 @@ def test_unmatched_pattern_is_nonzero(tmp_path, monkeypatch, capsys):
     assert json.loads(out) == {"file": "take?.wav", "error": "no files match"}
 
 
+def test_existing_file_with_brackets_is_not_a_pattern(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    for name in ("take [1].wav", "take 1.wav"):
+        (tmp_path / name).touch()
+    code, out, _ = _run(monkeypatch, capsys, ["--transcribe", "take [1].wav"])
+    assert code == 0
+    assert json.loads(out)["file"] == "take [1].wav"
+
 
 def test_selftest_uses_shared_loader(monkeypatch, capsys):
     code, out, _ = _run(monkeypatch, capsys, ["--selftest", "example.wav"])

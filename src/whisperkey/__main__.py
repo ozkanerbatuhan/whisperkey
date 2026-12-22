@@ -84,7 +84,9 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *, raw: boo
         engine = Engine(cfg)
         try:
             for arg in paths:
-                matches = sorted(glob.glob(arg)) if any(char in arg for char in "*?[") else [arg]
+                # An existing file wins over a pattern: "take [1].wav" is a valid name.
+                is_pattern = any(char in arg for char in "*?[") and not os.path.exists(arg)
+                matches = sorted(glob.glob(arg)) if is_pattern else [arg]
                 if not matches:
                     print(json.dumps({"file": arg, "error": "no files match"}, ensure_ascii=False),
                           file=out, flush=True)
