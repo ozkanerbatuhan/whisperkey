@@ -83,6 +83,44 @@ def _strip_quotes(text: str) -> str:
     return "\n".join(lines)
 
 
+_URL_TRAIL = ".,;:!?"
+_URL_OPENERS = {"(": ")", "[": "]"}
+
+
+def _split_url_tail(url: str) -> tuple[str, str]:
+    """Return the address and the punctuation that should stay in the sentence.
+
+    A closing bracket stays on the address only when the address opened it,
+    so Foo_(bar) is one link and (https://example.com) keeps the outer bracket
+    for the caller to drop.
+    """
+    closers = {closer: opener for opener, closer in _URL_OPENERS.items()}
+    trail = ""
+    while url:
+        last = url[-1]
+        if last in _URL_TRAIL:
+            trail = last + trail
+            url = url[:-1]
+            continue
+        opener = closers.get(last)
+        if opener is not None and url.count(opener) < url.count(last):
+            trail = last + trail
+            url = url[:-1]
+            continue
+        break
+    return url, trail
+
+
+def _drop_url(match: re.Match[str]) -> str:
+    _address, trail = _split_url_tail(match.group("url"))
+    prefix = match.group("pre") or ""
+    # `pre` is only "(" and "[", so the closer lookup cannot miss.
+    while prefix and trail.startswith(_URL_OPENERS[prefix[-1]]):
+        prefix = prefix[:-1]
+        trail = trail[1:]
+    return prefix + " " + trail
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
     text = _without_fences(text)
@@ -126,9 +164,13 @@ def clean(text: str) -> str:
     text = re.sub(r"\[([^\]]+)\]\(" + destination + r"+\)", r"\1", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
-    text = re.sub(r"https?://\S+", " ", text)
+    # Leave trailing punctuation, and a closing bracket the address did not open.
+    text = re.sub(r"(?P<pre>[([]*)(?P<url>https?://\S+)", _drop_url, text)
     # Require a dotted host after www. and skip both sides of email addresses.
-    text = re.sub(r"(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w\S*", " ", text, flags=re.I)
+    text = re.sub(
+        r"(?P<pre>[([]*)(?P<url>(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w\S*)",
+        _drop_url, text, flags=re.I,
+    )
     # Protect backslash-escaped ASCII punctuation outside inline code spans
     # so markdown cleanup and emphasis rules leave the literal character intact.
     escaped: list[str] = []
