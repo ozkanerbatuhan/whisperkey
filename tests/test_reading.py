@@ -26,6 +26,20 @@ def test_unmarked_paragraphs_each_become_a_chapter():
     assert len(got) == 2
 
 
+def test_read_aloud_splits_without_spaces_after_fullwidth_punctuation():
+    assert sentences("你好。今天很好！真的吗？是的。") == ["你好。", "今天很好！", "真的吗？", "是的。"]
+    assert sentences("「本当！？」『はい。』次です。") == ["「本当！？」", "『はい。』", "次です。"]
+    assert sentences("（終わり。）“再见！”明天见") == ["（終わり。）", "“再见！”", "明天见"]
+
+
+def test_read_aloud_splits_at_single_and_double_danda():
+    assert sentences("यह एक है। यह दो है॥अंत") == ["यह एक है।", "यह दो है॥", "अंत"]
+
+
+def test_mixed_scripts_keep_ascii_word_boundaries():
+    assert sentences("開始。Dr. Lee?Yes!Go. Next.") == ["開始。", "Dr. Lee?Yes!Go.", "Next."]
+
+
 def test_ellipsis_before_lowercase_continues_the_sentence():
     assert sentences("Wait... what happened? I see... no.") == ["Wait... what happened?", "I see... no."]
     assert sentences("Hmm… okay then.") == ["Hmm… okay then."]
