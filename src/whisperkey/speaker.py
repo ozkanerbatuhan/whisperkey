@@ -27,7 +27,7 @@ import numpy as np
 import sounddevice as sd
 
 from .config import TTS_SPEED_MAX, TTS_SPEED_MIN
-from .reading import chapters, sentences
+from .reading import chapters, decode_text, sentences
 
 log = logging.getLogger(__name__)
 SPEED_MIN, SPEED_MAX, SPEED_STEP = TTS_SPEED_MIN, TTS_SPEED_MAX, 0.1
@@ -193,7 +193,7 @@ class Speaker:
 
     def start(self) -> None:
         try:
-            raw = self.source.read_text(encoding="utf-8")
+            raw = decode_text(self.source.read_bytes())
         except OSError:
             raw = ""
         parts, starts, titles = [], [], []
