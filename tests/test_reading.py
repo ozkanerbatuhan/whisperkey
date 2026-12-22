@@ -530,3 +530,8 @@ def test_decode_text_falls_back_to_system_code_page_with_replace(monkeypatch):
     monkeypatch.setattr("whisperkey.reading.locale.getpreferredencoding", lambda _: "cp1252")
     # 0xe9 is 'é' in cp1252; 0x81 is undefined in cp1252 and becomes the replacement char.
     assert decode_text(b"caf\xe9 \x81") == "café \ufffd"
+
+
+def test_decode_text_never_raises_on_a_file_that_is_still_being_written():
+    assert decode_text("Merhaba".encode("utf-16")[:-1]) == "Merhab\ufffd"
+    assert decode_text(b"\xef\xbb\xbfcaf\xe9") == "caf\ufffd"
