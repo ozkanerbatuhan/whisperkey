@@ -385,6 +385,7 @@ Worth knowing:
 | `language` | `auto` or any Whisper language code. |
 | `language_cycle` | what the language key steps through, e.g. `["auto", "en", "de"]`. |
 | `initial_prompt` | shows the model the speaking style to expect. It measurably improves how English technical terms are spelled inside another language. Put your own vocabulary here. |
+| `spoken_punctuation` | Set to `true` in `config.json` to convert commands at a pause (punctuation) or the end of dictation, before vocabulary replacements. Off by default. English: “comma”, “period” or “full stop”, “question mark”, “new line”, “new paragraph”. Turkish: “virgül”, “nokta”, “soru işareti”, “yeni satır”, “yeni paragraf”. For example, “Hello, comma. Next” becomes “Hello, Next”. Direct console delivery flattens line breaks to spaces. For terminal windows that execute pasted newlines, use copy-only mode and review before pasting. |
 | `replacements` | In Settings → Vocabulary, map heard phrases to their preferred spelling, e.g. `get hub` → `GitHub`. Matches whole words without regard to case before copying or pasting. The longest match wins and replacements are applied once. Default `{}` leaves dictation unchanged. |
 | `idle_unload_sec` | how long the engine may sit idle before it is killed. `0` = never. |
 | `paste_keys` | set to `shift+insert` where a terminal swallows Ctrl+V. |
