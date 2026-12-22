@@ -43,6 +43,24 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
+def test_clean_skips_tables_with_optional_outer_pipes():
+    for header, divider in (
+        ("a | b", "--- | ---"),
+        ("a|b|", ":---|---:|"),
+        ("| a | b |", "| :---: | --- |"),
+        (r"a \| b | c", "| --- | --- |"),
+    ):
+        text = f"Before.\n{header}\n{divider}\n1 | 2\n3 | 4\n\nAfter."
+        assert clean(text).split() == ["Before.", "After."]
+
+
+def test_clean_keeps_prose_with_a_pipe_and_incomplete_tables():
+    assert clean("Choose A | B.") == "Choose A | B."
+    assert clean("A | B\nNot | a delimiter") == "A | B\nNot | a delimiter"
+    assert "A | B" in clean("A | B\n--- | --- | ---\nMore.")
+    assert "More." in clean("Heading\n--- | ---\nMore.")
+
+
 def test_clean_drops_inline_and_block_latex_math():
     raw = "The area is $\\pi r^2$.\n\n$$\n\\int_0^1 x\\,dx\n$$\nDone."
     assert clean(raw).split() == ["The", "area", "is", ".", "Done."]

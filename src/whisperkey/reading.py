@@ -83,12 +83,37 @@ def _strip_quotes(text: str) -> str:
     return "\n".join(lines)
 
 
+def _drop_tables(text: str) -> str:
+    """A pipe in prose is not enough: look for a matching delimiter row."""
+    lines = text.splitlines()
+    kept = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if "|" in line and i + 1 < len(lines) and "|" in lines[i + 1]:
+            header = line.strip().removeprefix("|").removesuffix("|")
+            columns = re.split(r"(?<!\\)\|", header)
+            divider = lines[i + 1].strip().removeprefix("|").removesuffix("|").split("|")
+            if len(columns) == len(divider) >= 2 and all(
+                re.fullmatch(r":?-+:?", cell.strip()) for cell in divider
+            ):
+                i += 2
+                while i < len(lines) and lines[i].strip():
+                    i += 1
+                continue
+        # Keep skipping standalone rows from a partially selected table.
+        if not line.lstrip().startswith("|"):
+            kept.append(line)
+        i += 1
+    return "\n".join(kept)
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
     text = _without_fences(text)
     text = _drop_indented_code(text)
     text = _drop_setext_underlines(text)
-    text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
+    text = _drop_tables(text)
     # Strip closing hashes before inline markup or entities can expose literal hashes.
     # Keep the opener until list cleanup so heading text cannot become another block.
     text = re.sub(
