@@ -174,20 +174,36 @@ def test_paste_keeps_a_new_copy_made_during_the_delay(monkeypatch):
     assert k32.GlobalFree.call_args.args[0].value == 0x8000
 
 
-def test_paste_leaves_unsupported_clipboard_unchanged(monkeypatch):
-    u32, _ = _make_win32_mocks()
-    u32.EnumClipboardFormats.return_value = paster.CF_OWNERDISPLAY
+@pytest.mark.parametrize("formats, copies, restored, warned", [
+    # Excel and Word leave an enhanced metafile, Windows adds CF_METAFILEPICT to it.
+    ([paster.CF_ENHMETAFILE, paster.CF_METAFILEPICT, paster.CF_UNICODETEXT], [0x8000, 0x9000],
+     [paster.CF_ENHMETAFILE, paster.CF_UNICODETEXT], None),
+    ([paster.CF_OWNERDISPLAY, 0x201, paster.CF_UNICODETEXT], [0x8000],
+     [paster.CF_UNICODETEXT], [paster.CF_OWNERDISPLAY, 0x201]),
+    ([49433, paster.CF_UNICODETEXT], [None, 0x8000], [paster.CF_UNICODETEXT], [49433]),
+])
+def test_a_format_that_cannot_be_copied_does_not_stop_the_paste(
+    monkeypatch, capsys, formats, copies, restored, warned
+):
+    u32, k32 = _make_win32_mocks()
+    u32.EnumClipboardFormats.side_effect = [*formats, 0]
+    u32.GetClipboardData.return_value = 0x6000
+    ole = MagicMock()
+    ole.OleDuplicateData.side_effect = copies
     keyboard = MagicMock()
     monkeypatch.setattr(paster, "_u32", u32)
+    monkeypatch.setattr(paster, "_k32", k32)
+    monkeypatch.setattr(paster, "_ole", ole)
+    monkeypatch.setattr(paster, "_set_text_open", MagicMock(return_value=True))
     monkeypatch.setitem(sys.modules, "keyboard", keyboard)
+    monkeypatch.setattr(paster, "time", MagicMock())
 
-    with pytest.raises(RuntimeError, match="clipboard left unchanged"):
-        paster.paste("dictated words")
+    assert paster.paste("dictated words")
 
-    u32.EmptyClipboard.assert_not_called()
-    u32.SetClipboardData.assert_not_called()
-    u32.CloseClipboard.assert_called_once()
-    keyboard.send.assert_not_called()
+    keyboard.send.assert_called_once_with("ctrl+v")
+    assert [item.args[0] for item in u32.SetClipboardData.call_args_list] == restored
+    out = capsys.readouterr().out
+    assert (f"clipboard formats {warned} will not be restored" in out) if warned else out == ""
 
 
 def test_paste_restores_clipboard_when_key_sending_raises(monkeypatch):

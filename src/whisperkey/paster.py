@@ -78,22 +78,30 @@ def get_text() -> str | None:
 
 
 def _snapshot_open(snapshot: dict[int, int]) -> None:
+    """Copy every format that can be copied. A format that cannot be copied must
+    not stop the paste: the dictated text matters more than the old clipboard."""
+    skipped = []
     fmt = 0
     while True:
         ctypes.set_last_error(0)
         fmt = _u32.EnumClipboardFormats(fmt)
         if not fmt:
             if ctypes.get_last_error():
-                raise RuntimeError("could not enumerate clipboard formats; clipboard left unchanged")
-            return
+                print("[warning] could not read all clipboard formats")
+            break
+        duplicate = None
         # These formats use owner-managed handles or nested metafile resources.
-        if fmt in (CF_OWNERDISPLAY, CF_METAFILEPICT, CF_DSPMETAFILEPICT) or 0x200 <= fmt <= 0x3FF:
-            raise RuntimeError(f"cannot safely preserve clipboard format {fmt}; clipboard left unchanged")
-        handle = _u32.GetClipboardData(fmt)
-        duplicate = handle and _ole.OleDuplicateData(handle, _DISPLAY_FORMATS.get(fmt, fmt), 0)
-        if not duplicate:
-            raise RuntimeError(f"cannot copy clipboard format {fmt}; clipboard left unchanged")
-        snapshot[fmt] = duplicate
+        if fmt not in (CF_OWNERDISPLAY, CF_METAFILEPICT, CF_DSPMETAFILEPICT) and not 0x200 <= fmt <= 0x3FF:
+            handle = _u32.GetClipboardData(fmt)
+            duplicate = handle and _ole.OleDuplicateData(handle, _DISPLAY_FORMATS.get(fmt, fmt), 0)
+        if duplicate:
+            snapshot[fmt] = duplicate
+        else:
+            skipped.append(fmt)
+    if CF_ENHMETAFILE in snapshot and CF_METAFILEPICT in skipped:
+        skipped.remove(CF_METAFILEPICT)  # Windows makes it from the enhanced metafile.
+    if skipped:
+        print(f"[warning] clipboard formats {skipped} will not be restored after the paste")
 
 
 def _put_snapshot_open(snapshot: dict[int, int]) -> None:
