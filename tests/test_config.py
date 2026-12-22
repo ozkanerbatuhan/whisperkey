@@ -261,8 +261,9 @@ def test_invalid_replacements_keep_other_settings(config_cls, tmp_path):
 
 @pytest.mark.parametrize("key,value", [
     ("device", "gpu"), ("compute_type", "fp16"), ("output_target", "unknown"),
-    ("paste_keys", ""), ("paste_keys", " "), ("paste_keys", "  "), ("language_cycle", ["en", 2]),
-    ("language_cycle", [""]), ("language_cycle", ["tr", " "]),
+    ("paste_keys", ""), ("paste_keys", " "), ("paste_keys", "  "), ("language", "english"),
+    ("language_cycle", ["en", 2]), ("language_cycle", [""]), ("language_cycle", ["tr", " "]),
+    ("language_cycle", ["auto", "english"]), ("language_cycle", [{}]),
 ])
 def test_invalid_choice_or_blank_setting_warns_and_keeps_default(
     config_cls, tmp_path, capsys, key, value
@@ -274,10 +275,23 @@ def test_invalid_choice_or_blank_setting_warns_and_keeps_default(
     assert f"[warning] {key}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("language,cycle", [
+    ("az", []),
+    ("auto", ["auto", "en", "tr"]),
+    ("pt", ["pt", "zh", "ja", "es", "ar"]),
+])
+def test_valid_language_codes_are_accepted(config_cls, tmp_path, capsys, language, cycle):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"language": language, "language_cycle": cycle}), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(language=language, language_cycle=cycle)
+    assert not capsys.readouterr().out
+
+
 def test_load_normalizes_only_fixed_choices(config_cls, tmp_path, capsys):
     values = {
         "device": "CUDA", "compute_type": "Int8_Float16", "output_target": "Claude",
-        "model": "Local/Custom", "language": "pt-BR", "language_cycle": ["auto", "pt-BR"],
+        "model": "Local/Custom", "language": "pt", "language_cycle": ["auto", "pt"],
         "paste_keys": "ctrl+shift+v",
     }
     (tmp_path / "config.json").write_text(json.dumps(values), encoding="utf-8")

@@ -38,6 +38,16 @@ COMPUTE = ["auto", "int8_float16", "float16", "int8"]
 OUTPUT_TARGETS = ["paste", "claude"]
 _CHOICES = {"device": DEVICES, "compute_type": COMPUTE, "output_target": OUTPUT_TARGETS}
 
+# Mirror faster_whisper.tokenizer._LANGUAGE_CODES without importing the engine at startup.
+LANGUAGES = frozenset("""
+    auto
+    af am ar as az ba be bg bn bo br bs ca cs cy da de el en es
+    et eu fa fi fo fr gl gu ha haw he hi hr ht hu hy id is it ja
+    jw ka kk km kn ko la lb ln lo lt lv mg mi mk ml mn mr ms mt
+    my ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl sn so sq
+    sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo zh yue
+""".split())
+
 # Shown to the model as an example of the expected speaking style. Mixing a
 # second language into one sentence is exactly what Whisper gets wrong on its
 # own, so the default demonstrates it; replace it with your own vocabulary.
@@ -230,10 +240,13 @@ class Config:
                     except ValueError:
                         print(f"[warning] paste_keys is invalid ({value!r}); using default")
                         continue
+                if key == "language" and value not in LANGUAGES:
+                    print(f"[warning] language is invalid ({value!r}); using default")
+                    continue
                 if key == "language_cycle" and any(
-                    not isinstance(code, str) or not code.strip() for code in value
+                    not isinstance(code, str) or code not in LANGUAGES for code in value
                 ):
-                    print("[warning] language_cycle needs non-empty strings; using default")
+                    print("[warning] language_cycle contains an invalid language code; using default")
                     continue
                 if key == "voice_phrases":
                     value = _voice_phrases(value)
