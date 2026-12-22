@@ -691,3 +691,61 @@ def test_decode_text_falls_back_to_system_code_page_with_replace(monkeypatch):
 def test_decode_text_never_raises_on_a_file_that_is_still_being_written():
     assert decode_text("Merhaba".encode("utf-16")[:-1]) == "Merhab\ufffd"
     assert decode_text(b"\xef\xbb\xbfcaf\xe9") == "caf\ufffd"
+
+
+def test_clean_and_chapters_drop_yaml_front_matter():
+    raw = "---\ntitle: x\ndate: 2026\n---\n\n# Hi\n\nText."
+    assert sentences(clean(raw)) == ["Hi", "Text."]
+    assert chapters(raw) == [("Hi", "Text.")]
+
+    ellipsis = "---\r\ntitle: x\r\n...\r\n\r\n# Hi\r\n\r\nText."
+    assert sentences(clean(ellipsis)) == ["Hi", "Text."]
+    assert chapters(ellipsis) == [("Hi", "Text.")]
+
+    with_blank_inside = "---\ntitle: x\n\ntags:\n  - note\n---\n\n# Hi\n\nText."
+    assert sentences(clean(with_blank_inside)) == ["Hi", "Text."]
+    assert chapters(with_blank_inside) == [("Hi", "Text.")]
+
+    assert clean("---\n---\n\n# Hi") == "Hi"
+    assert clean("---\ntitle: x\n---\n") == ""
+    assert chapters("---\ntitle: x\n---\n") == []
+
+
+def test_unclosed_front_matter_is_kept():
+    raw = "---\ntitle: x\ndate: 2026\n\nText."
+    assert sentences(clean(raw)) == ["title:", "x", "date:", "2026", "Text."]
+    assert chapters(raw) == [
+        ("title: x date: 2026", "title: x\ndate: 2026"),
+        ("Text.", "Text."),
+    ]
+
+
+def test_leading_horizontal_rule_and_non_leading_dashes_keep_text():
+    leading_hr = "---\n\nFirst paragraph.\n\n---\n\nSecond paragraph."
+    assert sentences(clean(leading_hr)) == ["First paragraph.", "Second paragraph."]
+    assert chapters(leading_hr) == [
+        ("First paragraph.", "First paragraph."),
+        ("Second paragraph.", "Second paragraph."),
+    ]
+
+    mid_doc = "Intro.\n\n---\ntitle: x\n---\n\nAfter."
+    assert sentences(clean(mid_doc)) == ["Intro.", "title:", "x", "After."]
+    assert chapters(mid_doc) == [
+        ("Intro.", "Intro."),
+        ("title: x", "title: x"),
+        ("After.", "After."),
+    ]
+
+    # A leading newline means --- is not the very first line.
+    assert sentences(clean("\n---\ntitle: x\n---\n\nAfter.")) == [
+        "title:", "x", "After.",
+    ]
+
+    # Closing delimiter must stand on its own line.
+    not_closed = "---\ntitle: x\n--- not a close\n\nAfter."
+    assert "title:" in clean(not_closed)
+    assert "After." in clean(not_closed)
+
+    # A later chapter starting with --- must not be stripped as front matter.
+    later_chapter = "# One\n\nBody.\n\n---\nkey: val\n---\n\nEnd."
+    assert "key:" in " ".join(body for _title, body in chapters(later_chapter))

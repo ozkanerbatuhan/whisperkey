@@ -194,9 +194,23 @@ def _drop_url(match: re.Match[str]) -> str:
     return prefix + " " + trail
 
 
+# A YAML front matter block starts on the very first line and closes with --- or ...
+# Require a non-blank first content line (or immediate close) so a leading horizontal
+# rule followed by a blank line and later prose is never swallowed.
+_FRONT_MATTER = re.compile(
+    r"\A---[ \t]*\r?\n(?:(?![ \t]*\r?\n).*?\r?\n)?(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)",
+    re.S,
+)
+
+
+def _drop_front_matter(text: str) -> str:
+    """Remove a leading YAML front matter block, leaving other --- lines untouched."""
+    return _FRONT_MATTER.sub("", text, count=1)
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
-    return _clean_markup(_drop_indented_code(_without_fences(text)))
+    return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
 
 
 def _clean_markup(text: str) -> str:
@@ -401,6 +415,7 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     label ("**Speed:** ..."). Without either, every paragraph is a chapter.
     The title is the heading/label, else the first words of the text.
     """
+    raw = _drop_front_matter(raw)
     raw = _without_fences(raw)
     raw = _drop_indented_code(raw)
     out: list[list[str]] = []          # [title, body]
