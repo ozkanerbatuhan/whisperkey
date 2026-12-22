@@ -194,9 +194,28 @@ def _drop_url(match: re.Match[str]) -> str:
     return prefix + " " + trail
 
 
+# A YAML front matter block starts on the very first line and closes with --- or ...
+# A leading horizontal rule looks the same, so every line has to look like YAML too,
+# starting with a "key:". Otherwise the text up to the next rule would be lost.
+# The alternatives never match the same line, which keeps an unclosed block fast.
+_YAML_KEY = r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|\w[\w .-]*):(?=[ \t\r\n])[^\r\n]*"""
+_FRONT_MATTER = re.compile(
+    r"\A---[ \t]*\r?\n"
+    r"(?:(?:#[^\r\n]*\r?\n)*" + _YAML_KEY + r"\r?\n"
+    # Blank, indented, comment, closing bracket, list item or another key.
+    r"(?:(?:[ \t#\]}][^\r\n]*|-(?:[ \t][^\r\n]*)?|" + _YAML_KEY + r")?\r?\n)*?)?"
+    r"(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)"
+)
+
+
+def _drop_front_matter(text: str) -> str:
+    """Remove a leading YAML front matter block, leaving other --- lines untouched."""
+    return _FRONT_MATTER.sub("", text, count=1)
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
-    return _clean_markup(_drop_indented_code(_without_fences(text)))
+    return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
 
 
 def _clean_markup(text: str) -> str:
@@ -401,6 +420,7 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     label ("**Speed:** ..."). Without either, every paragraph is a chapter.
     The title is the heading/label, else the first words of the text.
     """
+    raw = _drop_front_matter(raw)
     raw = _without_fences(raw)
     raw = _drop_indented_code(raw)
     out: list[list[str]] = []          # [title, body]

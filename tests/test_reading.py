@@ -1,8 +1,12 @@
 import sys
+import time
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from whisperkey import reading  # noqa: E402
 from whisperkey.reading import apply_replacements, chapters, clean, decode_text, sentences  # noqa: E402
 
 
@@ -691,3 +695,96 @@ def test_decode_text_falls_back_to_system_code_page_with_replace(monkeypatch):
 def test_decode_text_never_raises_on_a_file_that_is_still_being_written():
     assert decode_text("Merhaba".encode("utf-16")[:-1]) == "Merhab\ufffd"
     assert decode_text(b"\xef\xbb\xbfcaf\xe9") == "caf\ufffd"
+
+
+def test_clean_and_chapters_drop_yaml_front_matter():
+    raw = "---\ntitle: x\ndate: 2026\n---\n\n# Hi\n\nText."
+    assert sentences(clean(raw)) == ["Hi", "Text."]
+    assert chapters(raw) == [("Hi", "Text.")]
+
+    ellipsis = "---\r\ntitle: x\r\n...\r\n\r\n# Hi\r\n\r\nText."
+    assert sentences(clean(ellipsis)) == ["Hi", "Text."]
+    assert chapters(ellipsis) == [("Hi", "Text.")]
+
+    with_blank_inside = "---\ntitle: x\n\ntags:\n  - note\n---\n\n# Hi\n\nText."
+    assert sentences(clean(with_blank_inside)) == ["Hi", "Text."]
+    assert chapters(with_blank_inside) == [("Hi", "Text.")]
+
+    assert clean("---\n---\n\n# Hi") == "Hi"
+    assert clean("---\ntitle: x\n---\n") == ""
+    assert chapters("---\ntitle: x\n---\n") == []
+
+
+def test_front_matter_accepts_the_usual_yaml_lines():
+    raw = (
+        "---\n# made by a tool\n\"title\": x\ndate created: 2026-12-22\ntags:\n- a\n  - b\n"
+        "links: [\n  one,\n]\nsummary: |\n  Some prose.\n\n  More prose.\nurl: https://a.b/c\n"
+        "---\n\nText."
+    )
+    assert clean(raw) == "Text."
+    assert clean(raw.replace("\n", "\r\n")) == "Text."
+    assert chapters(raw) == [("Text.", "Text.")]
+
+
+@pytest.mark.parametrize("block", [
+    "First paragraph.\n\nMore of it.",
+    "Intro line.\n\n# One\n\nBody one.",
+    "# Title\n\nBody.",
+    "# Title\n\n- first\n- second",
+    "- first\n- second",
+    "Note: this is prose.\n\nMore of it.",
+    "https://example.com is prose.",
+])
+def test_text_between_a_leading_rule_and_the_next_one_is_kept(block):
+    raw = f"---\n{block}\n\n---\n\nEnd."
+    assert sentences(clean(raw)) == [*sentences(clean(block)), "End."]
+    assert chapters(raw)[-1][1].endswith("End.")
+    assert len(chapters(raw)) > 1
+
+
+def test_long_unclosed_front_matter_is_fast():
+    for line in ("title: x\n", "  \n", "\r\n", "- a\r\n", "# a\n"):
+        raw = "---\ntitle: x\n" + line * 50_000
+        start = time.perf_counter()
+        assert reading._drop_front_matter(raw) == raw
+        assert time.perf_counter() - start < 1
+
+
+def test_unclosed_front_matter_is_kept():
+    raw = "---\ntitle: x\ndate: 2026\n\nText."
+    assert sentences(clean(raw)) == ["title:", "x", "date:", "2026", "Text."]
+    assert chapters(raw) == [
+        ("title: x date: 2026", "title: x\ndate: 2026"),
+        ("Text.", "Text."),
+    ]
+
+
+def test_leading_horizontal_rule_and_non_leading_dashes_keep_text():
+    leading_hr = "---\n\nFirst paragraph.\n\n---\n\nSecond paragraph."
+    assert sentences(clean(leading_hr)) == ["First paragraph.", "Second paragraph."]
+    assert chapters(leading_hr) == [
+        ("First paragraph.", "First paragraph."),
+        ("Second paragraph.", "Second paragraph."),
+    ]
+
+    mid_doc = "Intro.\n\n---\ntitle: x\n---\n\nAfter."
+    assert sentences(clean(mid_doc)) == ["Intro.", "title:", "x", "After."]
+    assert chapters(mid_doc) == [
+        ("Intro.", "Intro."),
+        ("title: x", "title: x"),
+        ("After.", "After."),
+    ]
+
+    # A leading newline means --- is not the very first line.
+    assert sentences(clean("\n---\ntitle: x\n---\n\nAfter.")) == [
+        "title:", "x", "After.",
+    ]
+
+    # Closing delimiter must stand on its own line.
+    not_closed = "---\ntitle: x\n--- not a close\n\nAfter."
+    assert "title:" in clean(not_closed)
+    assert "After." in clean(not_closed)
+
+    # A later chapter starting with --- must not be stripped as front matter.
+    later_chapter = "# One\n\nBody.\n\n---\nkey: val\n---\n\nEnd."
+    assert "key:" in " ".join(body for _title, body in chapters(later_chapter))
