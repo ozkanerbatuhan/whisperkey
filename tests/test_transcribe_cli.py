@@ -13,7 +13,8 @@ class FakeEngine:
         print("[whisperkey] model ready: fake")
 
     def transcribe(self, audio, language=None):
-        return SimpleNamespace(text=f"said {audio}", language=language or "en")
+        return SimpleNamespace(text=f"said {audio}", language=language or "en",
+                               audio_sec=1.0, elapsed=0.1)
 
     def close(self):
         print("[whisperkey] model released")
@@ -56,3 +57,47 @@ def test_all_failed_is_nonzero(monkeypatch, capsys):
 def test_usage_without_files(monkeypatch, capsys):
     code, _, _ = _run(monkeypatch, capsys, ["--transcribe", "--language", "tr"])
     assert code == 2
+
+
+def test_patterns_expand_in_place_and_keep_unmatched_errors(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    for name in ("b.wav", "a.wav", "other.mp3"):
+        (tmp_path / name).touch()
+    code, out, err = _run(monkeypatch, capsys, [
+        "--transcribe", "missing.wav", "*.wav", "*.flac", "other.mp3",
+    ])
+    assert code == 0
+    assert [json.loads(line) for line in out.splitlines()] == [
+        {"file": "missing.wav", "error": "cannot open"},
+        {"file": "a.wav", "text": "said a.wav", "language": "en"},
+        {"file": "b.wav", "text": "said b.wav", "language": "en"},
+        {"file": "*.flac", "error": "no files match"},
+        {"file": "other.mp3", "text": "said other.mp3", "language": "en"},
+    ]
+    assert err.count("model ready") == 1
+
+
+def test_pattern_with_one_bad_match_still_succeeds(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    for name in ("message.wav", "missing.wav"):
+        (tmp_path / name).touch()
+    code, out, _ = _run(monkeypatch, capsys, ["--transcribe", "m[ei]ss???.wav"])
+    assert code == 0
+    assert [json.loads(line) for line in out.splitlines()] == [
+        {"file": "message.wav", "text": "said message.wav", "language": "en"},
+        {"file": "missing.wav", "error": "cannot open"},
+    ]
+
+
+def test_unmatched_pattern_is_nonzero(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    code, out, _ = _run(monkeypatch, capsys, ["--transcribe", "take?.wav"])
+    assert code == 1
+    assert json.loads(out) == {"file": "take?.wav", "error": "no files match"}
+
+
+
+def test_selftest_uses_shared_loader(monkeypatch, capsys):
+    code, out, _ = _run(monkeypatch, capsys, ["--selftest", "example.wav"])
+    assert code == 0
+    assert "said example.wav" in out
