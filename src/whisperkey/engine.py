@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import MODEL_DIR, Config
+from .model_download import model_path
 
 
 @dataclass
@@ -88,7 +89,7 @@ def _cuda_error(exc: Exception) -> bool:
 class Engine:
     def __init__(self, cfg: Config, on_state=None, on_fallback=print):
         self.cfg = cfg
-        self.on_state = on_state or (lambda *a: None)
+        self.on_state = on_state or (lambda kind, text: print(f"[whisperkey] {text}", flush=True))
         self._model = None
         self._cpu_fallback = False
         self._on_fallback = on_fallback
@@ -142,7 +143,6 @@ class Engine:
             self._load_backend(*self._pick_backend())
 
     def _load_backend(self, device: str, compute: str) -> None:
-        self.on_state("loading", f"loading the model ({device})")
         t0 = time.time()
         while True:
             try:
@@ -178,15 +178,10 @@ class Engine:
         """Open the model. Local files first - keeps it from hanging when offline."""
         from faster_whisper import WhisperModel
 
-        try:
-            return WhisperModel(self.cfg.model, device=device, compute_type=compute,
-                                download_root=str(MODEL_DIR), local_files_only=True)
-        except Exception as exc:
-            if device == "cuda" and _cuda_error(exc):
-                raise
-            print(f"[whisperkey] downloading {self.cfg.model}...")
-            return WhisperModel(self.cfg.model, device=device, compute_type=compute,
-                                download_root=str(MODEL_DIR))
+        folder = model_path(self.cfg.model, self.on_state)
+        self.on_state("loading", "warming up")
+        return WhisperModel(folder, device=device, compute_type=compute,
+                            download_root=str(MODEL_DIR), local_files_only=True)
 
     def unload(self) -> None:
         with self._lock:

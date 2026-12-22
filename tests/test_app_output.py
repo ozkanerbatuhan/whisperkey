@@ -52,6 +52,13 @@ def app(app_module):
     return instance
 
 
+def test_download_overlay(app, app_module):
+    app._engine_state("downloading", "downloading model 12 MB")
+    app._show.assert_called_once_with("downloading model 12 MB", app_module.T.AMBER, busy=True)
+    app._engine_state("download_error", "model download failed - disk full")
+    app._show.assert_called_with("model download failed - disk full", app_module.T.FAIL, 5000)
+
+
 def run_worker(app, send=False):
     app.jobs.put((object(), False, True, send))
     app.jobs.put((None, False, False, False))

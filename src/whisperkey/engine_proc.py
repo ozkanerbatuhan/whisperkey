@@ -18,6 +18,7 @@ from dataclasses import asdict
 
 from .config import Config
 from .engine import Result
+from .model_download import DownloadError
 
 
 def _worker(conn, cfg_dict: dict) -> None:
@@ -31,9 +32,13 @@ def _worker(conn, cfg_dict: dict) -> None:
     cfg.idle_unload_sec = 0  # unloading is handled by killing the process
 
     try:
-        engine = Engine(cfg, on_fallback=lambda warning: conn.send(("fallback", warning)))
+        engine = Engine(cfg, on_state=lambda kind, text: conn.send(("state", kind, text)),
+                        on_fallback=lambda warning: conn.send(("fallback", warning)))
         engine.load()
         conn.send(("ready", engine.backend))
+    except DownloadError as exc:
+        conn.send(("download_error", str(exc), str(exc.__cause__)))
+        return
     except Exception as exc:
         conn.send(("fail", f"{exc}"))
         return
@@ -93,7 +98,6 @@ class EngineProxy:
                 self._last_use = time.time()
                 return
             self._teardown()
-            self.on_state("loading", "loading the model")
             parent, child = mp.Pipe()
             cfg_dict = asdict(self.cfg)
             if self._cpu_fallback:
@@ -104,10 +108,14 @@ class EngineProxy:
             )
             proc.start()
             child.close()
-            kind, payload = self._receive(parent)
+            reply = self._receive(parent)
+            kind, payload = reply[:2]
             if kind != "ready":
                 parent.close()
                 proc.terminate()
+                if kind == "download_error":
+                    print(f"[error] {payload}: {reply[2]}")
+                    raise DownloadError(payload)
                 raise RuntimeError(payload)
             self._proc, self._conn, self._backend = proc, parent, payload
             self._last_use = time.time()
@@ -118,6 +126,11 @@ class EngineProxy:
     def _receive(self, conn):
         while True:
             reply = conn.recv()
+            if reply[0] == "state":
+                _, kind, message = reply
+                print(f"[whisperkey] {message}", flush=True)
+                self.on_state(kind, message)
+                continue
             if reply[0] == "backend":
                 self._backend = reply[1]
                 continue
@@ -138,6 +151,8 @@ class EngineProxy:
     def _start_quiet(self) -> None:
         try:
             self.start()
+        except DownloadError as exc:
+            self.on_state("download_error", str(exc))
         except Exception as exc:
             print(f"[warning] could not start the engine: {exc}")
 
