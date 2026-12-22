@@ -26,6 +26,20 @@ def test_unmarked_paragraphs_each_become_a_chapter():
     assert len(got) == 2
 
 
+def test_read_aloud_splits_without_spaces_after_fullwidth_punctuation():
+    assert sentences("你好。今天很好！真的吗？是的。") == ["你好。", "今天很好！", "真的吗？", "是的。"]
+    assert sentences("「本当！？」『はい。』次です。") == ["「本当！？」", "『はい。』", "次です。"]
+    assert sentences("（終わり。）“再见！”明天见") == ["（終わり。）", "“再见！”", "明天见"]
+
+
+def test_read_aloud_splits_at_single_and_double_danda():
+    assert sentences("यह एक है। यह दो है॥अंत") == ["यह एक है।", "यह दो है॥", "अंत"]
+
+
+def test_mixed_scripts_keep_ascii_word_boundaries():
+    assert sentences("開始。Dr. Lee?Yes!Go. Next.") == ["開始。", "Dr. Lee?Yes!Go.", "Next."]
+
+
 def test_ellipsis_before_lowercase_continues_the_sentence():
     assert sentences("Wait... what happened? I see... no.") == ["Wait... what happened?", "I see... no."]
     assert sentences("Hmm… okay then.") == ["Hmm… okay then."]
@@ -41,6 +55,31 @@ def test_ellipsis_before_capital_or_line_break_ends_the_sentence():
 def test_clean_strips_markdown():
     assert clean("**bold** `code` [link](http://x)") == "bold code link"
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
+
+
+def test_clean_skips_tables_with_optional_outer_pipes():
+    for header, divider in (
+        ("a | b", "--- | ---"),
+        ("a|b|", ":---|---:|"),
+        ("| a | b |", "| :---: | --- |"),
+        (r"a \| b | c", "| --- | --- |"),
+    ):
+        text = f"Before.\n{header}\n{divider}\n1 | 2\n3 | 4\n\nAfter."
+        assert clean(text).split() == ["Before.", "After."]
+
+
+def test_clean_keeps_text_directly_below_a_table():
+    for table in ("| a | b |\n|---|---|\n| 1 | 2 |", "a | b\n--- | ---\n1 | 2"):
+        assert clean(f"{table}\nText right after.") == "Text right after."
+        assert clean(f"{table}\n## Next\nBody.") == "Next\nBody."
+        assert clean(f"{table}\n- item") == "item"
+
+
+def test_clean_keeps_prose_with_a_pipe_and_incomplete_tables():
+    assert clean("Choose A | B.") == "Choose A | B."
+    assert clean("A | B\nNot | a delimiter") == "A | B\nNot | a delimiter"
+    assert "A | B" in clean("A | B\n--- | --- | ---\nMore.")
+    assert "More." in clean("Heading\n--- | ---\nMore.")
 
 
 def test_clean_drops_inline_and_block_latex_math():
@@ -209,11 +248,38 @@ def test_clean_drops_inline_html_and_decodes_entities():
     assert clean("&amp; and &nbsp; x") == "& and x"
     assert clean("a < b and x<5, y > 2") == "a < b and x<5, y > 2"
     assert clean("go -> there") == "go, there"
+def test_clean_reads_long_and_bidirectional_arrows_as_one_pause():
+    for arrow in ("->", "=>", "-->", "==>", "<->", "<=>", "<-->", "<==>"):
+        assert clean(f"a {arrow} b") == "a, b"
+        assert clean(f"a{arrow}b") == "a, b"
+    for arrow in ("<-", "<--", "<=="):
+        assert clean(f"a {arrow} b") == "a, b"
+    for arrow in "→←↔⇐⇒⇔":
+        assert clean(f"a{arrow}b") == "a, b"
+    assert clean("a ==>b==> c") == "a, b, c"
+    assert clean("a &harr; b") == "a, b"
+
+
+def test_clean_arrow_rule_leaves_comparisons_and_markdown_intact():
+    for text in ("x <= 5", "x<-5", "x <-5", "x<5", "a == b"):
+        assert clean(text) == text
+    assert clean("before <!-- a <-> b --> after") == "before after"
+    assert clean("==highlight== goes --> there") == "highlight goes, there"
+    assert clean(r"a \<- b") == "a <- b"
+
+
 def test_clean_drops_angle_bracket_autolinks():
     assert clean("see <https://x.com/a> now") == "see now"
     assert clean("<mailto:hi@example.com>") == ""
     assert clean("x <HTTP://Example.COM/path> y") == "x y"
     assert clean("a < b and <span>tag</span>") == "a < b and tag"
+
+
+def test_clean_reads_angle_bracket_destinations_that_look_like_tags():
+    assert clean("[t](<a b.md>)") == "t"
+    assert clean("[guide](<my file.md>)") == "guide"
+    assert clean("![shot](<a b.md>)") == "shot"
+    assert clean("![pic](<my file.md>) here") == "pic here"
 def test_clean_reads_image_alt_text_without_the_bang():
     assert clean("See ![diagram](a.png) here") == "See diagram here"
     assert clean("Logo: ![](logo.png) done") == "Logo: done"
@@ -301,6 +367,39 @@ def test_whisper_outro_is_dropped():
     assert drop_hallucinations("altyazıyı açar mısın") == "altyazıyı açar mısın"
 
 
+def test_multilingual_outros_only_remove_complete_final_sentences():
+    from whisperkey.reading import drop_hallucinations
+
+    for phrase in (
+        "Untertitel der Amara.org-Community",
+        "Sous-titres réalisés par la communauté d'Amara.org",
+        "Gracias por ver el video",
+        "Продолжение следует...",
+    ):
+        assert drop_hallucinations(phrase) == ""
+        assert drop_hallucinations(f"Done. {phrase.upper()}") == "Done."
+        assert drop_hallucinations(f"{phrase}. Next.") == f"{phrase}. Next."
+
+    for text in (
+        "Wir lesen die Untertitel der Amara.org-Community.",
+        "Je lis les sous-titres réalisés par la communauté d'Amara.org.",
+        "El mensaje dice gracias por ver el video.",
+        "Он сказал, что продолжение следует...",
+    ):
+        assert drop_hallucinations(text) == text
+
+
+def test_extra_audio_markers_preserve_literal_dictation():
+    from whisperkey.reading import drop_hallucinations
+
+    for tag in ("[ Silence ]", "(upbeat music)", "*laughs*", "[Music playing]"):
+        assert drop_hallucinations(tag) == ""
+        assert drop_hallucinations(f"Done! {tag}") == "Done!"
+        assert drop_hallucinations(f"Type {tag}") == f"Type {tag}"
+        assert drop_hallucinations(f"{tag} here") == f"{tag} here"
+    assert drop_hallucinations("Done! Gracias por ver el video. *laughs*") == "Done!"
+
+
 def test_english_subscribe_outros_are_dropped_only_as_final_sentences():
     from whisperkey.reading import drop_hallucinations
 
@@ -365,6 +464,17 @@ def test_clean_drops_bare_www_addresses():
     assert clean("WWW.Example.org?q=1 and https://example.org") == "and"
 
 
+def test_clean_keeps_punctuation_and_outer_brackets_around_a_url():
+    assert clean("See (https://example.com/a) for more") == "See for more"
+    assert clean("See [https://example.com/a] for more") == "See for more"
+    assert clean("See https://example.com/a.") == "See ."
+    assert clean("https://en.wikipedia.org/wiki/Foo_(bar)") == ""
+    assert clean("See (https://en.wikipedia.org/wiki/Foo_(bar)) now") == "See now"
+    assert clean("See (www.example.com/a) now.") == "See now."
+    assert clean("Visit www.example.com/docs.") == "Visit ."
+    assert clean("[a]() b") == "[a]() b"
+
+
 def test_clean_keeps_email_addresses_and_filenames():
     text = "mail me@www.example.com or www.team.dev@example.com about notes.txt"
     assert clean(text) == text
@@ -392,6 +502,25 @@ def test_titles_and_reference_abbreviations_stay_with_their_text():
 def test_no_is_an_abbreviation_only_before_a_number():
     assert sentences("No. 5 is here. Yes.") == ["No. 5 is here.", "Yes."]
     assert sentences("No. I won't.") == ["No.", "I won't."]
+
+
+def test_page_volume_and_section_references_stay_with_their_number():
+    assert sentences("See p. 5. Then stop.") == ["See p. 5.", "Then stop."]
+    assert sentences("See pp. 5-7 now.") == ["See pp. 5-7 now."]
+    assert sentences("Vol. 2, ch. 3 and sec. 4.1 apply. Done.") == [
+        "Vol. 2, ch. 3 and sec. 4.1 apply.", "Done.",
+    ]
+    assert sentences("Read it (p. 5). Then stop.") == ["Read it (p. 5).", "Then stop."]
+
+
+def test_page_volume_and_section_abbreviations_can_end_a_sentence():
+    assert sentences("Turn down the vol. Then stop.") == ["Turn down the vol.", "Then stop."]
+    assert sentences("Wait a sec. I'm coming.") == ["Wait a sec.", "I'm coming."]
+    assert sentences('He said "Wait a sec." 3 people came.') == [
+        'He said "Wait a sec."', "3 people came.",
+    ]
+    # A capital P is still an initial.
+    assert sentences("P. Smith came. Ok.") == ["P. Smith came.", "Ok."]
 
 
 def test_setext_headings_become_chapters():
