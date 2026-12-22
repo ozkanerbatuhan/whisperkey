@@ -28,6 +28,7 @@ import numpy as np
 import sounddevice as sd
 
 from . import commands
+from .streams import streams
 
 RATE = 16000
 FRAME = RATE // 100                 # 10 ms, what the canceller wants
@@ -144,10 +145,10 @@ class Listener:
         apm = rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True,
                                         noise_suppression=True, auto_gain_control=True)
         try:
-            self._stream = sd.InputStream(samplerate=RATE, channels=1, dtype="int16",
-                                          blocksize=FRAME, device=self.device,
-                                          callback=self._callback)
-            self._stream.start()
+            self._stream = streams.start(
+                sd.InputStream, samplerate=RATE, channels=1, dtype="int16",
+                blocksize=FRAME, device=self.device, callback=self._callback,
+            )
         except Exception as exc:
             print(f"[warning] voice commands off - microphone did not open: {exc}")
             self._running = False
@@ -232,8 +233,7 @@ class Listener:
                 self._peak_rms = 0.0
 
         try:
-            self._stream.stop()
-            self._stream.close()
+            streams.close(self._stream)
         except Exception:
             pass
 

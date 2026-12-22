@@ -52,6 +52,15 @@ def app(app_module):
     return instance
 
 
+def test_recording_overlay_clears_missing_mic_warning(app):
+    app.recorder = SimpleNamespace(using_default=True)
+    app._show_recording("listening")
+    assert app._show.call_args.args[0] == "mic missing - using default"
+    app.recorder.using_default = False
+    app._show_recording("listening")
+    assert app._show.call_args.args[0] == "listening"
+
+
 def run_worker(app, send=False):
     app.jobs.put((object(), False, True, send))
     app.jobs.put((None, False, False, False))
