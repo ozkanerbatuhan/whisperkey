@@ -112,7 +112,7 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
 
     from .engine import Engine
     from .reading import apply_replacements, drop_hallucinations
-    from .subtitles import format_subtitles
+    from .subtitles import build_cues, format_subtitles
 
     out = sys.stdout
     succeeded = False
@@ -129,13 +129,16 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
                 for path in matches:
                     try:
                         output = _subtitle_path(Path(path), fmt, force) if fmt else None
-                        result = engine.transcribe(_load_mono(path, cfg.samplerate), language)
+                        result = engine.transcribe(
+                            _load_mono(path, cfg.samplerate), language, word_timestamps=fmt is not None,
+                        )
                         text = result.text
                         if not raw:
                             text = apply_replacements(drop_hallucinations(text), cfg.replacements)
                         line = {"file": path, "text": text, "language": result.language}
                         if output is not None:
-                            _write_subtitles(output, format_subtitles(result.segments, fmt), force)
+                            cues = build_cues(result.segments, result.words, result.audio_sec)
+                            _write_subtitles(output, format_subtitles(cues, fmt), force)
                             line["output"] = str(output)
                         succeeded = True
                     except Exception as exc:  # one bad file must not stop the batch

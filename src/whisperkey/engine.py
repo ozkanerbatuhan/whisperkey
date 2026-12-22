@@ -27,6 +27,7 @@ class Result:
     audio_sec: float
     elapsed: float
     segments: list[tuple[float, float, str]] = field(default_factory=list)
+    words: list[list[tuple[float, float, str]]] = field(default_factory=list)
 
 
 def _enable_cuda_dlls() -> None:
@@ -198,7 +199,8 @@ class Engine:
 
     # -- transcription
 
-    def transcribe(self, audio, language: str | None = None) -> Result:
+    def transcribe(self, audio, language: str | None = None, *,
+                   word_timestamps: bool = False) -> Result:
         lang = language if language is not None else self.cfg.language
         lang = None if lang == "auto" else lang
         audio_sec = len(audio) / self.cfg.samplerate
@@ -207,7 +209,7 @@ class Engine:
             t0 = time.time()
             while True:
                 try:
-                    segments, info = self._decode(audio, lang)
+                    segments, info = self._decode(audio, lang, word_timestamps=word_timestamps)
                 except Exception as exc:
                     if self._device != "cuda" or not _cuda_error(exc):
                         raise
@@ -218,30 +220,36 @@ class Engine:
                         self._fall_back(exc)
                         device, compute = "cpu", "int8"
                 else:
-                    return self._result(segments, info, audio_sec, t0)
+                    return self._result(segments, info, audio_sec, t0, word_timestamps=word_timestamps)
 
                 # Leave the exception handler before freeing the failed model,
                 # so the traceback cannot keep the transcription alive.
                 self.unload()
                 self._load_backend(device, compute)
 
-    def _decode(self, audio, lang):
+    def _decode(self, audio, lang, *, word_timestamps):
         segments, info = self._model.transcribe(
             audio,
             language=lang,
             beam_size=self.cfg.beam_size,
             vad_filter=self.cfg.vad,
             condition_on_previous_text=False,
+            word_timestamps=word_timestamps,
             initial_prompt=self.cfg.initial_prompt or None,
         )
         # CUDA errors can surface only when faster-whisper's generator is consumed.
-        return [(s.start, s.end, s.text) for s in segments], info
+        return list(segments), info
 
-    def _result(self, segments, info, audio_sec, t0) -> Result:
+    def _result(self, segments, info, audio_sec, t0, *, word_timestamps) -> Result:
         self._last_use = time.time()
+        words = [
+            [(word.start, word.end, word.word) for word in (segment.words or [])]
+            for segment in segments
+        ] if word_timestamps else []
         return Result(
-            text="".join(text for _, _, text in segments).strip(),
-            segments=segments,
+            text="".join(segment.text for segment in segments).strip(),
+            segments=[(segment.start, segment.end, segment.text) for segment in segments],
+            words=words,
             language=getattr(info, "language", "?") or "?",
             audio_sec=audio_sec,
             elapsed=time.time() - t0,
