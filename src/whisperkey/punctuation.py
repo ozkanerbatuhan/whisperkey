@@ -42,6 +42,7 @@ def spoken_punctuation(text: str, language: str) -> str:
             while start < len(text) and text[start] in " \t":
                 start += 1
         else:
-            before = before.rstrip(".,")
+            # The spoken mark wins over the one Whisper chose: "Really? Question mark." has one "?".
+            before = before.rstrip(".,!?")
         parts.extend((before, mark))
     return "".join(parts) + text[start:]

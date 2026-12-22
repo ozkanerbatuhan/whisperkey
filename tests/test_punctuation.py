@@ -9,9 +9,11 @@ from whisperkey.punctuation import spoken_punctuation  # noqa: E402
 def test_marks_replace_automatic_punctuation():
     assert spoken_punctuation("Hello, comma. Next full stop.", "en") == "Hello, Next."
     assert spoken_punctuation("Really. Question mark?", "en") == "Really?"
+    assert spoken_punctuation("Really? Question mark.", "en") == "Really?"
     assert spoken_punctuation("Done period", "en") == "Done."
     assert spoken_punctuation("Merhaba, VİRGÜL. Son nokta.", "tr") == "Merhaba, Son."
     assert spoken_punctuation("Nasıl soru işareti", "tr") == "Nasıl?"
+    assert spoken_punctuation("Bugün nasılsın? Soru işareti. Yeni satır. İyiyim! Nokta.", "tr") == "Bugün nasılsın?\nİyiyim."
 
 
 def test_breaks_preserve_sentence_endings():
