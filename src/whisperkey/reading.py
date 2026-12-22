@@ -184,10 +184,16 @@ def clean(text: str) -> str:
         else:
             emphasis = rf"(?<![\w{marker}])({marker}{{1,3}})(?!\s)([^{marker}\n]+?)(?<!\s)\1(?![\w{marker}])"
         text = re.sub(emphasis, r"\2", text)
-    text = re.sub(r"(?<![\w=])==(?!\s)([^=\n]+?)(?<!\s)==(?![\w=])", r"\1", text)
+    # A doubled equals sign followed by ">" is part of an arrow, not a highlight.
+    text = re.sub(r"(?<![\w=])==(?![\s>])([^=\n]+?)(?<!\s)==(?![\w=>])", r"\1", text)
     # Subscripts and superscripts can sit inside a word (H~2~O).
     text = re.sub(r"(?<![~^])([~^])(\w+)\1(?![~^])", r"\2", text)
-    text = re.sub(r"\s*(→|->|=>)\s*", ", ", text)
+    # Match both arrowheads before shorter right-pointing suffixes. A left-only
+    # ASCII arrow needs token boundaries to avoid altering comparisons like x<-5.
+    text = re.sub(
+        r"\s*(?:<(?:-+|=+)>|(?:-+|=+)>|[→←↔⇐⇒⇔]|(?<!\S)<(?:-+|={2,})(?!\S))\s*",
+        ", ", text,
+    )
     if escaped:
         text = re.sub(
             rf"{open_tok}(\d+){close_tok}",
