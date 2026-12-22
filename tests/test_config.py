@@ -257,3 +257,31 @@ def test_invalid_replacements_keep_other_settings(config_cls, tmp_path):
         cfg = config_cls.load()
         assert cfg.replacements == {}
         assert cfg.beam_size == 3
+
+
+@pytest.mark.parametrize("key,value", [
+    ("device", "gpu"), ("compute_type", "fp16"), ("output_target", "unknown"),
+    ("paste_keys", ""), ("paste_keys", "  "), ("language_cycle", ["en", 2]),
+    ("language_cycle", [""]), ("language_cycle", ["tr", " "]),
+])
+def test_invalid_choice_or_blank_setting_warns_and_keeps_default(
+    config_cls, tmp_path, capsys, key, value
+):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({key: value, "beam_size": 3}), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(beam_size=3)
+    assert f"[warning] {key}" in capsys.readouterr().out
+
+
+def test_load_normalizes_only_fixed_choices(config_cls, tmp_path, capsys):
+    values = {
+        "device": "CUDA", "compute_type": "Int8_Float16", "output_target": "Claude",
+        "model": "Local/Custom", "language": "pt-BR", "language_cycle": ["auto", "pt-BR"],
+        "paste_keys": "ctrl+shift+v",
+    }
+    (tmp_path / "config.json").write_text(json.dumps(values), encoding="utf-8")
+
+    values.update(device="cuda", compute_type="int8_float16", output_target="claude")
+    assert config_cls.load() == config_cls(**values)
+    assert not capsys.readouterr().out

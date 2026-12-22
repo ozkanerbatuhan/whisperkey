@@ -9,14 +9,12 @@ from tkinter import ttk
 
 from .. import commands
 from ..audio import list_devices
-from ..config import TTS_SPEED_MAX, TTS_SPEED_MIN, check_number
+from ..config import COMPUTE, DEVICES, TTS_SPEED_MAX, TTS_SPEED_MIN, check_number
 from ..hotkeys import check_hotkey, conflicts, pretty
 from . import theme as T
 from .keyfield import KeyField
 
 MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
-DEVICES = ["auto", "cuda", "cpu"]
-COMPUTE = ["auto", "int8_float16", "float16", "int8"]
 LANGS = ["auto", "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr",
          "ar", "hi", "zh", "ja", "ko"]
 PASTE = ["ctrl+v", "shift+insert"]
