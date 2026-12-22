@@ -117,7 +117,7 @@ class EngineProxy:
             proc.start()
             child.close()
             try:
-                reply = self._receive(parent)
+                reply = self._receive(parent, starting_proc=proc)
             except (EOFError, OSError) as exc:
                 parent.close()
                 _join_worker(proc)
@@ -138,8 +138,15 @@ class EngineProxy:
             # backend here or a fallback to the CPU passes unnoticed
             print(f"[whisperkey] engine up: {payload} (pid {proc.pid})")
 
-    def _receive(self, conn):
+    def _receive(self, conn, *, starting_proc=None):
         while True:
+            # On Windows the startup pipe can stay open even after the child exits.
+            while starting_proc is not None and not conn.poll(0.1):
+                if not starting_proc.is_alive():
+                    # The child may have sent an error just before it exited.
+                    if not conn.poll():
+                        raise EOFError("engine exited before sending a reply")
+                    break
             reply = conn.recv()
             if reply[0] == "state":
                 _, kind, message = reply

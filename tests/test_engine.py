@@ -343,3 +343,38 @@ def test_word_timestamps_are_opt_in(engine, monkeypatch):
     assert model.transcribe.call_args.kwargs["word_timestamps"] is True
     assert result.text == "Hello."
     assert result.words == [[(0.25, 0.75, " Hello.")]]
+
+
+@pytest.mark.parametrize("buffered_failure", [False, True])
+def test_start_detects_a_dead_worker_even_when_the_pipe_stays_open(
+    monkeypatch, buffered_failure
+):
+    parent, child = Mock(), Mock()
+    parent.poll.side_effect = [False, buffered_failure]
+    if buffered_failure:
+        parent.recv.return_value = ("fail", "worker import failed")
+    else:
+        parent.recv.side_effect = AssertionError("read would block on an open pipe")
+    proc = Mock(exitcode=7)
+    proc.is_alive.return_value = False
+    monkeypatch.setattr("whisperkey.engine_proc.mp.Pipe", lambda: (parent, child))
+    monkeypatch.setattr("whisperkey.engine_proc.mp.Process", Mock(return_value=proc))
+    proxy = EngineProxy(Config())
+
+    try:
+        message = ("worker import failed" if buffered_failure
+                   else "died while loading the model.*exit code 7")
+        with pytest.raises(RuntimeError, match=message):
+            proxy.start()
+
+        parent.close.assert_called_once_with()
+        child.close.assert_called_once_with()
+        assert not proxy.loaded
+        if not buffered_failure:
+            parent.recv.assert_not_called()
+            proc.join.assert_called_once_with(timeout=2.0)
+            proc.terminate.assert_not_called()
+        else:
+            parent.recv.assert_called_once_with()
+    finally:
+        proxy.close()
