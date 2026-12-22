@@ -310,18 +310,31 @@ def chapters(raw: str) -> list[tuple[str, str]]:
 
 # Whisper invents these on silence: it learned them from subtitle credits and
 # video outros. Only dropped when they are the whole text or its last sentence.
-_SUBSCRIBE_OUTROS = (
+_SENTENCE_OUTROS = (
+    "untertitel der amara.org-community",
+    "sous-titres réalisés par la communauté d'amara.org",
+    "gracias por ver el video",
+    "продолжение следует",
     "please subscribe", "like and subscribe",
     "don't forget to subscribe", "please subscribe to my channel",
 )
+# These markers can also be literal Markdown or parenthetical text.
+_SENTENCE_TAG = re.compile(
+    r"(?:\[\s*silence\s*\]|\[music playing\]|\(upbeat music\)|\*laughs\*)\Z",
+    re.I,
+)
 HALLUCINATIONS = (
-    *_SUBSCRIBE_OUTROS,
+    *_SENTENCE_OUTROS,
     "altyazı m.k.", "altyazı m.k", "abone olmayı unutmayın",
     "izlediğiniz için teşekkürler", "izlediğiniz için teşekkür ederim",
     "thanks for watching", "thank you for watching", "subtitles by the amara.org community",
 )
 _SOUND = r"music|müzik|applause|laughter|laughs|inaudible|silence|noise|alkış|gülüşmeler|sessizlik"
 _AUDIO_TAG = re.compile(rf"(?:\[(?:{_SOUND}|blank_audio)\]|\((?:{_SOUND})\))\Z", re.I)
+
+
+def _sentence_boundary(prefix: str) -> bool:
+    return not prefix.strip() or prefix.rstrip()[-1] in ".!?…"
 
 
 def drop_hallucinations(text: str) -> str:
@@ -332,6 +345,10 @@ def drop_hallucinations(text: str) -> str:
         changed = False
         out = out.rstrip("♪♫ \t\r\n")
         tag = _AUDIO_TAG.search(out)
+        if not tag:
+            marker = _SENTENCE_TAG.search(out)
+            if marker and _sentence_boundary(out[:marker.start()]):
+                tag = marker
         if tag:
             out = out[:tag.start()].rstrip()
             changed = True
@@ -347,7 +364,7 @@ def drop_hallucinations(text: str) -> str:
             ):
                 prefix = out[: len(turkish) - len(h)]
                 # Keep genuine dictation such as "Remember to like and subscribe."
-                if h in _SUBSCRIBE_OUTROS and prefix.strip() and prefix.rstrip()[-1] not in ".!?…":
+                if h in _SENTENCE_OUTROS and not _sentence_boundary(prefix):
                     continue
                 out = prefix.rstrip(" ,;:-")
                 changed = True
