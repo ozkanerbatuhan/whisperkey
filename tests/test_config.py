@@ -34,6 +34,43 @@ def test_invalid_json_uses_defaults(config_cls, tmp_path):
     assert config_cls.load() == config_cls()
 
 
+def test_broken_config_survives_the_next_save(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    original = '{"hotkey": "f7" "language": "fr"}'
+    path.write_text(original, encoding="utf-8")
+
+    settings = config_cls.load()
+    settings.save()
+
+    copy = tmp_path / "config.json.broken"
+    assert copy.read_text(encoding="utf-8") == original
+    assert str(copy) in capsys.readouterr().out
+
+
+def test_broken_config_copy_never_overwrites_an_older_copy(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    original = '{"hotkey": "f7" "language": "fr"}'
+    path.write_text(original, encoding="utf-8")
+    older = tmp_path / "config.json.broken"
+    older.write_text("older copy", encoding="utf-8")
+
+    config_cls.load()
+
+    assert older.read_text(encoding="utf-8") == "older copy"
+    assert (tmp_path / "config.json.broken.1").read_text(encoding="utf-8") == original
+
+
+def test_starting_again_with_the_same_broken_config_makes_one_copy(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text('{"hotkey": "f7" "language": "fr"}', encoding="utf-8")
+
+    for _ in range(3):
+        config_cls.load()
+        assert str(tmp_path / "config.json.broken") in capsys.readouterr().out
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["config.json", "config.json.broken"]
+
+
 @pytest.mark.parametrize("value", [[], "text", None, 1, False])
 def test_non_object_json_warns_and_uses_defaults(config_cls, tmp_path, capsys, value):
     path = tmp_path / "config.json"

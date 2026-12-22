@@ -103,6 +103,37 @@ def check_number(key: str, value: float) -> str | None:
     return f"{key} must be {bound}"
 
 
+def _preserve_broken(path: Path) -> Path | None:
+    """Copy an unreadable config aside so the next save cannot erase it.
+
+    An older copy is never overwritten: the next free numbered name is used,
+    unless that copy already holds the same text (the program was started again
+    before the file was repaired).
+    Returns where the copy is, or None if it could not be made.
+    """
+    try:
+        original = path.read_bytes()
+    except OSError:
+        return None
+    for number in range(1, 1000):
+        suffix = ".broken" if number == 1 else f".broken.{number - 1}"
+        copy = path.with_name(path.name + suffix)
+        try:
+            with copy.open("xb") as target:
+                target.write(original)
+        except FileExistsError:
+            try:
+                if copy.read_bytes() == original:
+                    return copy
+            except OSError:
+                pass  # locked or a folder: leave it and try the next name
+            continue
+        except OSError:
+            return None
+        return copy
+    return None
+
+
 def _voice_phrases(mapping: dict) -> dict[str, list[str]]:
     from .commands import DICTATING_ACTIONS, READING_ACTIONS, WAKE_ACTIONS
 
@@ -214,7 +245,9 @@ class Config:
             if not isinstance(raw, dict):
                 raise ValueError("expected a JSON object")
         except Exception as exc:
-            print(f"[warning] could not read config.json ({exc}); using defaults")
+            copy = _preserve_broken(path)
+            kept = f"; original kept at {copy}" if copy is not None else ""
+            print(f"[warning] could not read config.json ({exc}); using defaults{kept}")
             return cfg
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
