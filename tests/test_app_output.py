@@ -161,3 +161,17 @@ def test_repaste_uses_configured_shortcuts(app_module, app):
     app_module.paste.assert_called_once_with(
         "again", "ctrl+v", True, hotkey="ctrl+f12", lang_key="f4", repaste_key="alt+f6",
     )
+
+
+def test_failed_delivery_does_not_stop_later_dictation(app_module, app):
+    app.cfg.output_target = "paste"
+    app_module.paste.side_effect = [ValueError("unknown paste key"), True]
+    app.jobs.put((object(), False, False, False))
+    app.jobs.put((object(), False, False, False))
+    app.jobs.put((None, False, False, False))
+
+    app._worker()
+
+    app._fail.assert_called_once_with("delivery failed: unknown paste key")
+    app._beep.assert_called_once_with("done")
+    assert app_module.paste.call_count == 2

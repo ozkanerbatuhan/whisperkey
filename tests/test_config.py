@@ -261,7 +261,7 @@ def test_invalid_replacements_keep_other_settings(config_cls, tmp_path):
 
 @pytest.mark.parametrize("key,value", [
     ("device", "gpu"), ("compute_type", "fp16"), ("output_target", "unknown"),
-    ("paste_keys", ""), ("paste_keys", "  "), ("language_cycle", ["en", 2]),
+    ("paste_keys", ""), ("paste_keys", " "), ("paste_keys", "  "), ("language_cycle", ["en", 2]),
     ("language_cycle", [""]), ("language_cycle", ["tr", " "]),
 ])
 def test_invalid_choice_or_blank_setting_warns_and_keeps_default(
@@ -285,3 +285,11 @@ def test_load_normalizes_only_fixed_choices(config_cls, tmp_path, capsys):
     values.update(device="cuda", compute_type="int8_float16", output_target="claude")
     assert config_cls.load() == config_cls(**values)
     assert not capsys.readouterr().out
+
+
+def test_invalid_paste_shortcut_uses_default(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"paste_keys": "ctrl+vv", "beam_size": 3}), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(beam_size=3)
+    assert "[warning] paste_keys" in capsys.readouterr().out
