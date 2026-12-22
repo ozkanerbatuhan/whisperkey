@@ -51,6 +51,14 @@ _NUMERIC_LIMITS = {
     "tap_threshold": (None, inf),
     "min_duration": (None, inf),
     "idle_unload_sec": (0, inf),
+    "samplerate": (None, inf),
+    "overlay_offset": (0, inf),
+    "voice_start_timeout": (None, inf),
+    "voice_max_duration": (None, inf),
+    # 0 keeps its meaning here: no start/rejection limit, or both limits off.
+    "voice_start_limit": (0, inf),
+    "voice_rejection_limit": (0, inf),
+    "voice_limit_window": (0, inf),
 }
 
 
