@@ -1,10 +1,12 @@
 import sys
 from pathlib import Path
+from unittest.mock import Mock, call
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from whisperkey.config import Config  # noqa: E402
 from whisperkey.hotkeys import (  # noqa: E402
+    Hotkeys,
     check_hotkey,
     conflicts,
     copy_only_modifier,
@@ -121,3 +123,44 @@ def test_conflicts_report_each_pair_once():
         "hotkey and tts_key both use f9",
         "repaste_key and tts_key both use f9",
     ]
+
+
+def test_bind_uses_defaults_for_bad_required_keys_and_disables_bad_optional_keys(
+    monkeypatch, capsys
+):
+    cfg = Config(hotkey="f99", lang_key="pagedwn", repaste_key="ctrl+f8",
+                 tts_key="f7", tts_prev_key="f98", tts_next_key="f6")
+    down, up, cancel, language, repaste, read, previous, next_chapter = [Mock() for _ in range(8)]
+    keyboard = Mock()
+    invalid = {"f99", "pagedwn", "f98"}
+
+    def parse(shortcut):
+        if shortcut in invalid:
+            raise ValueError(f"unknown key: {shortcut}")
+        return (((1,),),)
+
+    def bind_key(key, callback, *, suppress):
+        parse(key)
+
+    keyboard.parse_hotkey.side_effect = parse
+    keyboard.on_press_key.side_effect = bind_key
+    keyboard.on_release_key.side_effect = bind_key
+    keyboard.add_hotkey.side_effect = bind_key
+    monkeypatch.setattr("whisperkey.hotkeys.keyboard", keyboard)
+    keys = Hotkeys(cfg, down, up, cancel, language, repaste, lambda: {
+        cfg.tts_key: read, cfg.tts_prev_key: previous, cfg.tts_next_key: next_chapter,
+    })
+
+    keys.bind()
+
+    assert cfg.hotkey == "f9"
+    keyboard.on_press_key.assert_any_call("f9", keys._down_guard, suppress=True)
+    assert keyboard.on_press_key.call_args.args[0] == "esc"
+    assert keyboard.on_press_key.call_args.kwargs == {"suppress": False}
+    assert keyboard.add_hotkey.call_args_list == [
+        call("f10", language, suppress=True), call("ctrl+f8", repaste, suppress=True),
+        call("f7", read, suppress=True), call("f6", next_chapter, suppress=True),
+    ]
+    assert cfg.tts_prev_key == ""
+    warnings = capsys.readouterr().out
+    assert all(f"[warning] {name}" in warnings for name in ("hotkey", "lang_key", "tts_prev_key"))

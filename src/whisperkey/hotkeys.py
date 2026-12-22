@@ -10,6 +10,8 @@ import threading
 
 import keyboard
 
+from .config import Config
+
 # Modifiers are always written in this order in a combination; the keyboard
 # library expects the "ctrl+shift+f9" form and will not match an inconsistent one.
 MODIFIERS = ("ctrl", "alt", "shift", "windows")
@@ -218,12 +220,29 @@ class Hotkeys:
         except Exception:
             return not mods
 
+    def _validate_bindings(self) -> None:
+        defaults = Config()
+        for name in ("hotkey", "lang_key", "repaste_key", "tts_key", "tts_prev_key", "tts_next_key"):
+            shortcut = getattr(self.cfg, name)
+            default = getattr(defaults, name)
+            if not shortcut and not default:
+                continue
+            try:
+                steps = keyboard.parse_hotkey(shortcut)
+                if name == "hotkey" and (len(steps) != 1 or not split_hotkey(shortcut)[1]):
+                    raise ValueError("expected one chord with a main key")
+            except ValueError:
+                fallback = f"using {default!r}" if default else "disabled"
+                print(f"[warning] {name} is invalid ({shortcut!r}); {fallback}")
+                setattr(self.cfg, name, default)
+
     def bind(self) -> None:
         if self._bound:
             return
+        self._validate_bindings()
         # The talk key needs both press and release; add_hotkey gives only one
         # of them. So the main key gets a hook and modifiers are checked by hand.
-        mods, main = split_hotkey(self.cfg.hotkey)
+        _, main = split_hotkey(self.cfg.hotkey)
         keyboard.on_press_key(main, self._down_guard, suppress=True)
         keyboard.on_release_key(main, lambda e: self._on_up(), suppress=True)
         keyboard.add_hotkey(self.cfg.lang_key, self._on_lang, suppress=True)
