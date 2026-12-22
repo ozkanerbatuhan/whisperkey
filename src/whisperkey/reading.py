@@ -110,6 +110,11 @@ def clean(text: str) -> str:
     # An angle-bracket autolink carries a scheme, so the tag rule ignores it
     # and the URL rule would leave the closing ">" behind: drop the whole link.
     text = re.sub(r"<(?:https?://|mailto:)[^>\s]+>", " ", text, flags=re.I)
+    # A path in angle brackets can look like a tag (<a b.md>, <my file.md>).
+    # Unwrap the link before the tag rule deletes the path and leaves [text]().
+    angle_dest = r"<[^<>\n]*>"
+    text = re.sub(r"!\[([^\]]*)\]\(" + angle_dest + r"\)", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\(" + angle_dest + r"\)", r"\1", text)
     # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
     # Block boundaries separate words, but inline markup can split a single word.
     text = re.sub(
