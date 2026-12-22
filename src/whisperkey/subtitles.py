@@ -2,6 +2,56 @@
 
 from html import escape
 
+MAX_CUE_SECONDS = 7
+MAX_CUE_CHARS = 84
+PAUSE_SECONDS = 1
+SENTENCE_END = (".", "!", "?", "。", "！", "？")
+
+
+def _word_cues(words):
+    start = end = 0.0
+    text = ""
+    for first, last, word in words:
+        if not word.strip():
+            continue
+        if text and (
+            text.rstrip().rstrip("”’\"')]").endswith(SENTENCE_END)
+            or first - end >= PAUSE_SECONDS
+            or last - start > MAX_CUE_SECONDS
+            or len((text + word).strip()) > MAX_CUE_CHARS
+        ):
+            yield start, end, text
+            text = ""
+        if not text:
+            start = first
+        text += word
+        end = last
+    if text:
+        yield start, end, text
+
+
+def build_cues(segments, word_groups, audio_sec: float):
+    """Split on words across model segments, retaining segments without word timings."""
+    cues = []
+    words = []
+    for index, segment in enumerate(segments):
+        group = word_groups[index] if index < len(word_groups) else []
+        if group:
+            words.extend(group)
+        else:
+            cues.extend(_word_cues(words))
+            words.clear()
+            cues.append(segment)
+    cues.extend(_word_cues(words))
+    # Model timestamps sometimes extend beyond the audio. Keep the text while leaving
+    # room for the formatter's minimum one-millisecond cue.
+    if audio_sec <= 0:
+        return []
+    return [
+        (min(start, max(0.0, audio_sec - 0.001)), min(end, audio_sec), text)
+        for start, end, text in cues
+    ]
+
 
 def _timestamp(ms: int, separator: str) -> str:
     seconds, millis = divmod(ms, 1000)

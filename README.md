@@ -360,9 +360,11 @@ meeting recorder, uses it as its Whisper backend.
 
 For subtitles, run `whisperkey --transcribe --format srt talk.wav` or use
 `--format vtt`. This writes `talk.srt` or `talk.vtt` beside the recording and
-adds an `output` path to the JSON line. Cues use the original model segments
-before text cleanup. An existing subtitle file produces an error for that
-recording unless you pass `--force`. The rest of the batch continues.
+adds an `output` path to the JSON line. Cues use word timestamps before text
+cleanup, splitting at sentence endings, pauses, and length limits. Segments
+without word timestamps keep their original boundaries. An existing subtitle
+file produces an error for that recording unless you pass `--force`. The rest
+of the batch continues.
 
 Installed as a package (`pip install -e .`), the same commands are available as
 `whisperkey`, `whisperkey --devices`, and so on.

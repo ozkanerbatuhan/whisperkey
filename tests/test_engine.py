@@ -326,3 +326,20 @@ def test_worker_reports_lower_precision_after_transcription(engine, monkeypatch)
     assert replies[2][:3] == ("ok", "hello", "en")
     assert replies[2][-1] == [(0.1, 0.9, " hello ")]
     assert len(replies) == 3
+
+
+def test_word_timestamps_are_opt_in(engine, monkeypatch):
+    segment = SimpleNamespace(
+        start=0.0, end=1.0, text=" Hello.",
+        words=[SimpleNamespace(start=0.25, end=0.75, word=" Hello.")],
+    )
+    model = Mock()
+    model.transcribe.return_value = ([segment], SimpleNamespace(language="en"))
+    engine._model = model
+    monkeypatch.setattr(engine, "load", Mock())
+    assert engine.transcribe([0]).words == []
+    assert model.transcribe.call_args.kwargs["word_timestamps"] is False
+    result = engine.transcribe([0], word_timestamps=True)
+    assert model.transcribe.call_args.kwargs["word_timestamps"] is True
+    assert result.text == "Hello."
+    assert result.words == [[(0.25, 0.75, " Hello.")]]

@@ -16,9 +16,9 @@ class FakeEngine:
     def __init__(self, cfg):
         print("[whisperkey] model ready: fake")
 
-    def transcribe(self, audio, language=None):
+    def transcribe(self, audio, language=None, *, word_timestamps=False):
         return SimpleNamespace(text=f"said {audio}", language=language or "en",
-                               audio_sec=1.0, elapsed=0.1, segments=[(0.25, 1.0, " Hello")])
+                               audio_sec=1.0, elapsed=0.1, segments=[(0.25, 1.0, " Hello")], words=[])
 
     def close(self):
         print("[whisperkey] model released")
@@ -30,7 +30,7 @@ def _run(monkeypatch, capsys, argv, *, transcript=None, replacements=None):
         lambda cls: cls(replacements=replacements or {})
     ))
     if transcript is not None:
-        monkeypatch.setattr(FakeEngine, "transcribe", lambda self, audio, language=None:
+        monkeypatch.setattr(FakeEngine, "transcribe", lambda self, audio, language=None, **kwargs:
                             SimpleNamespace(text=transcript, language=language or "en"))
 
     def load(path, rate):
@@ -257,3 +257,36 @@ def test_force_cannot_replace_input(tmp_path, monkeypatch, capsys):
     code, out, _ = _run(monkeypatch, capsys, ["--transcribe", "--format", "srt", "--force", "talk.srt"])
     assert code == 1 and "error" in json.loads(out)
     assert source.read_bytes() == b"recording"
+
+
+@pytest.mark.parametrize("fmt", [None, "srt", "vtt"])
+def test_subtitle_mode_requests_word_timestamps_and_uses_them(
+    fmt, tmp_path, monkeypatch, capsys
+):
+    seen = []
+
+    def transcribe(self, audio, language=None, *, word_timestamps=False):
+        seen.append(word_timestamps)
+        return SimpleNamespace(
+            text="First. Second.", language="en", audio_sec=5.0,
+            segments=[(0, 5.5, "First. Second.")],
+            words=[[(0.1, 0.6, "First."), (1.8, 5.5, " Second.")]],
+        )
+
+    source = tmp_path / "speech.wav"
+    monkeypatch.setattr(FakeEngine, "transcribe", transcribe)
+    args = ["--transcribe", str(source)]
+    if fmt:
+        args += ["--format", fmt]
+
+    code, out, _ = _run(monkeypatch, capsys, args)
+
+    assert code == 0
+    assert seen == [fmt is not None]
+    assert json.loads(out)["text"] == "First. Second."
+    if fmt:
+        subtitles = source.with_suffix(f".{fmt}").read_text(encoding="utf-8")
+        sep = "," if fmt == "srt" else "."
+        assert subtitles.count("-->") == 2
+        assert f"00:00:00{sep}100 --> 00:00:00{sep}600\nFirst." in subtitles
+        assert f"00:00:01{sep}800 --> 00:00:05{sep}000\nSecond." in subtitles
