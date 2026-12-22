@@ -288,6 +288,39 @@ def test_whisper_outro_is_dropped():
     assert drop_hallucinations("altyazıyı açar mısın") == "altyazıyı açar mısın"
 
 
+def test_multilingual_outros_only_remove_complete_final_sentences():
+    from whisperkey.reading import drop_hallucinations
+
+    for phrase in (
+        "Untertitel der Amara.org-Community",
+        "Sous-titres réalisés par la communauté d'Amara.org",
+        "Gracias por ver el video",
+        "Продолжение следует...",
+    ):
+        assert drop_hallucinations(phrase) == ""
+        assert drop_hallucinations(f"Done. {phrase.upper()}") == "Done."
+        assert drop_hallucinations(f"{phrase}. Next.") == f"{phrase}. Next."
+
+    for text in (
+        "Wir lesen die Untertitel der Amara.org-Community.",
+        "Je lis les sous-titres réalisés par la communauté d'Amara.org.",
+        "El mensaje dice gracias por ver el video.",
+        "Он сказал, что продолжение следует...",
+    ):
+        assert drop_hallucinations(text) == text
+
+
+def test_extra_audio_markers_preserve_literal_dictation():
+    from whisperkey.reading import drop_hallucinations
+
+    for tag in ("[ Silence ]", "(upbeat music)", "*laughs*", "[Music playing]"):
+        assert drop_hallucinations(tag) == ""
+        assert drop_hallucinations(f"Done! {tag}") == "Done!"
+        assert drop_hallucinations(f"Type {tag}") == f"Type {tag}"
+        assert drop_hallucinations(f"{tag} here") == f"{tag} here"
+    assert drop_hallucinations("Done! Gracias por ver el video. *laughs*") == "Done!"
+
+
 def test_english_subscribe_outros_are_dropped_only_as_final_sentences():
     from whisperkey.reading import drop_hallucinations
 
