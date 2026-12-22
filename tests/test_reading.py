@@ -176,6 +176,15 @@ def test_clean_keeps_list_continuations_and_nested_lists_after_blank_lines():
     )
 
 
+def test_chapters_keep_list_continuations_after_blank_lines():
+    # Without headings every paragraph is a chapter of its own.
+    got = chapters("- item one\n\n    continued paragraph\n- two")
+    assert [s for _, body in got for s in sentences(body)] == ["item one", "continued paragraph", "two"]
+    # The label is cut off, so the body no longer starts with a list marker.
+    got = chapters("- **Install:** Run it.\n\n    Then restart.\n\n        x = 1\n")
+    assert [(t, sentences(b)) for t, b in got] == [("Install", ["Run it.", "Then restart."])]
+
+
 def test_chapters_drop_indented_code_blocks():
     got = chapters("Intro text.\n\n    x = 1\n    y = 2\n\n## Real\nbody")
     assert [t for t, _ in got] == ["Intro text.", "Real"]

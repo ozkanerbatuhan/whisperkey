@@ -117,8 +117,11 @@ def _strip_quotes(text: str) -> str:
 
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, tables, links and markup."""
-    text = _without_fences(text)
-    text = _drop_indented_code(text)
+    return _clean_markup(_drop_indented_code(_without_fences(text)))
+
+
+def _clean_markup(text: str) -> str:
+    """`clean()` for text whose code blocks are already gone."""
     text = _drop_setext_underlines(text)
     text = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("|"))
     # Strip closing hashes before inline markup or entities can expose literal hashes.
@@ -330,7 +333,9 @@ def chapters(raw: str) -> list[tuple[str, str]]:
         out = [["", p] for p in re.split(r"\n\s*\n", raw)]
     result = []
     for title, body in out:
-        body = clean(body)
+        # Code is gone from `raw`. A second pass would not see the list item above
+        # an indented paragraph and would drop it.
+        body = _clean_markup(body)
         if not sentences(body) and not title:
             continue
         if not title:
