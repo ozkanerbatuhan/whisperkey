@@ -31,6 +31,7 @@ from .listener import Listener
 from .model_download import DownloadError
 from .paster import copy_only as clip_only
 from .paster import paste
+from .punctuation import spoken_punctuation
 from .reading import apply_replacements, drop_hallucinations
 from .sounds import Sounds
 from .speaker import Speaker
@@ -520,6 +521,8 @@ class App:
             if self.listener is not None:
                 # the closing "Dayı tamam" is heard by Whisper too
                 result.text = drop_hallucinations(commands.strip_tail(result.text))
+            if self.cfg.spoken_punctuation:
+                result.text = spoken_punctuation(result.text, result.language)
             result.text = apply_replacements(result.text, self.cfg.replacements)
             if not result.text:
                 print(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")

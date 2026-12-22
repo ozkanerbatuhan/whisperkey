@@ -241,3 +241,31 @@ def test_failed_delivery_does_not_stop_later_dictation(app_module, app):
     app._fail.assert_called_once_with("delivery failed: unknown paste key")
     app._beep.assert_called_once_with("done")
     assert app_module.paste.call_count == 2
+
+
+def test_spoken_punctuation_is_opt_in_and_uses_transcript_language(app_module, app):
+    app.cfg.output_target = "paste"
+    app.cfg.voice_target = ""
+    result = app.engine.transcribe.return_value
+    result.language = "tr"
+    result.text = "Merhaba, virgül. Dünya."
+    run_worker(app)
+    assert app_module.paste.call_args.args[0] == "Merhaba, virgül. Dünya."
+
+    app.cfg.spoken_punctuation = True
+    result.text = "Merhaba, virgül. Dünya. Yeni satır. Son."
+    run_worker(app)
+    assert app.last_text == "Merhaba, Dünya.\nSon."
+    assert app_module.paste.call_args.args[0] == app.last_text
+    app_module.keyboard.send.assert_not_called()
+
+
+def test_spoken_break_does_not_request_console_enter(app_module, app):
+    app.cfg.output_target = "paste"
+    app.cfg.spoken_punctuation = True
+    app_module.console.target.return_value = 123
+    app_module.console.type_into.return_value = True
+    app.engine.transcribe.return_value.text = "First new paragraph. Second."
+    run_worker(app)
+    app_module.console.type_into.assert_called_once_with(123, "First\n\nSecond.", enter=False)
+    app_module.keyboard.send.assert_not_called()

@@ -103,6 +103,7 @@ class Config:
     beam_size: int = 1
     vad: bool = True
     initial_prompt: str = DEFAULT_PROMPT
+    spoken_punctuation: bool = False
     replacements: dict[str, str] = field(default_factory=dict)
 
     # memory
