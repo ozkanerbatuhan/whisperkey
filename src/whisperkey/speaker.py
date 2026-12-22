@@ -24,9 +24,10 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 
+from .config import TTS_SPEED_MAX, TTS_SPEED_MIN
 from .reading import chapters, sentences
 
-SPEED_MIN, SPEED_MAX, SPEED_STEP = 0.8, 2.5, 0.1
+SPEED_MIN, SPEED_MAX, SPEED_STEP = TTS_SPEED_MIN, TTS_SPEED_MAX, 0.1
 SECONDS_PER_CHAR = 0.065        # rough estimate at 1x until a sentence is rendered
 
 
@@ -35,7 +36,9 @@ class Speaker:
                  device: str | None = None):
         self.voice_path = voice_path
         self.source = Path(source).expanduser()
-        self.speed = speed
+        # Clamp here too, not only in set_speed(): a hand-edited config value
+        # must not read outside the range until the first speed key press.
+        self.speed = round(max(SPEED_MIN, min(SPEED_MAX, speed)), 2)
         self.device = device
         self._voice = None
         self._load_lock = threading.Lock()

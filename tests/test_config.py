@@ -7,7 +7,7 @@ import pytest
 
 
 @pytest.fixture
-def config_cls(tmp_path, monkeypatch):
+def config_module(tmp_path, monkeypatch):
     with monkeypatch.context() as patch:
         patch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
         patch.setenv("WHISPERKEY_HOME", str(tmp_path))
@@ -16,8 +16,13 @@ def config_cls(tmp_path, monkeypatch):
         # load and save bind their default paths when the class is defined.
         importlib.reload(config)
         assert config.CONFIG_PATH == tmp_path / "config.json"
-        yield config.Config
+        yield config
     importlib.reload(config)
+
+
+@pytest.fixture
+def config_cls(config_module):
+    return config_module.Config
 
 
 def test_missing_file_uses_defaults(config_cls):
@@ -75,7 +80,9 @@ def test_wrong_type_does_not_discard_other_settings(config_cls, tmp_path):
         ("sound_volume", -0.1),
         ("sound_volume", 1.1),
         ("tts_speed", 0),
-        ("tts_speed", 4.1),
+        ("tts_speed", 0.7),
+        ("tts_speed", 2.6),
+        ("tts_speed", 3.5),
         ("beam_size", 0),
         ("voice_silence", 0),
         ("double_tap", -1),
@@ -106,13 +113,49 @@ def test_out_of_range_setting_warns_and_keeps_default(config_cls, tmp_path, caps
 
 
 @pytest.mark.parametrize("volume", [0, 1])
-def test_numeric_range_boundaries_are_accepted(config_cls, tmp_path, capsys, volume):
+@pytest.mark.parametrize("speed", [0.8, 2.5])
+def test_numeric_range_boundaries_are_accepted(config_cls, tmp_path, capsys, volume, speed):
     path = tmp_path / "config.json"
-    values = {"sound_volume": volume, "tts_speed": 4, "beam_size": 1, "idle_unload_sec": 0}
+    values = {"sound_volume": volume, "tts_speed": speed, "beam_size": 1, "idle_unload_sec": 0}
     path.write_text(json.dumps(values), encoding="utf-8")
 
     assert config_cls.load() == config_cls(**values)
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("idle_unload_sec", 0),
+        ("idle_unload_sec", 300),
+        ("tap_threshold", 0.4),
+        ("tts_speed", 0.8),
+        ("tts_speed", 2.5),
+        ("voice_silence", 2.5),
+        ("overlay_offset", 90),
+        ("language", "fr"),  # not numeric at all
+    ],
+)
+def test_check_number_accepts_in_range_values(config_module, key, value):
+    assert config_module.check_number(key, value) is None
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("idle_unload_sec", -5, "idle_unload_sec must be at least 0"),
+        ("tap_threshold", 0, "tap_threshold must be above 0"),
+        ("voice_silence", -1, "voice_silence must be above 0"),
+        ("tts_speed", 0.7, "tts_speed must be between 0.8 and 2.5"),
+        ("tts_speed", 3.5, "tts_speed must be between 0.8 and 2.5"),
+        ("sound_volume", 1.1, "sound_volume must be between 0 and 1"),
+        ("tts_speed", float("nan"), "tts_speed must be between 0.8 and 2.5"),
+        ("tap_threshold", float("inf"), "tap_threshold must be above 0"),
+    ],
+)
+def test_check_number_rejects_out_of_range_values(config_module, key, value, message):
+    # The Settings window shows this message and does not save.
+    assert config_module.check_number(key, value) == message
 
 
 def test_zero_is_kept_where_it_means_off_or_unlimited(config_cls, tmp_path, capsys):
