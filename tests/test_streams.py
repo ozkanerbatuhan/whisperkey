@@ -58,3 +58,15 @@ def test_refresh_waits_for_other_stream_to_close(backend, factory):
     streams.close(other)
     streams.record(backend, resolve, "Buds")
     backend._initialize.assert_called_once_with()
+
+
+def test_finished_stream_does_not_block_the_refresh(backend):
+    streams = Streams()
+    finished = streams.start(backend.OutputStream)
+    finished.active = False
+    _, fallback = streams.record(backend, Mock(side_effect=[None, 3]), "Buds")
+    assert not fallback
+    backend._initialize.assert_called_once_with()
+    # Its owner closes it later, which must not reach PortAudio again.
+    streams.close(finished)
+    finished.close.assert_called_once_with()

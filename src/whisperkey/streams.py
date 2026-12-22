@@ -21,6 +21,8 @@ class Streams:
 
     def close(self, stream):
         with self.lock:
+            if stream not in self._open:
+                return              # closing a PortAudio stream twice is not safe
             try:
                 stream.stop()
             finally:
@@ -38,6 +40,9 @@ class Streams:
                 except backend.PortAudioError:
                     if self._open:
                         raise
+            # Read aloud leaves its stream open when the text ends by itself.
+            for stream in [s for s in self._open if not s.active]:
+                self.close(stream)
             if not self._open:
                 backend._terminate()
                 backend._initialize()
