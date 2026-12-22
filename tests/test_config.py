@@ -60,6 +60,17 @@ def test_broken_config_copy_never_overwrites_an_older_copy(config_cls, tmp_path)
     assert (tmp_path / "config.json.broken.1").read_text(encoding="utf-8") == original
 
 
+def test_starting_again_with_the_same_broken_config_makes_one_copy(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text('{"hotkey": "f7" "language": "fr"}', encoding="utf-8")
+
+    for _ in range(3):
+        config_cls.load()
+        assert str(tmp_path / "config.json.broken") in capsys.readouterr().out
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["config.json", "config.json.broken"]
+
+
 @pytest.mark.parametrize("value", [[], "text", None, 1, False])
 def test_non_object_json_warns_and_uses_defaults(config_cls, tmp_path, capsys, value):
     path = tmp_path / "config.json"
@@ -319,3 +330,29 @@ def test_invalid_paste_shortcut_uses_default(config_cls, tmp_path, capsys):
 
     assert config_cls.load() == config_cls(beam_size=3)
     assert "[warning] paste_keys" in capsys.readouterr().out
+
+
+def test_single_voice_phrase_round_trips_as_one_item(config_cls, tmp_path, capsys):
+    phrases = {"dictate": "hey there", "pause": ["wait", "hold on"], "send": []}
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"voice_phrases": phrases}), encoding="utf-8")
+
+    cfg = config_cls.load()
+    assert cfg.voice_phrases == {**phrases, "dictate": ["hey there"]}
+    assert not capsys.readouterr().out
+    cfg.save()
+    assert json.loads(path.read_text(encoding="utf-8"))["voice_phrases"] == cfg.voice_phrases
+
+
+def test_invalid_voice_overrides_warn_without_losing_valid_actions(config_cls, tmp_path, capsys):
+    phrases = {"listen": "hey", "next": None, "read": ["ok", 3], "pause": " ", "done": "finish"}
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"voice_phrases": phrases, "beam_size": 3}), encoding="utf-8")
+
+    cfg = config_cls.load()
+    assert cfg.voice_phrases == {"listen": ["hey"], "done": ["finish"]}
+    assert cfg.beam_size == 3
+    warnings = capsys.readouterr().out
+    assert "unknown action 'listen'" in warnings
+    for action in ("next", "read", "pause"):
+        assert f"for {action}" in warnings

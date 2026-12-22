@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from math import inf
@@ -97,21 +96,53 @@ def check_number(key: str, value: float) -> str | None:
 def _preserve_broken(path: Path) -> Path | None:
     """Copy an unreadable config aside so the next save cannot erase it.
 
-    An older copy is never overwritten: the next free numbered name is used.
-    Returns where the copy went, or None if it could not be made.
+    An older copy is never overwritten: the next free numbered name is used,
+    unless that copy already holds the same text (the program was started again
+    before the file was repaired).
+    Returns where the copy is, or None if it could not be made.
     """
+    try:
+        original = path.read_bytes()
+    except OSError:
+        return None
     for number in range(1, 1000):
         suffix = ".broken" if number == 1 else f".broken.{number - 1}"
         copy = path.with_name(path.name + suffix)
         try:
-            with path.open("rb") as source, copy.open("xb") as target:
-                shutil.copyfileobj(source, target)
+            with copy.open("xb") as target:
+                target.write(original)
         except FileExistsError:
+            try:
+                if copy.read_bytes() == original:
+                    return copy
+            except OSError:
+                pass  # locked or a folder: leave it and try the next name
             continue
         except OSError:
             return None
         return copy
     return None
+
+
+def _voice_phrases(mapping: dict) -> dict[str, list[str]]:
+    from .commands import DICTATING_ACTIONS, READING_ACTIONS, WAKE_ACTIONS
+
+    actions = WAKE_ACTIONS + READING_ACTIONS + DICTATING_ACTIONS
+    phrases = {}
+    for action, items in mapping.items():
+        if action not in actions:
+            # Keep well-formed overrides on save, even if this version cannot use them.
+            print(f"[warning] voice_phrases: unknown action {action!r}; command will be inactive")
+        # Otherwise commands.configure would register each letter separately.
+        if isinstance(items, str):
+            items = [items]
+        if not isinstance(items, list) or any(
+            not isinstance(item, str) or not item.strip() for item in items
+        ):
+            print(f"[warning] voice_phrases: expected non-blank phrases for {action}; using defaults")
+            continue
+        phrases[action] = items
+    return phrases
 
 
 @dataclass
@@ -237,6 +268,8 @@ class Config:
                 ):
                     print("[warning] language_cycle needs non-empty strings; using default")
                     continue
+                if key == "voice_phrases":
+                    value = _voice_phrases(value)
                 if key == "replacements" and any(
                     not heard.strip() or not isinstance(written, str)
                     for heard, written in value.items()
