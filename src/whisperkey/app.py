@@ -69,7 +69,8 @@ class App:
         self.engine = EngineProxy(cfg, on_state=self._engine_state)
         self.tray = Tray(self)
         # the voice itself loads lazily (warm()), so an unused speaker costs nothing
-        self.speaker = Speaker(str(_data_path(cfg.tts_voice)), cfg.tts_source, cfg.tts_speed)
+        self.speaker = Speaker(str(_data_path(cfg.tts_voice)), cfg.tts_source, cfg.tts_speed,
+                               on_error=lambda msg: self._ui(self._show, msg, T.FAIL, 3000))
         self.listener: Listener | None = None
         self._voice_dictation = False   # the running dictation was started by voice
         self._voice_started = 0.0
