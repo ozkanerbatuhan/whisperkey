@@ -33,6 +33,11 @@ DATA_DIR = _data_dir()
 CONFIG_PATH = DATA_DIR / "config.json"
 MODEL_DIR = DATA_DIR / "models"
 
+DEVICES = ["auto", "cuda", "cpu"]
+COMPUTE = ["auto", "int8_float16", "float16", "int8"]
+OUTPUT_TARGETS = ["paste", "claude"]
+_CHOICES = {"device": DEVICES, "compute_type": COMPUTE, "output_target": OUTPUT_TARGETS}
+
 # Shown to the model as an example of the expected speaking style. Mixing a
 # second language into one sentence is exactly what Whisper gets wrong on its
 # own, so the default demonstrates it; replace it with your own vocabulary.
@@ -92,8 +97,8 @@ def check_number(key: str, value: float) -> str | None:
 class Config:
     # model
     model: str = "large-v3-turbo"
-    device: str = "auto"            # auto | cuda | cpu
-    compute_type: str = "auto"      # auto | int8_float16 | float16 | int8
+    device: str = "auto"
+    compute_type: str = "auto"
     language: str = "auto"          # auto | any Whisper language code
     beam_size: int = 1
     vad: bool = True
@@ -117,7 +122,7 @@ class Config:
     tap_threshold: float = 0.4
 
     # pasting
-    output_target: str = "paste"   # paste | claude
+    output_target: str = "paste"
     claude_protocol_check: bool = True
     claude_folder: str = ""        # optional project folder for a new Code draft
     paste_keys: str = "ctrl+v"      # if the terminal swallows it: shift+insert
@@ -185,6 +190,20 @@ class Config:
                 expected = type(getattr(cfg, key))
                 if type(value) is not expected and not (expected is float and type(value) is int):
                     print(f"[warning] {key} must be {expected.__name__}; using default")
+                    continue
+                if key in _CHOICES:
+                    value = value.lower()
+                    if value not in _CHOICES[key]:
+                        options = ", ".join(_CHOICES[key])
+                        print(f"[warning] {key} must be one of {options}; using default")
+                        continue
+                if key == "paste_keys" and not value.strip():
+                    print("[warning] paste_keys must not be blank; using default")
+                    continue
+                if key == "language_cycle" and any(
+                    not isinstance(code, str) or not code.strip() for code in value
+                ):
+                    print("[warning] language_cycle needs non-empty strings; using default")
                     continue
                 if key == "replacements" and any(
                     not heard.strip() or not isinstance(written, str)
