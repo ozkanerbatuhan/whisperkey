@@ -1,5 +1,6 @@
 import importlib.util
 import sys
+import threading
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -37,3 +38,20 @@ def test_missing_voice_leaves_reader_idle_and_reports(speaker, tmp_path):
     assert sp.toggle() == "idle"        # no exception, and not stuck on "playing"
     assert sp.toggle() == "idle"        # the next press tries again instead of pausing
     assert messages and set(messages) == {"voice not found"}
+
+
+def test_render_error_while_the_stream_opens_leaves_reader_idle(speaker, tmp_path):
+    source = tmp_path / "answer.md"
+    source.write_text("Hello there. A second sentence.", encoding="utf-8")
+    load = sys.modules["piper"].PiperVoice.load
+    load.side_effect = None
+    # The voice loads (first call), then rendering the text fails.
+    load.return_value.synthesize.side_effect = [[], RuntimeError("render failed")]
+    failed = threading.Event()
+    speaker.sd.OutputStream.return_value.start.side_effect = lambda: failed.wait(5)
+    messages = []
+    sp = speaker.Speaker("voice.onnx", str(source))
+    sp.on_error = lambda message: (messages.append(message), failed.set())
+
+    assert sp.toggle() == "idle"
+    assert messages == ["read aloud failed"]

@@ -220,7 +220,10 @@ class Speaker:
         except Exception as exc:
             self._fail(exc)
             return
-        self.state = "playing"
+        with self._lock:
+            # The synth thread may have failed and dropped this reading meanwhile.
+            if self._parts is parts:
+                self.state = "playing"
 
     def pause(self) -> None:
         if self.state == "playing":
