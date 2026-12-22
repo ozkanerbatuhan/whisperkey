@@ -98,7 +98,8 @@ def _drop_tables(text: str) -> str:
                 re.fullmatch(r":?-+:?", cell.strip()) for cell in divider
             ):
                 i += 2
-                while i < len(lines) and lines[i].strip():
+                # A line without a pipe is text again, even with no blank line before it.
+                while i < len(lines) and "|" in lines[i]:
                     i += 1
                 continue
         # Keep skipping standalone rows from a partially selected table.

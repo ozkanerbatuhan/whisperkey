@@ -54,6 +54,13 @@ def test_clean_skips_tables_with_optional_outer_pipes():
         assert clean(text).split() == ["Before.", "After."]
 
 
+def test_clean_keeps_text_directly_below_a_table():
+    for table in ("| a | b |\n|---|---|\n| 1 | 2 |", "a | b\n--- | ---\n1 | 2"):
+        assert clean(f"{table}\nText right after.") == "Text right after."
+        assert clean(f"{table}\n## Next\nBody.") == "Next\nBody."
+        assert clean(f"{table}\n- item") == "item"
+
+
 def test_clean_keeps_prose_with_a_pipe_and_incomplete_tables():
     assert clean("Choose A | B.") == "Choose A | B."
     assert clean("A | B\nNot | a delimiter") == "A | B\nNot | a delimiter"
