@@ -392,6 +392,17 @@ def test_clean_drops_bare_www_addresses():
     assert clean("WWW.Example.org?q=1 and https://example.org") == "and"
 
 
+def test_clean_keeps_punctuation_and_outer_brackets_around_a_url():
+    assert clean("See (https://example.com/a) for more") == "See for more"
+    assert clean("See [https://example.com/a] for more") == "See for more"
+    assert clean("See https://example.com/a.") == "See ."
+    assert clean("https://en.wikipedia.org/wiki/Foo_(bar)") == ""
+    assert clean("See (https://en.wikipedia.org/wiki/Foo_(bar)) now") == "See now"
+    assert clean("See (www.example.com/a) now.") == "See now."
+    assert clean("Visit www.example.com/docs.") == "Visit ."
+    assert clean("[a]() b") == "[a]() b"
+
+
 def test_clean_keeps_email_addresses_and_filenames():
     text = "mail me@www.example.com or www.team.dev@example.com about notes.txt"
     assert clean(text) == text
