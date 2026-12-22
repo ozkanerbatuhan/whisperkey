@@ -91,6 +91,14 @@ def test_wrong_type_does_not_discard_other_settings(config_cls, tmp_path):
         ("idle_unload_sec", -1),
         ("min_duration", float("nan")),
         ("idle_unload_sec", float("inf")),
+        ("samplerate", 0),
+        ("overlay_offset", -5000),
+        ("voice_start_timeout", -1),
+        ("voice_start_timeout", 0),
+        ("voice_max_duration", 0),
+        ("voice_start_limit", -3),
+        ("voice_rejection_limit", -1),
+        ("voice_limit_window", -10),
     ],
 )
 def test_out_of_range_setting_warns_and_keeps_default(config_cls, tmp_path, capsys, key, value):
@@ -124,7 +132,7 @@ def test_numeric_range_boundaries_are_accepted(config_cls, tmp_path, capsys, vol
         ("tts_speed", 0.8),
         ("tts_speed", 2.5),
         ("voice_silence", 2.5),
-        ("overlay_offset", 90),  # no limits defined: always passes
+        ("overlay_offset", 90),
         ("language", "fr"),  # not numeric at all
     ],
 )
@@ -148,6 +156,16 @@ def test_check_number_accepts_in_range_values(config_module, key, value):
 def test_check_number_rejects_out_of_range_values(config_module, key, value, message):
     # The Settings window shows this message and does not save.
     assert config_module.check_number(key, value) == message
+
+
+def test_zero_is_kept_where_it_means_off_or_unlimited(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    values = {"overlay_offset": 0, "voice_start_limit": 0, "voice_rejection_limit": 0,
+              "voice_limit_window": 0}
+    path.write_text(json.dumps(values), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(**values)
+    assert capsys.readouterr().out == ""
 
 
 def test_save_and_reload(config_cls, tmp_path):
