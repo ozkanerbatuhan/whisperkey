@@ -414,6 +414,25 @@ def test_no_is_an_abbreviation_only_before_a_number():
     assert sentences("No. I won't.") == ["No.", "I won't."]
 
 
+def test_page_volume_and_section_references_stay_with_their_number():
+    assert sentences("See p. 5. Then stop.") == ["See p. 5.", "Then stop."]
+    assert sentences("See pp. 5-7 now.") == ["See pp. 5-7 now."]
+    assert sentences("Vol. 2, ch. 3 and sec. 4.1 apply. Done.") == [
+        "Vol. 2, ch. 3 and sec. 4.1 apply.", "Done.",
+    ]
+    assert sentences("Read it (p. 5). Then stop.") == ["Read it (p. 5).", "Then stop."]
+
+
+def test_page_volume_and_section_abbreviations_can_end_a_sentence():
+    assert sentences("Turn down the vol. Then stop.") == ["Turn down the vol.", "Then stop."]
+    assert sentences("Wait a sec. I'm coming.") == ["Wait a sec.", "I'm coming."]
+    assert sentences('He said "Wait a sec." 3 people came.') == [
+        'He said "Wait a sec."', "3 people came.",
+    ]
+    # A capital P is still an initial.
+    assert sentences("P. Smith came. Ok.") == ["P. Smith came.", "Ok."]
+
+
 def test_setext_headings_become_chapters():
     raw = "Title\n=====\nbody one.\n\nOther\n-----\nbody two."
     assert chapters(raw) == [("Title", "body one."), ("Other", "body two.")]

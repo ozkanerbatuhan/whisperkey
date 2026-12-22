@@ -202,6 +202,8 @@ _ABBREVIATIONS = {
     "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
     "doç.", "bkz.", "yy.", "sn.",
 }
+# Like "no.", these also end ordinary sentences, so they only count before a number.
+_NUMBER_ABBREVIATIONS = {"p.", "pp.", "vol.", "ch.", "sec."}
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
 _CLOSERS = "\"'”’)]}"
 
@@ -224,11 +226,12 @@ def sentences(text: str) -> list[str]:
             elif word.endswith("."):
                 word = word.lstrip("([\"'“‘")
                 lower = word.lower()
-                if lower == "no.":
-                    if re.match(r"\d", line[token.end():].lstrip()):
-                        continue
-                elif (
+                before_number = re.match(r"\d", line[token.end():].lstrip())
+                if (
                     lower in _ABBREVIATIONS
+                    or (lower == "no." and before_number)
+                    # A closing quote or bracket after the full stop ends the reference.
+                    or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
                 ):
