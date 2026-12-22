@@ -5,7 +5,9 @@ Pure and dependency free (like `states.py`), so it is tested without audio.
 
 from __future__ import annotations
 
+import codecs
 import html
+import locale
 import re
 
 _BLOCK_TAGS = frozenset(
@@ -81,6 +83,18 @@ def _strip_quotes(text: str) -> str:
         lines[i] = content
         previous_depth = depth
     return "\n".join(lines)
+
+
+def decode_text(data: bytes) -> str:
+    """Decode text bytes using BOM detection, UTF-8, or the system code page."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16")
+    if data.startswith(codecs.BOM_UTF8):
+        return data.decode("utf-8-sig")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode(locale.getpreferredencoding(False), errors="replace")
 
 
 def clean(text: str) -> str:

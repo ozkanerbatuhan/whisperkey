@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from whisperkey.reading import apply_replacements, chapters, clean, sentences  # noqa: E402
+from whisperkey.reading import apply_replacements, chapters, clean, decode_text, sentences  # noqa: E402
 
 
 def test_bold_labels_become_chapters():
@@ -502,3 +502,31 @@ def test_replacements_prefer_longer_phrases_without_rewriting_output():
 def test_replacements_are_literal_on_both_sides():
     table = {"c++": "C++", "a.b": r"\1"}
     assert apply_replacements("c++ a.b axb", table) == r"C++ \1 axb"
+
+
+def test_decode_text_utf16_le_and_be_boms():
+    text = "# Title\n\nMerhaba dünya."
+    assert decode_text(text.encode("utf-16")) == text
+    assert decode_text(b"\xff\xfe" + text.encode("utf-16-le")) == text
+    assert decode_text(b"\xfe\xff" + text.encode("utf-16-be")) == text
+    assert chapters(decode_text(b"\xff\xfe" + text.encode("utf-16-le"))) == [
+        ("Title", "Merhaba dünya.")
+    ]
+
+
+def test_decode_text_utf8_bom_keeps_heading():
+    raw = "# Title\n\nBody text."
+    decoded = decode_text(raw.encode("utf-8-sig"))
+    assert decoded == raw
+    assert chapters(decoded) == [("Title", "Body text.")]
+
+
+def test_decode_text_plain_utf8():
+    raw = "# Başlık\n\nPlain UTF-8."
+    assert decode_text(raw.encode("utf-8")) == raw
+
+
+def test_decode_text_falls_back_to_system_code_page_with_replace(monkeypatch):
+    monkeypatch.setattr("whisperkey.reading.locale.getpreferredencoding", lambda _: "cp1252")
+    # 0xe9 is 'é' in cp1252; 0x81 is undefined in cp1252 and becomes the replacement char.
+    assert decode_text(b"caf\xe9 \x81") == "café \ufffd"
