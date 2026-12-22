@@ -196,6 +196,26 @@ def test_clean_drops_inline_html_and_decodes_entities():
     assert clean("&amp; and &nbsp; x") == "& and x"
     assert clean("a < b and x<5, y > 2") == "a < b and x<5, y > 2"
     assert clean("go -> there") == "go, there"
+def test_clean_reads_long_and_bidirectional_arrows_as_one_pause():
+    for arrow in ("->", "=>", "-->", "==>", "<->", "<=>", "<-->", "<==>"):
+        assert clean(f"a {arrow} b") == "a, b"
+        assert clean(f"a{arrow}b") == "a, b"
+    for arrow in ("<-", "<--", "<=="):
+        assert clean(f"a {arrow} b") == "a, b"
+    for arrow in "→←↔⇐⇒⇔":
+        assert clean(f"a{arrow}b") == "a, b"
+    assert clean("a ==>b==> c") == "a, b, c"
+    assert clean("a &harr; b") == "a, b"
+
+
+def test_clean_arrow_rule_leaves_comparisons_and_markdown_intact():
+    for text in ("x <= 5", "x<-5", "x <-5", "x<5", "a == b"):
+        assert clean(text) == text
+    assert clean("before <!-- a <-> b --> after") == "before after"
+    assert clean("==highlight== goes --> there") == "highlight goes, there"
+    assert clean(r"a \<- b") == "a <- b"
+
+
 def test_clean_drops_angle_bracket_autolinks():
     assert clean("see <https://x.com/a> now") == "see now"
     assert clean("<mailto:hi@example.com>") == ""
