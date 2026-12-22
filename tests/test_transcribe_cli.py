@@ -51,6 +51,24 @@ def test_help_does_not_start_app(monkeypatch, capsys):
     assert not err
 
 
+def test_version_prints_and_does_not_load_config_or_the_model(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli.Config, "load",
+        classmethod(lambda cls: (_ for _ in ()).throw(AssertionError("config loaded"))),
+    )
+    monkeypatch.setattr(
+        engine_mod, "Engine",
+        lambda cfg: (_ for _ in ()).throw(AssertionError("model loaded")),
+    )
+    from whisperkey import __version__
+
+    code = cli.main(["--version"])
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert out == f"whisperkey {__version__}\n"
+    assert err == ""
+
+
 def test_unknown_option_is_not_abbreviated(monkeypatch, capsys):
     code, out, err = _run(monkeypatch, capsys, ["--device"])
     assert code == 2

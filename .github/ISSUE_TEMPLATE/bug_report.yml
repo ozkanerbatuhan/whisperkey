@@ -10,6 +10,14 @@ body:
     validations:
       required: true
   - type: input
+    id: version
+    attributes:
+      label: WhisperKey version
+      description: The line printed by `python -m whisperkey --version`.
+      placeholder: whisperkey 0.1.0
+    validations:
+      required: true
+  - type: input
     id: system
     attributes:
       label: Windows and Python versions
