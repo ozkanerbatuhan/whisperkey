@@ -207,6 +207,9 @@ _CLOSERS = "\"'”’)]}"
 
 
 def sentences(text: str) -> list[str]:
+    # These marks end a sentence even without whitespace. Keep punctuation
+    # runs and closing quotes together before applying the usual word rules.
+    text = re.sub(rf"[。！？।॥]+[{re.escape(_CLOSERS)}」』）】》]*", r"\g<0>\n", text)
     parts = []
     # A line break still ends a sentence, even after an abbreviation.
     for line in text.splitlines():
