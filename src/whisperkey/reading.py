@@ -400,6 +400,12 @@ def sentences(text: str) -> list[str]:
                     or (lower == "no." and before_number)
                     # A closing quote or bracket after the full stop ends the reference.
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
+                    # Ordinals like "5. sınıf" continue before a lowercase word.
+                    or (
+                        word[:-1].isdigit()
+                        and token.group().endswith(".")
+                        and line[token.end():].lstrip()[:1].islower()
+                    )
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
                 ):
