@@ -56,6 +56,30 @@ def test_ellipsis_before_capital_or_line_break_ends_the_sentence():
         assert sentences(f"Wait{dots}\nwhat?") == [f"Wait{dots}", "what?"]
 
 
+@pytest.mark.parametrize("text", [
+    "Kızım 5. sınıfa gidiyor.",
+    "21. yüzyılda her şey değişti.",
+    "To 3. próba.",
+    "5.\t sınıf.",
+])
+def test_ordinal_before_lowercase_stays_in_its_sentence(text):
+    assert sentences(text + " Next sentence.") == [text, "Next sentence."]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Version 2. It is out.", ["Version 2.", "It is out."]),
+    ("der 3. Versuch", ["der 3.", "Versuch"]),
+    ("5.\nsınıf", ["5.", "sınıf"]),
+    ("5.\r\nsınıf", ["5.", "sınıf"]),
+    ("Version R2. next", ["Version R2.", "next"]),
+    ("Value 3.14. next", ["Value 3.14.", "next"]),
+    ("Count 5! next", ["Count 5!", "next"]),
+    ('He said "5." then left.', ['He said "5."', "then left."]),
+])
+def test_ordinal_rule_preserves_other_sentence_boundaries(text, expected):
+    assert sentences(text) == expected
+
+
 def test_clean_strips_markdown():
     assert clean("**bold** `code` [link](http://x)") == "bold code link"
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
