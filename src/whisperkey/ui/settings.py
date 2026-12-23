@@ -347,19 +347,9 @@ class SettingsWindow:
             self.note.configure(text=clashes[0], fg=T.FAIL)
             return
 
-        mic = self.vars["input_device"].get()
-        cfg.input_device = "" if mic == DEFAULT_MIC else mic
-        for key in ("model", "device", "compute_type", "language", "paste_keys"):
-            setattr(cfg, key, self.vars[key].get().strip())
-        for key, value in keys.items():
-            setattr(cfg, key, value)
-        cfg.sound_volume = self.vars["sound_volume"].get() / 100
-        for key in ("keep_warm", "restore_clipboard", "overlay", "beep", "voice",
-                    "spoken_punctuation"):
-            setattr(cfg, key, bool(self.vars[key].get()))
-        cfg.tts_source = self.vars["tts_source"].get().strip() or cfg.tts_source
-        cfg.voice_target = self.vars["voice_target"].get().strip()
-        cfg.voice_name = " ".join(self.vars["voice_name"].get().split())
+        # Phrases, clashes and numbers are checked before anything is written.
+        # A rejected Save used to leave the model and the volume already changed,
+        # and the next save from another key then wrote that half-edited config.
         phrases = {}
         for action, _ in VOICE_ACTIONS:
             items = [commands.norm(p) for p in self.vars[f"phrase:{action}"].get().split(",")]
@@ -372,18 +362,16 @@ class SettingsWindow:
                 self.note.configure(text=f"Every command needs a phrase ({action})", fg=T.FAIL)
                 return
             phrases[action] = items
-        shared = commands.clashes(phrases, cfg.voice_name, self._lang)
+        voice_name = " ".join(self.vars["voice_name"].get().split())
+        shared = commands.clashes(phrases, voice_name, self._lang)
         if shared:
             phrase, first, second = shared[0]
             self.note.configure(
                 text=f'"{phrase}" is a phrase for two commands ({first}, {second})',
                 fg=T.FAIL)
             return
-        cfg.voice_phrases = phrases
 
-        # Parse and range-check every number before touching cfg, so a bad
-        # value neither saves nor leaks into the running session. The range
-        # check is the one Config.load() uses: what saves here must load.
+        # The range check is the one Config.load() uses: what saves here must load.
         numbers = {}
         errors = []
         for key, cast in (("idle_unload_sec", int), ("overlay_offset", int),
@@ -401,6 +389,21 @@ class SettingsWindow:
             if problem:
                 self.note.configure(text=problem, fg=T.FAIL)
                 return
+
+        mic = self.vars["input_device"].get()
+        cfg.input_device = "" if mic == DEFAULT_MIC else mic
+        for key in ("model", "device", "compute_type", "language", "paste_keys"):
+            setattr(cfg, key, self.vars[key].get().strip())
+        for key, value in keys.items():
+            setattr(cfg, key, value)
+        cfg.sound_volume = self.vars["sound_volume"].get() / 100
+        for key in ("keep_warm", "restore_clipboard", "overlay", "beep", "voice",
+                    "spoken_punctuation"):
+            setattr(cfg, key, bool(self.vars[key].get()))
+        cfg.tts_source = self.vars["tts_source"].get().strip() or cfg.tts_source
+        cfg.voice_target = self.vars["voice_target"].get().strip()
+        cfg.voice_name = voice_name
+        cfg.voice_phrases = phrases
         for key, value in numbers.items():
             setattr(cfg, key, value)
 
