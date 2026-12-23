@@ -111,7 +111,7 @@ def test_save_during_hands_free_recording(settings, dictation, change):
     drain_shortcuts(app)
     original.stop.assert_called_once_with()
     assert not original.active
-    assert app.jobs.get_nowait() == (audio, False, False, False)
+    assert app.jobs.get_nowait() == (audio, False, False, False, False)
     assert (app.recorder is original) == (change == "unrelated")
 
 
@@ -179,7 +179,7 @@ def test_continuous_speech_finishes_at_max_duration(dictation, duration):
     app.recorder.stop.assert_called_once()
     app.recorder.cancel.assert_not_called()
     app._show.assert_called_with("time limit, sending", T.AMBER, busy=True)
-    assert app.jobs.get_nowait() == (audio, False, True, False)
+    assert app.jobs.get_nowait() == (audio, False, True, False, False)
     assert not app.machine.recording
 
 
@@ -196,7 +196,7 @@ def test_silence_still_finishes_spoken_dictation(dictation):
     clock.now += 0.01
     app._tick_voice()
     app.recorder.stop.assert_called_once()
-    assert app.jobs.get_nowait() == (audio, False, True, False)
+    assert app.jobs.get_nowait() == (audio, False, True, False, False)
 
 
 def test_short_loud_frame_still_extends_silence_after_speech(dictation):
@@ -215,7 +215,7 @@ def test_short_loud_frame_still_extends_silence_after_speech(dictation):
     assert app.recorder.active
     clock.now += 1.51
     app._tick_voice()
-    assert app.jobs.get_nowait() == (audio, False, True, False)
+    assert app.jobs.get_nowait() == (audio, False, True, False, False)
 
 
 def drain_shortcuts(app):
@@ -259,6 +259,16 @@ def test_held_key_does_not_retry_after_a_slow_mic_failure(dictation, monkeypatch
     assert app.recorder.start.call_count == 2
 
 
+@pytest.mark.parametrize("action", ["done", "send"])
+def test_voice_command_stops_hotkey_recording(dictation, action):
+    app, clock, audio = dictation
+    app._on_down()
+    drain_shortcuts(app)
+    clock.now += 1.0
+    app._on_voice(action, f"Sam {action}")
+    assert app.jobs.get_nowait() == (audio, False, False, action == "send", True)
+
+
 def test_hotkey_recording_ignores_voice_timeouts(dictation):
     app, clock, audio = dictation
     app._on_voice("dictate", "listen")
@@ -271,7 +281,7 @@ def test_hotkey_recording_ignores_voice_timeouts(dictation):
     app._on_up()
     assert app.recorder.active
     drain_shortcuts(app)
-    assert app.jobs.get_nowait() == (audio, False, False, False)
+    assert app.jobs.get_nowait() == (audio, False, False, False, False)
 
 
 def test_disabling_voice_commands_cancels_spoken_dictation(dictation):
@@ -341,7 +351,7 @@ def test_only_recorded_frames_count_toward_speech_onset(dictation, queued, post_
     clock.now = app.recorder.started_at + app.cfg.voice_start_timeout
     app._tick_voice()
     if post_start_frames == 15:
-        assert app.jobs.get_nowait() == (audio, False, True, False)
+        assert app.jobs.get_nowait() == (audio, False, True, False, False)
         app.recorder.cancel.assert_not_called()
     else:
         app.recorder.cancel.assert_called_once()

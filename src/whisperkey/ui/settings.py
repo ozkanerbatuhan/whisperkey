@@ -209,6 +209,11 @@ class SettingsWindow:
         self._combo("device", "Processor", DEVICES, cfg.device)
         self._combo("compute_type", "Precision", COMPUTE, cfg.compute_type)
         self._combo("language", "Language", LANGS, cfg.language)
+        self._check(
+            "spoken_punctuation",
+            'Say "comma" or "new line" and the mark is written (English and Turkish for now)',
+            cfg.spoken_punctuation,
+        )
 
         self._section("Memory")
         self._entry("idle_unload_sec", "Idle timeout (s)", cfg.idle_unload_sec, 10)
@@ -349,7 +354,8 @@ class SettingsWindow:
         for key, value in keys.items():
             setattr(cfg, key, value)
         cfg.sound_volume = self.vars["sound_volume"].get() / 100
-        for key in ("keep_warm", "restore_clipboard", "overlay", "beep", "voice"):
+        for key in ("keep_warm", "restore_clipboard", "overlay", "beep", "voice",
+                    "spoken_punctuation"):
             setattr(cfg, key, bool(self.vars[key].get()))
         cfg.tts_source = self.vars["tts_source"].get().strip() or cfg.tts_source
         cfg.voice_target = self.vars["voice_target"].get().strip()

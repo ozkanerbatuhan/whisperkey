@@ -54,6 +54,15 @@ def window(monkeypatch):
     return win
 
 
+def test_spoken_punctuation_applies_without_reloading(window):
+    # The worker reads cfg.spoken_punctuation on every dictation, so Save must
+    # update the running config and must not reload the model.
+    window.vars["spoken_punctuation"] = field(True)
+    window.save()
+    assert window.cfg.spoken_punctuation is True
+    window.app.apply_settings.assert_called_once_with(reload_model=False, rebind=False)
+
+
 def test_replacements_apply_without_reloading(window):
     window.vocabulary.rows = [(field("get hub"), field("GitHub")), (field("um"), field(""))]
     window.save()
