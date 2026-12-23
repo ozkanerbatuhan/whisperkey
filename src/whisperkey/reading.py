@@ -241,6 +241,8 @@ def clean(text: str) -> str:
 def _clean_markup(text: str) -> str:
     """`clean()` for text whose code blocks are already gone."""
     text = _drop_setext_underlines(text)
+    # A tag can close with ">" on its own line. Join it, or it looks like a quote.
+    text = re.sub(r"(</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?)\n[ \t]*>", r"\1>", text)
     # Expose quoted table rows before table detection, while alert markers are literal.
     text = _strip_quotes(text)
     text = _read_tables(text)
@@ -324,6 +326,8 @@ def _clean_markup(text: str) -> str:
         lambda m: m.group(1) or " ",
         text,
     )
+    # Once more for quotes that were written with "&gt;".
+    text = _strip_quotes(text)
     # A definition marker needs a non-empty preceding line; keep standalone colons.
     text = re.sub(r"(?<=\S)([ \t]*\n):[ \t]+", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.

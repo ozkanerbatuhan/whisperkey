@@ -119,6 +119,16 @@ def test_clean_keeps_prose_around_a_quoted_table(prefix):
     assert sentences(clean(text)) == ["Before.", "Model base, RAM 300 MB.", "After."]
 
 
+def test_clean_drops_tags_that_close_on_their_own_line():
+    link = '<a\n  href="https://example.com"\n  target="_blank"\n>\n  Open the docs\n</a\n>\nNext.'
+    assert sentences(clean(link)) == ["Open the docs", "Next."]
+    assert sentences(clean("Hello <span\n> big</span> world.")) == ["Hello big world."]
+
+
+def test_clean_drops_escaped_quote_markers():
+    assert clean("&gt; Quoted text.") == "Quoted text."
+
+
 def test_clean_reads_escaped_pipes_inside_table_cells():
     table = r"| Name | Note |" + "\n|---|---|\n" + r"| pipe | a \| b |"
     assert clean(table) == "Name pipe, Note a | b."
