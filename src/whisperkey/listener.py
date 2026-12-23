@@ -28,6 +28,7 @@ import numpy as np
 import sounddevice as sd
 
 from . import commands
+from .speech_threshold import NoiseEstimator
 from .streams import streams
 
 RATE = 16000
@@ -91,7 +92,7 @@ class Listener:
         self._recent: deque = deque(maxlen=6)   # (time, free final text)
         self._peak_rms = 0.0
         self._level_at = 0.0
-        self._noise = 100.0                     # running estimate of the room's RMS
+        self._noise_estimator = NoiseEstimator()
         self._partial = ""
 
     # ------------------------------------------------------------ speaker tap
@@ -229,7 +230,7 @@ class Listener:
                 self._decide(result, free)
             if DEBUG and time.monotonic() - self._level_at > 5:
                 self._level_at = time.monotonic()
-                print(f"[voice] mic peak rms={self._peak_rms:.0f} noise={self._noise:.0f}")
+                print(f"[voice] mic peak rms={self._peak_rms:.0f} noise={self._noise_estimator.noise:.0f}")
                 self._peak_rms = 0.0
 
         try:
@@ -245,9 +246,8 @@ class Listener:
 
     def _track_speech(self, rms: float, captured_at: float) -> None:
         # Keep the original silence signal; only dictation onset needs stability.
-        if rms < self._noise * 2:
-            self._noise = 0.995 * self._noise + 0.005 * rms
-        loud = rms > max(SPEECH_FLOOR, SPEECH_RATIO * self._noise)
+        noise = self._noise_estimator.update(rms)
+        loud = rms > max(SPEECH_FLOOR, SPEECH_RATIO * noise)
         if loud:
             self.last_speech = time.monotonic()
         with self._speech_lock:
@@ -446,7 +446,7 @@ class Listener:
                 f.write(json.dumps({"t": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": kind,
                                     "state": self.state, "phrase": phrase,
                                     "conf": [round(c, 2) for c in conf], "heard": heard,
-                                    "noise": round(self._noise)}, ensure_ascii=False) + "\n")
+                                    "noise": round(self._noise_estimator.noise)}, ensure_ascii=False) + "\n")
         except OSError:
             pass
 
