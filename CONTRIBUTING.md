@@ -22,6 +22,8 @@ python -m venv .venv
 .venv\Scripts\ruff check src tests tools
 ```
 
+Add a line under Unreleased in `CHANGELOG.md`.
+
 CI runs both on Windows for Python 3.10 and 3.12.
 
 ## House rules
