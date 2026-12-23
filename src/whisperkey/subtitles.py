@@ -4,6 +4,7 @@ from html import escape
 
 MAX_CUE_SECONDS = 7
 MAX_CUE_CHARS = 84
+MAX_LINE_CHARS = MAX_CUE_CHARS // 2
 PAUSE_SECONDS = 1
 SENTENCE_END = (".", "!", "?", "。", "！", "？")
 
@@ -72,6 +73,11 @@ def format_subtitles(segments, fmt: str) -> str:
         text = " ".join(text.split())
         if not text:
             continue
+        if len(text) > MAX_LINE_CHARS:
+            spaces = [index for index, char in enumerate(text) if char == " "]
+            if spaces:
+                split = min(spaces, key=lambda index: abs(index - (len(text) - 1) / 2))
+                text = text[:split] + "\n" + text[split + 1:]
         first = max(0, round(start * 1000))
         last = max(first + 1, round(end * 1000))
         timing = f"{_timestamp(first, separator)} --> {_timestamp(last, separator)}"
