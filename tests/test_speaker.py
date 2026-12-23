@@ -28,6 +28,22 @@ def speaker(monkeypatch):
     return module
 
 
+def test_missing_and_empty_files_are_reported(speaker, tmp_path):
+    missing = []
+    gone = speaker.Speaker("voice.onnx", str(tmp_path / "missing.txt"))
+    gone.on_error = missing.append
+    assert gone.toggle() == "idle"
+    assert missing == ["file not found"]
+
+    empty_path = tmp_path / "empty.txt"
+    empty_path.write_text("", encoding="utf-8")
+    empty = []
+    blank = speaker.Speaker("voice.onnx", str(empty_path))
+    blank.on_error = empty.append
+    assert blank.toggle() == "idle"
+    assert empty == ["nothing to read"]
+
+
 def test_missing_voice_leaves_reader_idle_and_reports(speaker, tmp_path):
     source = tmp_path / "answer.md"
     source.write_text("Hello there. A second sentence.", encoding="utf-8")
