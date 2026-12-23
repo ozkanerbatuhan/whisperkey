@@ -61,22 +61,45 @@ def test_clean_strips_markdown():
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
-def test_clean_skips_tables_with_optional_outer_pipes():
-    for header, divider in (
-        ("a | b", "--- | ---"),
-        ("a|b|", ":---|---:|"),
-        ("| a | b |", "| :---: | --- |"),
-        (r"a \| b | c", "| --- | --- |"),
+def test_clean_reads_short_tables_with_optional_outer_pipes():
+    for header, divider, first in (
+        ("a | b", "--- | ---", "a"),
+        ("a|b|", ":---|---:|", "a"),
+        ("| a | b |", "| :---: | --- |", "a"),
+        (r"a \| b | c", "| --- | --- |", "a | b"),
     ):
         text = f"Before.\n{header}\n{divider}\n1 | 2\n3 | 4\n\nAfter."
-        assert clean(text).split() == ["Before.", "After."]
+        second = "c" if first == "a | b" else "b"
+        assert clean(text) == (
+            f"Before.\n{first} 1, {second} 2.\n{first} 3, {second} 4.\n\nAfter."
+        )
+
+
+def test_clean_reads_short_table_rows_as_header_value_pairs():
+    table = "| Model | RAM |\n|---|---|\n| base | 300 MB |\n| turbo | 670 MB |"
+    assert clean(table) == "Model base, RAM 300 MB.\nModel turbo, RAM 670 MB."
+    assert clean(f"Sizes:\n{table}\nDone.") == (
+        "Sizes:\nModel base, RAM 300 MB.\nModel turbo, RAM 670 MB.\nDone."
+    )
+
+
+def test_clean_drops_tables_that_are_too_big_to_read_aloud():
+    rows = "\n".join(f"| row {n} | {n} |" for n in range(7))
+    assert clean(f"| Name | Value |\n|---|---|\n{rows}\nAfter.") == "After."
+    wide = "| a | b | c | d | e |\n|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 |"
+    assert clean(f"{wide}\nAfter.") == "After."
+
+
+def test_clean_reads_escaped_pipes_inside_table_cells():
+    table = r"| Name | Note |" + "\n|---|---|\n" + r"| pipe | a \| b |"
+    assert clean(table) == "Name pipe, Note a | b."
 
 
 def test_clean_keeps_text_directly_below_a_table():
     for table in ("| a | b |\n|---|---|\n| 1 | 2 |", "a | b\n--- | ---\n1 | 2"):
-        assert clean(f"{table}\nText right after.") == "Text right after."
-        assert clean(f"{table}\n## Next\nBody.") == "Next\nBody."
-        assert clean(f"{table}\n- item") == "item"
+        assert clean(f"{table}\nText right after.") == "a 1, b 2.\nText right after."
+        assert clean(f"{table}\n## Next\nBody.") == "a 1, b 2.\nNext\nBody."
+        assert clean(f"{table}\n- item") == "a 1, b 2.\nitem"
 
 
 def test_clean_keeps_prose_with_a_pipe_and_incomplete_tables():

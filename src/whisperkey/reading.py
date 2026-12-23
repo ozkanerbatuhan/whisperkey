@@ -130,24 +130,44 @@ def decode_text(data: bytes) -> str:
         return data.decode(locale.getpreferredencoding(False), errors="replace")
 
 
-def _drop_tables(text: str) -> str:
-    """A pipe in prose is not enough: look for a matching delimiter row."""
+def _split_table_row(line: str) -> list[str]:
+    row = line.strip().removeprefix("|").removesuffix("|")
+    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", row)]
+
+
+def _read_tables(text: str) -> str:
+    """Read short tables row by row; drop bigger ones.
+
+    A pipe in prose is not enough: look for a matching delimiter row.
+    """
     lines = text.splitlines()
     kept = []
     i = 0
     while i < len(lines):
         line = lines[i]
         if "|" in line and i + 1 < len(lines) and "|" in lines[i + 1]:
-            header = line.strip().removeprefix("|").removesuffix("|")
-            columns = re.split(r"(?<!\\)\|", header)
+            headers = _split_table_row(line)
             divider = lines[i + 1].strip().removeprefix("|").removesuffix("|").split("|")
-            if len(columns) == len(divider) >= 2 and all(
+            if len(headers) == len(divider) >= 2 and all(
                 re.fullmatch(r":?-+:?", cell.strip()) for cell in divider
             ):
                 i += 2
+                rows = []
                 # A line without a pipe is text again, even with no blank line before it.
                 while i < len(lines) and "|" in lines[i]:
+                    rows.append(_split_table_row(lines[i]))
                     i += 1
+                if len(headers) <= 4 and 1 <= len(rows) <= 6:
+                    for row in rows:
+                        cells = (row + [""] * len(headers))[: len(headers)]
+                        pairs = [
+                            f"{header} {value}" if header else value
+                            for header, value in zip(headers, cells, strict=True)
+                            if value
+                        ]
+                        if pairs:
+                            sentence = ", ".join(pairs)
+                            kept.append(sentence if sentence[-1] in ".!?" else sentence + ".")
                 continue
         # Keep skipping standalone rows from a partially selected table.
         if not line.lstrip().startswith("|"):
@@ -214,14 +234,14 @@ def _drop_front_matter(text: str) -> str:
 
 
 def clean(text: str) -> str:
-    """Markdown → plain speech: drop code, tables, links and markup."""
+    """Markdown → plain speech: drop code, links and markup; read short tables."""
     return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
 
 
 def _clean_markup(text: str) -> str:
     """`clean()` for text whose code blocks are already gone."""
     text = _drop_setext_underlines(text)
-    text = _drop_tables(text)
+    text = _read_tables(text)
     # Strip closing hashes before inline markup or entities can expose literal hashes.
     # Keep the opener until list cleanup so heading text cannot become another block.
     text = re.sub(

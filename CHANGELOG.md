@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Read short Markdown tables row by row instead of dropping them (#257)
 - Wrap long subtitle cues into two lines (#242)
 - Turn spoken punctuation on in Settings (#221)
 - Add opt-in spoken punctuation for English and Turkish dictation (#212)
