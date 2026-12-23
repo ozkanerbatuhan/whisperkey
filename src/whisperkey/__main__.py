@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .config import Config
+from .config import LANGUAGES, Config
 
 
 def _fix_streams() -> None:
@@ -173,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_argument("--warmup", action="store_true", help="load the model and exit")
     commands.add_argument("--selftest", metavar="FILE", help="transcribe a test recording")
     commands.add_argument("--transcribe", action="store_true", help="write one JSON line per file")
-    parser.add_argument("--language", metavar="CODE", help="language for --transcribe")
+    parser.add_argument("--language", type=str.lower, metavar="CODE", help="language for --transcribe")
     parser.add_argument("--raw", action="store_true",
                         help="print the engine text of --transcribe without cleanup")
     parser.add_argument("--format", choices=("srt", "vtt"), help="write subtitles beside each recording")
@@ -194,6 +194,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--force requires --format")
         if not args.transcribe and (args.files or args.raw or args.language is not None):
             parser.error("files, --language and --raw require --transcribe")
+        if args.language is not None and args.language not in LANGUAGES:
+            parser.error(f"unknown --language {args.language!r}; use a code such as en or auto")
     except SystemExit as exc:
         # Keep main() callable by returning argparse's help and usage status codes.
         return int(exc.code)

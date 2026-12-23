@@ -290,3 +290,18 @@ def test_subtitle_mode_requests_word_timestamps_and_uses_them(
         assert subtitles.count("-->") == 2
         assert f"00:00:00{sep}100 --> 00:00:00{sep}600\nFirst." in subtitles
         assert f"00:00:01{sep}800 --> 00:00:05{sep}000\nSecond." in subtitles
+
+
+def test_unknown_language_stops_before_transcription(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_transcribe", lambda *a, **kw: pytest.fail("started transcription"))
+    assert cli.main(["--transcribe", "--language", "english", "talk.wav"]) == 2
+    out, err = capsys.readouterr()
+    assert not out
+    assert "--language" in err and "english" in err
+
+
+@pytest.mark.parametrize(("code", "expected"), [("EN", "en"), ("auto", "auto")])
+def test_language_code_normalization(monkeypatch, capsys, code, expected):
+    status, out, _ = _run(monkeypatch, capsys, ["--transcribe", "--language", code, "talk.wav"])
+    assert status == 0
+    assert json.loads(out)["language"] == expected
