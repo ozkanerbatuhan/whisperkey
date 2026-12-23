@@ -41,6 +41,7 @@ def window(monkeypatch):
     win.vars = {k: field(str(v) if type(v) in (int, float) else v)
                 for k, v in vars(win.cfg).items()}
     win.vars["sound_volume"] = field(50)
+    win._lang = "tr"
     win._defaults = {}
     for action, _ in settings.VOICE_ACTIONS:
         win._defaults[action] = ["test"]
@@ -52,6 +53,15 @@ def window(monkeypatch):
     editor.after_idle = Mock()
     win.vocabulary = editor
     return win
+
+
+def test_save_refuses_a_phrase_shared_by_two_commands(window):
+    window.vars["phrase:done"] = field("sam over")
+    window.vars["phrase:send"] = field("Sam over!")
+    window.save()
+    assert "two commands (done, send)" in window.note.configure.call_args.kwargs["text"]
+    window.cfg.save.assert_not_called()
+    window.app.apply_settings.assert_not_called()
 
 
 def test_spoken_punctuation_applies_without_reloading(window):
