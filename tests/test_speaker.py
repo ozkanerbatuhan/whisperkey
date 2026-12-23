@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import sys
 import threading
 from pathlib import Path
@@ -119,3 +120,25 @@ def test_restart_does_not_revive_a_finished_reading(saved_reading, monkeypatch, 
 
     assert sp.state == "idle"
     assert messages == []
+
+
+def test_configure_switches_source_and_forces_the_next_press_to_restart(speaker, tmp_path, monkeypatch):
+    old = tmp_path / "old.txt"
+    old.write_text("Old text.", encoding="utf-8")
+    new = tmp_path / "new.txt"
+    new.write_text("New text.", encoding="utf-8")
+    # The new file is older than the last reading, as a copied file often is.
+    older = old.stat().st_mtime - 3600
+    os.utime(new, (older, older))
+    sp = speaker.Speaker("voice.onnx", str(old), speed=1.5)
+    sp._mtime = old.stat().st_mtime
+    sp.state = "paused"
+    start = Mock()
+    monkeypatch.setattr(sp, "start", start)
+
+    sp.configure(str(new), 2.0)
+
+    assert sp.source == new
+    assert sp.speed == 2.0
+    sp.toggle()
+    start.assert_called_once_with()

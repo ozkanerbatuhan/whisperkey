@@ -180,6 +180,16 @@ class Speaker:
         except OSError:
             return 0.0
 
+    def configure(self, source: str, speed: float) -> None:
+        """Apply Settings without a restart. A new source file resets the
+        mtime mark, so its next press starts it from the top even when it is
+        older than the text that was read last."""
+        path = Path(source).expanduser()
+        if path != self.source:
+            self.source = path
+            self._mtime = 0.0
+        self.set_speed(speed)
+
     def toggle(self) -> str:
         """Play / pause / resume. A newer source file restarts from the top."""
         fresh = self._source_mtime() > self._mtime
