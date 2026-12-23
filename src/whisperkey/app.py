@@ -304,6 +304,19 @@ class App:
             self.listener.stop()
             self.listener = None
 
+    def _voice_failed(self, message: str) -> None:
+        """The listener thread ended (missing model or packages, no microphone).
+        Turn voice commands off in memory so the panel tells the truth. The saved
+        setting is left alone: the failure may be transient (an unmounted drive,
+        a busy microphone), and the next start should try again."""
+        self.speaker.tap = None
+        self.listener = None
+        self.cfg.voice = False
+        self.tray.notify(message)
+        self.tray.refresh()
+        if self.panel.visible:
+            self.panel.refresh()
+
     def _ask_voice_name(self) -> None:
         example = commands.TEMPLATES.get(self._voice_lang(), commands.TEMPLATES["en"])
         example = example["dictate"][0].replace("{name}", "").strip()
@@ -347,6 +360,8 @@ class App:
             return False
         elif action == "rate_limit":
             self.post_ui(self.tray.notify, phrase)
+        elif action == "voice_error":
+            self.post_ui(self._voice_failed, phrase)
         elif action in ("done", "send"):
             with self._recording_lock:
                 if self._voice_dictation or self.machine.recording:
