@@ -98,8 +98,8 @@ def test_recording_overlay_clears_missing_mic_warning(app):
 
 
 def run_worker(app, send=False):
-    app.jobs.put((object(), False, True, send))
-    app.jobs.put((None, False, False, False))
+    app.jobs.put((object(), False, True, send, False))
+    app.jobs.put((None, False, False, False, False))
     app._worker()
 
 
@@ -160,7 +160,7 @@ def test_repaste_uses_configured_shortcuts(app_module, app):
     app.repaste()
 
     app_module.paste.assert_not_called()
-    app.jobs.put((None, False, False, False))
+    app.jobs.put((None, False, False, False, False))
     app._worker()
     app_module.paste.assert_called_once_with(
         "again", "ctrl+v", True, hotkey="ctrl+f12", lang_key="f4", repaste_key="alt+f6",
@@ -171,11 +171,11 @@ def test_repaste_uses_configured_shortcuts(app_module, app):
 def test_repaste_waits_for_dictation_and_keeps_original_text(app_module, app):
     app.cfg.output_target = "paste"
     app.last_text = "previous"
-    app.jobs.put((object(), False, False, False))
+    app.jobs.put((object(), False, False, False, False))
     app.repaste()
     app_module.paste.assert_not_called()
     app_module.paste.return_value = True
-    app.jobs.put((None, False, False, False))
+    app.jobs.put((None, False, False, False, False))
     app._worker()
 
     assert [c.args[0] for c in app_module.paste.call_args_list] == ["hello", "previous"]
@@ -214,7 +214,7 @@ def test_repaste_during_clipboard_restore(app_module, app):
         return True
 
     app_module.paste.side_effect = paste
-    app.jobs.put((object(), False, False, False))
+    app.jobs.put((object(), False, False, False, False))
     worker = threading.Thread(target=app._worker, daemon=True)
     worker.start()
     try:
@@ -223,7 +223,7 @@ def test_repaste_during_clipboard_restore(app_module, app):
         assert calls == [worker]
     finally:
         restored.set()
-        app.jobs.put((None, False, False, False))
+        app.jobs.put((None, False, False, False, False))
         worker.join(timeout=5)
     assert not worker.is_alive()
     assert calls == [worker, worker]
@@ -232,9 +232,9 @@ def test_repaste_during_clipboard_restore(app_module, app):
 def test_failed_delivery_does_not_stop_later_dictation(app_module, app):
     app.cfg.output_target = "paste"
     app_module.paste.side_effect = [ValueError("unknown paste key"), True]
-    app.jobs.put((object(), False, False, False))
-    app.jobs.put((object(), False, False, False))
-    app.jobs.put((None, False, False, False))
+    app.jobs.put((object(), False, False, False, False))
+    app.jobs.put((object(), False, False, False, False))
+    app.jobs.put((None, False, False, False, False))
 
     app._worker()
 
@@ -269,3 +269,24 @@ def test_spoken_break_does_not_request_console_enter(app_module, app):
     run_worker(app)
     app_module.console.type_into.assert_called_once_with(123, "First\n\nSecond.", enter=False)
     app_module.keyboard.send.assert_not_called()
+
+
+@pytest.mark.parametrize("text, voice, spoken_stop, expected", [
+    ("I am done.", False, False, "I am done."),
+    ("Tell them I am done", False, False, "Tell them I am done"),
+    ("The same one", False, False, "The same one"),
+    ("I am done.", True, False, "I am done."),
+    ("Hello Sam done", False, True, "Hello"),
+    ("Hello Sam send", True, True, "Hello"),
+])
+def test_worker_strips_only_spoken_stops(app, app_module, text, voice, spoken_stop, expected):
+    app.listener = Mock()
+    app.engine.transcribe.return_value.text = text
+    app_module.commands.configure(name="Sam", lang="en")
+    try:
+        app.jobs.put((object(), False, voice, False, spoken_stop))
+        app.jobs.put((None, False, False, False, False))
+        app._worker()
+        assert app.last_text == expected
+    finally:
+        app_module.commands.configure()

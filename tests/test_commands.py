@@ -219,6 +219,10 @@ def test_clash_is_found_after_norm_so_case_and_punctuation_do_not_hide_it():
     assert found == [("sam over", "done", "send")]
 
 
+def test_a_phrase_repeated_within_one_command_is_not_a_clash():
+    assert commands.clashes({"done": ["sam over", "Sam, over"]}, "Sam", "en") == []
+
+
 def test_the_same_phrase_in_commands_heard_in_different_states_is_not_a_clash():
     # "next" is only heard while reading, "done" only while dictating
     assert commands.clashes({"next": ["bitir"], "done": ["bitir"]}, "dayı", "tr") == []
