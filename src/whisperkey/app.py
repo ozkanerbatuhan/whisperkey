@@ -346,7 +346,7 @@ class App:
                 if self._voice_dictation or self.machine.recording:
                     self._voice_send = action == "send"
                     self.machine.voice_stop()
-                    self._stop()
+                    self._stop(spoken_stop=True)
                 elif action == "send":
                     self._late_send()
         elif action == "cancel":
@@ -455,7 +455,7 @@ class App:
         label = "copying" if self._copy_only else "listening"
         self._show_recording(label)
 
-    def _stop(self, *, at_limit: bool = False) -> None:
+    def _stop(self, *, at_limit: bool = False, spoken_stop: bool = False) -> None:
         samplerate = self.recorder.samplerate
         audio = self.recorder.stop()
         self._sync_recorder()
@@ -471,7 +471,7 @@ class App:
             return
         self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
         self._job_waiting = True
-        self.jobs.put((audio, self._copy_only, voice, send))
+        self.jobs.put((audio, self._copy_only, voice, send, spoken_stop))
 
     def _fail(self, message: str) -> None:
         # the overlay disappears after 2.5 s; keep the reason in the console
@@ -503,7 +503,7 @@ class App:
             if isinstance(job, str):
                 self._repaste(job)
                 continue
-            audio, copy_only, voice, send = job
+            audio, copy_only, voice, send, spoken_stop = job
             if audio is None:
                 return
             try:
@@ -519,7 +519,7 @@ class App:
 
             # Whisper makes up subtitle credits ("Altyazı M.K.") on trailing silence
             result.text = drop_hallucinations(result.text)
-            if self.listener is not None:
+            if spoken_stop:
                 # the closing "Dayı tamam" is heard by Whisper too
                 result.text = drop_hallucinations(commands.strip_tail(result.text))
             if self.cfg.spoken_punctuation:
@@ -731,7 +731,7 @@ class App:
             self.speaker.stop()
         if self.listener is not None:
             self.listener.stop()
-        self.jobs.put((None, False, False, False))
+        self.jobs.put((None, False, False, False, False))
         self.engine.close()
         self.tray.stop()
         self._ui(self.root.quit)

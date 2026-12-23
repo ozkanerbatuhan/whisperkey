@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Wrap long subtitle cues into two lines (#242)
 - Turn spoken punctuation on in Settings (#221)
 - Add opt-in spoken punctuation for English and Turkish dictation (#212)
 - Split exported subtitles using word timestamps (#210)
@@ -35,7 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Show the configured silence and the real dictation target in the voice commands dialog (#236)
+- Refresh the recognizer when voice phrases change while idle (#244)
+- Keep dictation tails unless a spoken command stopped recording (#243)
+- Show the configured silence and the real dictation target in the voice commands dialog (#246)
 - Validate Whisper language codes when loading settings (#220)
 - Preserve a broken config.json before defaults overwrite it (#219)
 - Load a single voice phrase as one command and warn on unknown actions (#218)
