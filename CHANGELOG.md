@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Skip FTP and file URLs when reading text aloud
 - Validate Whisper language codes when loading settings (#220)
 - Preserve a broken config.json before defaults overwrite it (#219)
 - Load a single voice phrase as one command and warn on unknown actions (#218)
