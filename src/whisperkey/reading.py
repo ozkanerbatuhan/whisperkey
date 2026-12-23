@@ -374,7 +374,10 @@ def sentences(text: str) -> list[str]:
             elif word.endswith("."):
                 word = word.lstrip("([\"'“‘")
                 lower = word.lower()
-                before_number = re.match(r"\d", line[token.end():].lstrip())
+                rest = line[token.end():].lstrip()
+                before_number = re.match(r"\d", rest)
+                # "5. sınıf" is "5th grade". Before a capital it stays a sentence end.
+                ordinal = re.fullmatch(r"\d+\.", word) and rest[:1].islower()
                 if (
                     lower in _ABBREVIATIONS
                     or (lower == "no." and before_number)
@@ -382,6 +385,7 @@ def sentences(text: str) -> list[str]:
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
+                    or (ordinal and token.group().endswith("."))
                 ):
                     continue
             parts.append(line[start:token.end()])
