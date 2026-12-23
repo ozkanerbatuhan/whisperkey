@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Skip FTP and file URLs when reading text aloud (#248)
 - Refresh the recognizer when voice phrases change while idle (#244)
 - Keep dictation tails unless a spoken command stopped recording (#243)
 - Validate Whisper language codes when loading settings (#220)
