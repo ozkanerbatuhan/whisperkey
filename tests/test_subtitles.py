@@ -1,3 +1,5 @@
+import pytest
+
 from whisperkey.subtitles import build_cues, format_subtitles
 
 
@@ -49,3 +51,48 @@ def test_segment_without_words_keeps_its_text_and_clamps_end():
     assert build_cues(segments, [[(0, 1, "Timed")], []], 4) == [
         (0, 1, "Timed"), (1, 4, "No word data"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("fmt", "header", "timing"),
+    [
+        ("srt", "1\n", "00:00:01,000 --> 00:00:02,000"),
+        ("vtt", "WEBVTT\n\n", "00:00:01.000 --> 00:00:02.000"),
+    ],
+)
+def test_long_cue_wraps_at_space_closest_to_middle(fmt, header, timing):
+    text = (
+        " This is a rather long sentence that somebody\n\n"
+        "says without a pause in it, right here "
+    )
+    assert format_subtitles([(1, 2, text)], fmt) == (
+        f"{header}{timing}\n"
+        "This is a rather long sentence that somebody\n"
+        "says without a pause in it, right here\n\n"
+    )
+
+
+@pytest.mark.parametrize("fmt", ["srt", "vtt"])
+def test_short_cue_and_long_unspaced_cue_stay_on_one_line(fmt):
+    short = "a" * 20 + " " + "b" * 21  # Exactly 42 characters.
+    unspaced = "字幕" * 23
+    output = format_subtitles([(1, 2, short), (2, 3, unspaced)], fmt)
+    assert short + "\n\n" in output
+    assert unspaced + "\n\n" in output
+
+
+@pytest.mark.parametrize("fmt", ["srt", "vtt"])
+def test_cue_wraps_at_43_characters(fmt):
+    left = "a" * 21
+    right = "b" * 21
+    output = format_subtitles([(1, 2, left + " " + right)], fmt)
+    assert left + "\n" + right + "\n\n" in output
+
+
+def test_vtt_wraps_before_escaping_markup():
+    left = "&" * 18 + " word"
+    right = "<B>" + "z" * 17
+    assert format_subtitles([(1, 2, left + " " + right)], "vtt") == (
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n"
+        + "&amp;" * 18 + " word\n&lt;B&gt;" + "z" * 17 + "\n\n"
+    )
