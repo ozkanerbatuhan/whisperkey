@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Say "file not found" instead of continuing the old text after a switch to a missing read-aloud file (#260)
+- Print one line instead of a traceback when `--selftest` cannot read the file (#263)
 - Keep ordinal numbers with the following lowercase word when splitting read-aloud sentences (#224)
 - Read short Markdown tables inside blockquotes, including nested quotes, and drop oversized quoted tables (#259)
 - Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
