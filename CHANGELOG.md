@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Wrap long subtitle cues into two lines (#242)
-- Apply the read-aloud file and speed from Settings without a restart (#227)
 - Turn spoken punctuation on in Settings (#221)
 - Add opt-in spoken punctuation for English and Turkish dictation (#212)
 - Split exported subtitles using word timestamps (#210)
@@ -37,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Apply the read-aloud file and speed from Settings without a restart (#252)
 - Report a missing voice model or microphone and show voice commands as off until they are switched on again (#245)
 - Keep the tray tooltip current when status messages are long or multiline (#249)
 - Skip FTP and file URLs when reading text aloud (#248)
