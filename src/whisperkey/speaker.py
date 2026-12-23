@@ -58,7 +58,7 @@ class Speaker:
         self._idx = 0                   # sentence being played
         self._pos = 0                   # sample offset inside it
         self._gen = 0                   # bumps on new text / speed change
-        self._mtime = 0.0
+        self._mtime: float | None = 0.0
         self._stream = None
         self.state = "idle"             # idle | playing | paused
         self.tap = None                 # tap(samples, rate): what was just played (echo reference)
@@ -187,12 +187,13 @@ class Speaker:
         path = Path(source).expanduser()
         if path != self.source:
             self.source = path
-            self._mtime = 0.0
+            # A missing file also reports 0.0, so keep a path change distinct.
+            self._mtime = None
         self.set_speed(speed)
 
     def toggle(self) -> str:
         """Play / pause / resume. A newer source file restarts from the top."""
-        fresh = self._source_mtime() > self._mtime
+        fresh = self._mtime is None or self._source_mtime() > self._mtime
         if self.state == "playing":
             self.pause()
         elif self.state == "paused" and not fresh:

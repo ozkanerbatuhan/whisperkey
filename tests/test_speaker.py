@@ -138,6 +138,30 @@ def test_restart_does_not_revive_a_finished_reading(saved_reading, monkeypatch, 
     assert messages == []
 
 
+def test_changed_missing_source_never_resumes_old_text(saved_reading, tmp_path, monkeypatch):
+    sp, messages = saved_reading
+    monkeypatch.setattr(sp, "_open_stream", Mock())
+    sp.state = "paused"
+    sp.configure(str(tmp_path / "missing.md"), 1.5)
+
+    assert sp.toggle() == "paused"
+    assert messages == ["file not found"]
+
+
+def test_unchanged_deleted_source_resumes_saved_position(saved_reading, monkeypatch):
+    sp, messages = saved_reading
+    monkeypatch.setattr(sp, "_open_stream", Mock())
+    sp.source.write_text("First sentence. Second sentence.", encoding="utf-8")
+    sp._mtime = sp.source.stat().st_mtime
+    sp.state = "paused"
+    sp.source.unlink()
+    sp.configure(str(sp.source), 1.5)
+
+    assert sp.toggle() == "playing"
+    assert sp._idx == 1
+    assert messages == []
+
+
 def test_configure_switches_source_and_forces_the_next_press_to_restart(speaker, tmp_path, monkeypatch):
     old = tmp_path / "old.txt"
     old.write_text("Old text.", encoding="utf-8")
