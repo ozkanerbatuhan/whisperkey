@@ -518,6 +518,22 @@ def test_no_is_an_abbreviation_only_before_a_number():
     assert sentences("No. I won't.") == ["No.", "I won't."]
 
 
+def test_ordinal_number_before_lowercase_continues_the_sentence():
+    assert sentences("Kızım 5. sınıfa gidiyor.") == ["Kızım 5. sınıfa gidiyor."]
+    assert sentences("21. yüzyılda her şey değişti. Bitti.") == [
+        "21. yüzyılda her şey değişti.", "Bitti.",
+    ]
+    assert sentences("Bu (3. sırada) kaldı.") == ["Bu (3. sırada) kaldı."]
+
+
+def test_number_before_capital_or_line_break_ends_the_sentence():
+    assert sentences("Version 2. It is out.") == ["Version 2.", "It is out."]
+    assert sentences("Kızım 5.\nsınıfa gidiyor.") == ["Kızım 5.", "sınıfa gidiyor."]
+    assert sentences("Look (page 5.) then stop.") == ["Look (page 5.)", "then stop."]
+    # Only whole numbers are ordinals.
+    assert sentences("It costs 2.5. then more.") == ["It costs 2.5.", "then more."]
+
+
 def test_page_volume_and_section_references_stay_with_their_number():
     assert sentences("See p. 5. Then stop.") == ["See p. 5.", "Then stop."]
     assert sentences("See pp. 5-7 now.") == ["See pp. 5-7 now."]
