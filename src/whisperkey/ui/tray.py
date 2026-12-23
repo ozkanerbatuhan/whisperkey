@@ -84,7 +84,13 @@ class Tray:
 
     def set_tooltip(self, text: str) -> None:
         try:
-            self._icon.title = f"whisperkey - {text}"
+            title = "whisperkey - " + " ".join(text.splitlines())
+            # Windows leaves 127 UTF-16 code units for the title and its terminator
+            # occupies the 128th; leave room for the ellipsis without splitting an emoji.
+            encoded = title.encode("utf-16-le")
+            if len(encoded) > 254:
+                title = encoded[:252].decode("utf-16-le", errors="ignore") + "\u2026"
+            self._icon.title = title
         except Exception:
             pass
 
