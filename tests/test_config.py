@@ -325,6 +325,20 @@ def test_valid_language_codes_are_accepted(config_cls, tmp_path, capsys, languag
     assert not capsys.readouterr().out
 
 
+def test_every_offered_language_loads(config_cls, tmp_path, capsys):
+    from whisperkey.config import LANGUAGE_CHOICES, LANGUAGES
+
+    common = ("auto", "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr",
+              "ar", "hi", "zh", "ja", "ko")
+    assert LANGUAGE_CHOICES[:len(common)] == common
+    assert set(LANGUAGE_CHOICES) == LANGUAGES
+    path = tmp_path / "config.json"
+    for code in LANGUAGE_CHOICES:
+        path.write_text(json.dumps({"language": code}), encoding="utf-8")
+        assert config_cls.load().language == code
+    assert capsys.readouterr().out == ""
+
+
 def test_load_normalizes_only_fixed_choices(config_cls, tmp_path, capsys):
     values = {
         "device": "CUDA", "compute_type": "Int8_Float16", "output_target": "Claude",

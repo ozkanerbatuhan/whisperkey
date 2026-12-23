@@ -9,15 +9,20 @@ from tkinter import ttk
 
 from .. import commands
 from ..audio import list_devices
-from ..config import COMPUTE, DEVICES, TTS_SPEED_MAX, TTS_SPEED_MIN, check_number
+from ..config import (
+    COMPUTE,
+    DEVICES,
+    LANGUAGE_CHOICES,
+    TTS_SPEED_MAX,
+    TTS_SPEED_MIN,
+    check_number,
+)
 from ..hotkeys import check_hotkey, conflicts, pretty
 from . import theme as T
 from .keyfield import KeyField
 from .vocabulary import Vocabulary
 
 MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
-LANGS = ["auto", "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr",
-         "ar", "hi", "zh", "ja", "ko"]
 PASTE = ["ctrl+v", "shift+insert"]
 DEFAULT_MIC = "System default"
 VOICE_ACTIONS = [
@@ -208,7 +213,7 @@ class SettingsWindow:
         self._combo("model", "Model", MODELS, cfg.model)
         self._combo("device", "Processor", DEVICES, cfg.device)
         self._combo("compute_type", "Precision", COMPUTE, cfg.compute_type)
-        self._combo("language", "Language", LANGS, cfg.language)
+        self._combo("language", "Language", list(LANGUAGE_CHOICES), cfg.language)
         self._check(
             "spoken_punctuation",
             'Say "comma" or "new line" and the mark is written (English and Turkish for now)',
