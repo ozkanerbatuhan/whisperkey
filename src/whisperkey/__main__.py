@@ -68,7 +68,11 @@ def _selftest(path: str, cfg: Config) -> int:
 def _load_mono(path: str, samplerate: int):
     from faster_whisper import decode_audio
 
-    return decode_audio(path, sampling_rate=samplerate)
+    try:
+        return decode_audio(path, sampling_rate=samplerate)
+    except IndexError:
+        # The decoder takes the first audio stream without checking that there is one.
+        raise ValueError("no audio in this file") from None
 
 
 def _subtitle_path(source: Path, fmt: str, force: bool) -> Path:

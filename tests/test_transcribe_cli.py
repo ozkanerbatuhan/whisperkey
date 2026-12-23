@@ -184,6 +184,15 @@ def test_selftest_reports_input_errors(monkeypatch, capsys, error):
     assert err == f"cannot read bad.wav: {error}\n"
 
 
+def test_selftest_reports_a_file_without_audio(monkeypatch, capsys):
+    def decode_audio(path, sampling_rate):
+        raise IndexError("tuple index out of range")
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(decode_audio=decode_audio))
+    assert cli._selftest("picture.png", cli.Config()) == 1
+    assert capsys.readouterr().err == "cannot read picture.png: no audio in this file\n"
+
+
 def test_selftest_propagates_model_errors(monkeypatch, capsys):
     def fail(self, audio):
         raise OSError("model unavailable")
