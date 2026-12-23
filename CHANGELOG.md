@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Report stream errors when resuming or replaying read-aloud text instead of getting stuck (#228)
 - Report a missing voice model or microphone and show voice commands as off until they are switched on again (#245)
 - Skip FTP and file URLs when reading text aloud (#248)
 - Refresh the recognizer when voice phrases change while idle (#244)
