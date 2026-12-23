@@ -131,12 +131,31 @@ class Listener:
         except queue.Full:
             pass                                # recognizer fell behind; drop
 
+    def _fail(self, message: str, exc: BaseException) -> None:
+        # the thread ends here; the app is told, so it can show it and let the
+        # user switch voice commands off and on again. A listener that was
+        # stopped on purpose has nothing to report.
+        if not self._running:
+            return
+        print(f"[warning] voice commands off - {message}: {exc}")
+        self._running = False
+        self.on_command("voice_error", message)
+
     def _run(self) -> None:
-        from livekit import rtc
-        from vosk import KaldiRecognizer, Model, SetLogLevel
+        try:
+            from livekit import rtc
+            from vosk import KaldiRecognizer, Model, SetLogLevel
+        except ImportError as exc:
+            self._fail("voice packages not installed", exc)
+            return
 
         SetLogLevel(-1)
-        model = Model(self.model_path)
+        try:
+            model = Model(self.model_path)
+        except Exception as exc:
+            missing = not os.path.isdir(self.model_path)
+            self._fail("voice model not found" if missing else "voice model failed to load", exc)
+            return
         free = KaldiRecognizer(model, RATE)
         active_grammar = None
         # auto gain: a command said from across the room arrives several times
@@ -149,8 +168,7 @@ class Listener:
                 blocksize=FRAME, device=self.device, callback=self._callback,
             )
         except Exception as exc:
-            print(f"[warning] voice commands off - microphone did not open: {exc}")
-            self._running = False
+            self._fail("microphone did not open", exc)
             return
         print("[whisperkey] voice commands on")
 
