@@ -172,6 +172,27 @@ def test_existing_file_with_brackets_is_not_a_pattern(tmp_path, monkeypatch, cap
     assert json.loads(out)["file"] == "take [1].wav"
 
 
+@pytest.mark.parametrize("error", [FileNotFoundError("missing file"), ValueError("invalid audio")])
+def test_selftest_reports_input_errors(monkeypatch, capsys, error):
+    def fail(path, rate):
+        raise error
+
+    monkeypatch.setattr(cli, "_load_mono", fail)
+    assert cli._selftest("bad.wav", cli.Config()) == 1
+    out, err = capsys.readouterr()
+    assert not out
+    assert err == f"cannot read bad.wav: {error}\n"
+
+
+def test_selftest_propagates_model_errors(monkeypatch, capsys):
+    def fail(self, audio):
+        raise OSError("model unavailable")
+
+    monkeypatch.setattr(FakeEngine, "transcribe", fail)
+    with pytest.raises(OSError, match="model unavailable"):
+        _run(monkeypatch, capsys, ["--selftest", "example.wav"])
+
+
 def test_selftest_uses_shared_loader(monkeypatch, capsys):
     code, out, _ = _run(monkeypatch, capsys, ["--selftest", "example.wav"])
     assert code == 0

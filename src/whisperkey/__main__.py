@@ -49,7 +49,13 @@ def _devices() -> int:
 def _selftest(path: str, cfg: Config) -> int:
     from .engine import Engine
 
-    audio = _load_mono(path, cfg.samplerate)
+    try:
+        audio = _load_mono(path, cfg.samplerate)
+    except (OSError, ValueError) as exc:
+        reason = getattr(exc, "strerror", None) or str(exc)
+        print(f"cannot read {path}: {reason}", file=sys.stderr)
+        return 1
+
     engine = Engine(cfg)
     result = engine.transcribe(audio)
     print(f"language: {result.language}   {result.audio_sec:.1f} s audio / "
