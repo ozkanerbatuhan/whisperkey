@@ -191,11 +191,22 @@ class Speaker:
             self.start()
         return self.state
 
+    def _tell(self, message: str) -> None:
+        """Short overlay text. The path stays in the log, as `_fail` does."""
+        log.error("read aloud: %s: %s", message, self.source)
+        if self.on_error is not None:
+            self.on_error(message)
+
     def start(self) -> None:
+        if not self.source.is_file():
+            self._tell("file not found")
+            return
         try:
             raw = decode_text(self.source.read_bytes())
-        except OSError:
-            raw = ""
+        except OSError as exc:
+            log.error("read aloud: cannot read %s: %s", self.source, exc)
+            self._tell("file not found")
+            return
         parts, starts, titles = [], [], []
         for title, body in chapters(raw):
             lines = sentences(body)
@@ -205,6 +216,7 @@ class Speaker:
             titles.append(title)
             parts += lines
         if not parts:
+            self._tell("nothing to read")
             return
         with self._wake:
             self._mtime = self._source_mtime()
