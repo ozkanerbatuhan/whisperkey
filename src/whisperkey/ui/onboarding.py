@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from .. import hints
 from . import theme as T
 
 ACTION_TEXT = [
@@ -104,7 +105,7 @@ class CommandsDialog(_Dialog):
     """The phrases currently listened for. on_close() when dismissed."""
 
     def __init__(self, root: tk.Tk, table: dict[str, list[str]], on_close=None,
-                 first: bool = False):
+                 first: bool = False, silence: float = 2.5, target: str = ""):
         super().__init__(root, "whisperkey - voice commands")
         self.on_close = on_close
         self._text("Voice commands are on" if first else "Voice commands",
@@ -119,10 +120,7 @@ class CommandsDialog(_Dialog):
                      anchor="w").grid(row=row, column=1, sticky="w", padx=(0, 18))
             tk.Label(grid, text=when, bg=T.SHELL, fg=T.INK_DIM, font=T.FONT_UI,
                      anchor="w").grid(row=row, column=2, sticky="w")
-        self._text("2.5 s of silence also finishes a dictation. The text is typed into "
-                   "the AI session that answered last, in the background. Change any "
-                   "phrase in Settings → Voice commands; this list is in the tray panel.",
-                   fg=T.INK_DIM, pady=(14, 0))
+        self._text(hints.command_footer(silence, target), fg=T.INK_DIM, pady=(14, 0))
         bar = tk.Frame(self.body, bg=T.SHELL)
         bar.grid(sticky="e", pady=(14, 0))
         self._button(bar, "Start listening" if first else "Close", self._close).pack()

@@ -321,7 +321,8 @@ class App:
         """The command list; on first start, listening begins when it is closed."""
         table = commands.defaults(self.cfg.voice_name, self._voice_lang())
         table.update({a: p for a, p in (self.cfg.voice_phrases or {}).items() if a in table})
-        CommandsDialog(self.root, table, self._sync_voice if first else None, first)
+        CommandsDialog(self.root, table, self._sync_voice if first else None, first,
+                       self.cfg.voice_silence, self.cfg.voice_target)
 
     def _on_voice(self, action: str, phrase: str) -> bool | None:
         """A spoken command, from the listener thread."""
