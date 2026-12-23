@@ -90,6 +90,35 @@ def test_clean_drops_tables_that_are_too_big_to_read_aloud():
     assert clean(f"{wide}\nAfter.") == "After."
 
 
+@pytest.mark.parametrize("prefix", ["> ", "> > ", ">> "])
+@pytest.mark.parametrize("outer_pipes", [True, False])
+def test_clean_reads_short_tables_inside_quotes(prefix, outer_pipes):
+    lines = ["Model | RAM", "--- | ---", "base | 300 MB", "turbo | 670 MB"]
+    if outer_pipes:
+        lines = [f"| {line} |" for line in lines]
+    text = "\n".join(prefix + line for line in lines)
+    assert sentences(clean(text)) == ["Model base, RAM 300 MB.", "Model turbo, RAM 670 MB."]
+
+
+@pytest.mark.parametrize("prefix", ["> ", "> > "])
+@pytest.mark.parametrize("columns, rows", [(2, 7), (5, 1)])
+def test_clean_drops_oversized_tables_inside_quotes(prefix, columns, rows):
+    table = [
+        "| " + " | ".join(f"Column {n}" for n in range(columns)) + " |",
+        "| " + " | ".join("---" for _ in range(columns)) + " |",
+        *["| " + " | ".join(str(n) for n in range(columns)) + " |" for _ in range(rows)],
+    ]
+    text = "\n".join(prefix + line for line in ["Before.", *table, "After."])
+    assert sentences(clean(text)) == ["Before.", "After."]
+
+
+@pytest.mark.parametrize("prefix", ["> ", "> > "])
+def test_clean_keeps_prose_around_a_quoted_table(prefix):
+    lines = ["Before.", "| Model | RAM |", "|---|---|", "| base | 300 MB |", "After."]
+    text = "\n".join(prefix + line for line in lines)
+    assert sentences(clean(text)) == ["Before.", "Model base, RAM 300 MB.", "After."]
+
+
 def test_clean_reads_escaped_pipes_inside_table_cells():
     table = r"| Name | Note |" + "\n|---|---|\n" + r"| pipe | a \| b |"
     assert clean(table) == "Name pipe, Note a | b."

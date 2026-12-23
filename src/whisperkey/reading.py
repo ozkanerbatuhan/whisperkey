@@ -241,6 +241,8 @@ def clean(text: str) -> str:
 def _clean_markup(text: str) -> str:
     """`clean()` for text whose code blocks are already gone."""
     text = _drop_setext_underlines(text)
+    # Expose quoted table rows before table detection, while alert markers are literal.
+    text = _strip_quotes(text)
     text = _read_tables(text)
     # Strip closing hashes before inline markup or entities can expose literal hashes.
     # Keep the opener until list cleanup so heading text cannot become another block.
@@ -322,8 +324,6 @@ def _clean_markup(text: str) -> str:
         lambda m: m.group(1) or " ",
         text,
     )
-    # Recognize alerts before unwrapping inline code examples.
-    text = _strip_quotes(text)
     # A definition marker needs a non-empty preceding line; keep standalone colons.
     text = re.sub(r"(?<=\S)([ \t]*\n):[ \t]+", r"\1", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.

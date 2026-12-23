@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Read short Markdown tables inside blockquotes, including nested quotes, and drop oversized quoted tables (#259)
 - Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
 - Stop hands-free dictation in steady room noise (#223)
 - Say when there is nothing to read aloud (#254)
