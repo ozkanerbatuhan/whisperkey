@@ -207,3 +207,32 @@ def test_second_stage_intent_from_free_sentence():
     assert intent("dayı okumayı durdur", "reading") == "pause"
     assert intent("bugün hava güzel", "idle") is None
     assert intent("sonraki", "idle") is None                      # reading words only while reading
+
+
+def test_two_commands_with_the_same_phrase_are_reported():
+    found = commands.clashes({"done": ["sam over"], "send": ["sam over"]}, "Sam", "en")
+    assert found == [("sam over", "done", "send")]
+
+
+def test_clash_is_found_after_norm_so_case_and_punctuation_do_not_hide_it():
+    found = commands.clashes({"done": ["Sam, over"], "send": ["sam over"]}, "Sam", "en")
+    assert found == [("sam over", "done", "send")]
+
+
+def test_the_same_phrase_in_commands_heard_in_different_states_is_not_a_clash():
+    # "next" is only heard while reading, "done" only while dictating
+    assert commands.clashes({"next": ["bitir"], "done": ["bitir"]}, "dayı", "tr") == []
+
+
+def test_defaults_do_not_clash():
+    assert commands.clashes(None, "dayı", "tr") == []
+    assert commands.clashes(None, "sam", "en") == []
+
+
+def test_configure_keeps_the_later_command_for_a_repeated_phrase():
+    # documents why the check exists: the first command silently stops firing
+    commands.configure({"done": ["sam over"], "send": ["sam over"]}, "Sam", "en")
+    try:
+        assert phrases("dictating")["sam over"] == "send"
+    finally:
+        commands.configure()
