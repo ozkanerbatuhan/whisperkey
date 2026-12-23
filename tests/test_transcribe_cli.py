@@ -4,6 +4,7 @@ import json
 import struct
 import sys
 import wave
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -238,6 +239,37 @@ def test_subtitle_output_and_overwrite(tmp_path, monkeypatch, capsys):
     assert json.loads(out) == {"file": str(audio), "text": f"said {audio}",
                                "language": "en", "output": str(output)}
     assert output.read_text(encoding="utf-8") == "1\n00:00:00,250 --> 00:00:01,000\nHello\n\n"
+
+
+def test_force_does_not_replace_subtitles_written_earlier_in_the_batch(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    normcase = cli.os.path.normcase
+    monkeypatch.setattr(cli.os.path, "normcase", lambda path: normcase(path).casefold())
+
+    def transcribe(self, audio, language=None, *, word_timestamps=False):
+        label = Path(audio).name
+        return SimpleNamespace(
+            text=label, language=language or "en", audio_sec=1.0, elapsed=0.1,
+            segments=[(0.25, 1.0, label)], words=[],
+        )
+
+    monkeypatch.setattr(FakeEngine, "transcribe", transcribe)
+    code, out, _ = _run(monkeypatch, capsys, [
+        "--transcribe", "--format", "srt", "--force",
+        "Talk.wav", "talk.mp3", "later.wav",
+    ])
+
+    first, collision, later = [json.loads(line) for line in out.splitlines()]
+    assert code == 0
+    assert first["output"] == "Talk.srt"
+    assert "already written in this run" in collision["error"]
+    assert later["output"] == "later.srt"
+    subtitles = (tmp_path / "Talk.srt").read_text(encoding="utf-8")
+    assert "Talk.wav" in subtitles
+    assert "talk.mp3" not in subtitles
+    assert (tmp_path / "later.srt").is_file()
 
 
 def test_vtt_continues_after_collision(tmp_path, monkeypatch, capsys):

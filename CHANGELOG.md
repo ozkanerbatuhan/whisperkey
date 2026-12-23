@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
 - Stop hands-free dictation in steady room noise (#223)
 - Say when there is nothing to read aloud (#254)
 - Leave the running config unchanged when Settings rejects a value (#253)
