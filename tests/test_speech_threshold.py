@@ -1,5 +1,8 @@
+import math
+import random
 import sys
 from pathlib import Path
+from statistics import fmean
 
 import pytest
 
@@ -28,7 +31,9 @@ def test_steady_loud_startup_adapts_after_three_seconds_to_lower_bound():
     for i in range(299):
         assert estimator.update(pattern[i % len(pattern)]) == pytest.approx(100.0)
 
-    assert estimator.update(pattern[299 % len(pattern)]) == pytest.approx(320.0)
+    assert estimator.update(pattern[299 % len(pattern)]) == pytest.approx(
+        math.sqrt(fmean(rms * rms for rms in pattern))
+    )
 
     # Normal EMA resumes once the noise estimate catches up to the room.
     for i in range(200):
@@ -44,11 +49,13 @@ def test_later_noise_step_adapts_after_three_seconds():
     quiet_floor = estimator.noise
     assert quiet_floor < 45.0
 
-    step_pattern = [220.0, 235.0, 250.0, 240.0]
+    step_pattern = [220.0, 235.0, 250.0, 240.0, 230.0]
     for i in range(299):
         assert estimator.update(step_pattern[i % len(step_pattern)]) == pytest.approx(quiet_floor)
 
-    assert estimator.update(step_pattern[299 % len(step_pattern)]) == pytest.approx(220.0)
+    assert estimator.update(step_pattern[299 % len(step_pattern)]) == pytest.approx(
+        math.sqrt(fmean(rms * rms for rms in step_pattern))
+    )
 
     for i in range(100):
         estimator.update(step_pattern[i % len(step_pattern)])
@@ -77,3 +84,50 @@ def test_speech_with_quiet_pauses_never_treated_as_noise():
         estimator.update(dynamic_pattern[i % len(dynamic_pattern)])
 
     assert estimator.noise == pytest.approx(before_dynamic)
+
+
+@pytest.fixture(scope="module")
+def pink_noise_frames():
+    # Sum octave bands refreshed at different rates (Voss–McCartney).
+    rng = random.Random(223)
+    bands = [rng.gauss(0.0, 1.0) for _ in range(10)]
+    total = sum(bands)
+    index = 0
+    powers = []
+    for _ in range(6000):
+        power = 0.0
+        for _ in range(160):
+            index += 1
+            band = (index & -index).bit_length() - 1
+            if band < len(bands):
+                previous = bands[band]
+                bands[band] = rng.gauss(0.0, 1.0)
+                total += bands[band] - previous
+            sample = total + rng.gauss(0.0, 1.0)
+            power += sample * sample
+        powers.append(power / 160)
+    mean_power = fmean(powers)
+    return [math.sqrt(power / mean_power) for power in powers]
+
+
+@pytest.mark.parametrize("room_rms", [320.0, 450.0, 800.0])
+def test_pink_noise_adapts_despite_frame_level_variation(pink_noise_frames, room_rms):
+    frames = [rms * room_rms for rms in pink_noise_frames]
+    assert max(frames[:300]) / min(frames[:300]) > 1.5
+
+    estimator = NoiseEstimator()
+    speech = [rms > 3 * estimator.update(rms) for rms in frames]
+
+    assert estimator.noise == pytest.approx(room_rms, rel=0.08)
+    assert not any(speech[-1000:])
+
+
+def test_short_quiet_pause_restarts_the_steady_window():
+    estimator = NoiseEstimator()
+    for _ in range(299):
+        estimator.update(700.0)
+    estimator.update(60.0)
+    quiet_floor = estimator.noise
+    for _ in range(299):
+        assert estimator.update(350.0) == pytest.approx(quiet_floor)
+    assert estimator.update(350.0) == pytest.approx(350.0)
