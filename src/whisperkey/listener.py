@@ -87,7 +87,6 @@ class Listener:
         self._far_lock = threading.Lock()
         self._stream = None
         self._running = False
-        self._grammar_state = None
         self._recent: deque = deque(maxlen=6)   # (time, free final text)
         self._peak_rms = 0.0
         self._level_at = 0.0
@@ -139,7 +138,7 @@ class Listener:
         SetLogLevel(-1)
         model = Model(self.model_path)
         free = KaldiRecognizer(model, RATE)
-        gram = None
+        active_grammar = None
         # auto gain: a command said from across the room arrives several times
         # quieter than one said into the microphone
         apm = rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True,
@@ -181,11 +180,12 @@ class Listener:
                 continue
             chunk, batch = b"".join(batch), []
 
-            if self._grammar_state != self.state or gram is None:
-                gram = KaldiRecognizer(model, RATE, json.dumps(commands.grammar(self.state),
-                                                              ensure_ascii=False))
+            # Settings can change the phrases without a state transition.
+            grammar = commands.grammar(self.state)
+            if grammar != active_grammar:
+                gram = KaldiRecognizer(model, RATE, json.dumps(grammar, ensure_ascii=False))
                 gram.SetWords(True)
-                self._grammar_state = self.state
+                active_grammar = grammar
 
             free_final = free.AcceptWaveform(chunk)
             if free_final:

@@ -49,7 +49,7 @@ def voice(monkeypatch, tmp_path):
 
     return SimpleNamespace(listener=listener, clock=clock, callback=callback,
                            trigger=trigger, count=count, warnings=warnings,
-                           threading=module.threading, whisper=whisper, free=free)
+                           module=module, threading=module.threading, whisper=whisper, free=free)
 
 
 def test_start_limit_rolls_and_warns_once(voice):
@@ -260,3 +260,39 @@ def test_cold_model_load_does_not_expire_command(voice, monkeypatch):
     assert voice.clock.now == 6.0
     model.transcribe.assert_called_once()
     assert voice.count("dictate") == 1
+
+
+def test_wake_name_refreshes_grammar_while_idle(voice, monkeypatch):
+    listener = voice.listener
+    module = voice.module
+    monkeypatch.setattr(module, "CHUNK", 1)
+    monkeypatch.setattr(module, "streams", Mock())
+    monkeypatch.setattr(module, "np", MagicMock())
+    monkeypatch.setitem(sys.modules, "livekit", MagicMock())
+    vosk = Mock()
+    monkeypatch.setitem(sys.modules, "vosk", vosk)
+    recognizer = vosk.KaldiRecognizer.return_value
+    recognizer.PartialResult.return_value = "{}"
+    recognizer.AcceptWaveform.return_value = False
+    frames = iter(["Sam", "Robin", None])
+
+    def capture(timeout):
+        name = next(frames)
+        if name:
+            commands.configure(name=name, lang="en")
+        else:
+            listener._running = False
+        return 0.0, memoryview(bytes(module.FRAME))
+
+    listener._mic = Mock(get=capture)
+    listener._running = True
+    try:
+        listener._run()
+    finally:
+        commands.configure()
+    grammars = [json.loads(c.args[2]) for c in vosk.KaldiRecognizer.call_args_list
+                if len(c.args) == 3]
+    assert len(grammars) == 2
+    assert "sam" in grammars[0]
+    assert "robin" in grammars[1]
+    assert "sam" not in grammars[1]

@@ -11,6 +11,7 @@ only when the free transcript sounds like it too.
 from __future__ import annotations
 
 import re
+import threading
 import unicodedata
 from collections.abc import Iterator
 from difflib import SequenceMatcher
@@ -109,6 +110,9 @@ def defaults(name: str, lang: str = "tr") -> dict[str, list[str]]:
             for action, items in table.items()}
 
 
+_grammar_lock = threading.Lock()
+
+
 def configure(mapping: dict | None = None, name: str = "", lang: str = "tr") -> None:
     """Load phrases: the language's templates with `name`, then overrides
     (action -> list of phrases) from the config."""
@@ -127,11 +131,12 @@ def configure(mapping: dict | None = None, name: str = "", lang: str = "tr") -> 
     configured = {
         (phrase, action) for action, items in table.items() for phrase in items
     }
-    _WHOLE_UTTERANCE = whole_utterance & configured
-    for target, actions in ((WAKE, WAKE_ACTIONS), (READING, READING_ACTIONS),
-                            (DICTATING, DICTATING_ACTIONS)):
-        target.clear()
-        target.update({p: a for a in actions for p in table[a]})
+    with _grammar_lock:
+        _WHOLE_UTTERANCE = whole_utterance & configured
+        for target, actions in ((WAKE, WAKE_ACTIONS), (READING, READING_ACTIONS),
+                                (DICTATING, DICTATING_ACTIONS)):
+            target.clear()
+            target.update({p: a for a in actions for p in table[a]})
 
 MIN_SIMILARITY = 0.65
 MIN_JOINED = 0.8
@@ -157,8 +162,9 @@ def phrases(state: str) -> dict[str, str]:
 def grammar(state: str) -> list[str]:
     # the bare name too: "dayı ... (pause) ... kapat" is caught by the second
     # stage, which listens on after the name
-    names = sorted(wake_names()) if state != "dictating" else []
-    return [*phrases(state), *names, "[unk]"]
+    with _grammar_lock:
+        names = sorted(wake_names()) if state != "dictating" else []
+        return [*phrases(state), *names, "[unk]"]
 
 
 def _words(text: str) -> Iterator[tuple[int, str]]:
