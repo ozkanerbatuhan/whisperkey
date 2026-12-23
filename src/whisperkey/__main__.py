@@ -77,6 +77,11 @@ def _subtitle_path(source: Path, fmt: str, force: bool) -> Path:
     return output
 
 
+def _subtitle_key(output: Path) -> str:
+    """A path identity that also catches case-only aliases on Windows."""
+    return os.path.normcase(str(output.resolve()))
+
+
 def _write_subtitles(output: Path, text: str, force: bool) -> None:
     if not force:
         # Another process may have created the file during transcription.
@@ -116,6 +121,7 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
 
     out = sys.stdout
     succeeded = False
+    written_outputs: set[str] = set()
     with contextlib.redirect_stdout(sys.stderr):
         engine = Engine(cfg)
         try:
@@ -128,6 +134,12 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
                           file=out, flush=True)
                 for path in matches:
                     try:
+                        candidate = Path(path).with_suffix("." + fmt) if fmt else None
+                        output_key = _subtitle_key(candidate) if candidate is not None else None
+                        if output_key is not None and output_key in written_outputs:
+                            raise FileExistsError(
+                                f"subtitle output already written in this run: {candidate}"
+                            )
                         output = _subtitle_path(Path(path), fmt, force) if fmt else None
                         result = engine.transcribe(
                             _load_mono(path, cfg.samplerate), language, word_timestamps=fmt is not None,
@@ -139,6 +151,8 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
                         if output is not None:
                             cues = build_cues(result.segments, result.words, result.audio_sec)
                             _write_subtitles(output, format_subtitles(cues, fmt), force)
+                            assert output_key is not None
+                            written_outputs.add(output_key)
                             line["output"] = str(output)
                         succeeded = True
                     except Exception as exc:  # one bad file must not stop the batch
