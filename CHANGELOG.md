@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Turn spoken punctuation on in Settings (#221)
 - Add opt-in spoken punctuation for English and Turkish dictation (#212)
 - Split exported subtitles using word timestamps (#210)
 - Write timed SRT and WebVTT subtitles from file transcriptions (#207)
@@ -25,8 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(output): optional Claude Desktop dictation target (#95)
 - feat: add Polish voice command support (#86)
 - ci: add Python 3.13 and 3.14 support (#83)
-- docs: add CODE_OF_CONDUCT.md and link from CONTRIBUTING.md (#69)
-- Test config loading with malformed files and round-trip settings (#10)
 
 ### Changed
 
@@ -91,6 +90,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(reading): strip nested blockquote markers (#88)
 - Keep combining marks attached to words in voice commands (#87)
 - Use default settings when config.json contains a non-object value (#84)
+
+## [0.1.0] - 2026-12-20
+
+First release on PyPI.
+
+### Added
+
+- docs: add CODE_OF_CONDUCT.md and link from CONTRIBUTING.md (#69)
+- Test config loading with malformed files and round-trip settings (#10)
+
+### Fixed
+
 - Honor the copy_modifier setting instead of hard-coding Ctrl (#68)
 - Fix backslash-escaped ASCII punctuation in read-aloud text (#42) (#46)
 - Skip parenthesis-style ordered list markers in read-aloud text (#45)
@@ -111,3 +122,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Avoid repeating chapter headings after a leading newline (#18)
 - Keep abbreviations and initials together during read-aloud (#9)
 - Preserve multiplication signs and separate snake_case words in read-aloud text (#8)
+
+[Unreleased]: https://github.com/ozkanerbatuhan/whisperkey/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ozkanerbatuhan/whisperkey/releases/tag/v0.1.0
