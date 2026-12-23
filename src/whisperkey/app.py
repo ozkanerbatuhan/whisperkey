@@ -272,6 +272,12 @@ class App:
     def _sync_voice(self) -> None:
         """Start or stop the always-on listener to match `cfg.voice`."""
         commands.configure(self.cfg.voice_phrases, self.cfg.voice_name, self._voice_lang())
+        shared = commands.clashes(self.cfg.voice_phrases, self.cfg.voice_name,
+                                  self._voice_lang())
+        if shared:
+            phrase, first, second = shared[0]
+            print(f'[warning] "{phrase}" is a phrase for two commands ({first}, {second}); '
+                  f'only {second} can fire')
         if self.cfg.voice and not self.cfg.voice_name:
             # no built-in wake word: ask for one first, then show the commands
             if not self._onboarding:

@@ -372,6 +372,13 @@ class SettingsWindow:
                 self.note.configure(text=f"Every command needs a phrase ({action})", fg=T.FAIL)
                 return
             phrases[action] = items
+        shared = commands.clashes(phrases, cfg.voice_name, self._lang)
+        if shared:
+            phrase, first, second = shared[0]
+            self.note.configure(
+                text=f'"{phrase}" is a phrase for two commands ({first}, {second})',
+                fg=T.FAIL)
+            return
         cfg.voice_phrases = phrases
 
         # Parse and range-check every number before touching cfg, so a bad

@@ -113,30 +113,36 @@ def defaults(name: str, lang: str = "tr") -> dict[str, list[str]]:
 _grammar_lock = threading.Lock()
 
 
+def table(mapping: dict | None = None, name: str = "", lang: str = "tr") -> dict[str, list[str]]:
+    """The phrases `configure()` would listen for, without touching the live state."""
+    result = defaults(name, lang)
+    for action, items in (mapping or {}).items():
+        if action in result:
+            result[action] = [norm(p) for p in items if norm(p)]
+    return result
+
+
 def configure(mapping: dict | None = None, name: str = "", lang: str = "tr") -> None:
     """Load phrases: the language's templates with `name`, then overrides
     (action -> list of phrases) from the config."""
     global _WHOLE_UTTERANCE
 
     template = TEMPLATES.get(lang, TEMPLATES["en"])
-    table = defaults(name, lang)
+    heard = table(mapping, name, lang)
     whole_utterance = {
         (phrase, action)
         for action, items in template.items()
         for phrase, required in _expanded(items, name) if required
     }
-    for action, items in (mapping or {}).items():
-        if action in table:
-            table[action] = [norm(p) for p in items if norm(p)]
     configured = {
-        (phrase, action) for action, items in table.items() for phrase in items
+        (phrase, action) for action, items in heard.items() for phrase in items
     }
     with _grammar_lock:
         _WHOLE_UTTERANCE = whole_utterance & configured
         for target, actions in ((WAKE, WAKE_ACTIONS), (READING, READING_ACTIONS),
                                 (DICTATING, DICTATING_ACTIONS)):
             target.clear()
-            target.update({p: a for a in actions for p in table[a]})
+            target.update({p: a for a in actions for p in heard[a]})
 
 MIN_SIMILARITY = 0.65
 MIN_JOINED = 0.8
@@ -165,6 +171,35 @@ def grammar(state: str) -> list[str]:
     with _grammar_lock:
         names = sorted(wake_names()) if state != "dictating" else []
         return [*phrases(state), *names, "[unk]"]
+
+
+# the actions heard in each state; keep in step with phrases()
+STATE_ACTIONS = {
+    "idle": (*WAKE_ACTIONS, "send"),
+    "reading": (*WAKE_ACTIONS, *READING_ACTIONS, "send"),
+    "dictating": DICTATING_ACTIONS,
+}
+
+
+def clashes(mapping: dict | None = None, name: str = "", lang: str = "tr"
+            ) -> list[tuple[str, str, str]]:
+    """Phrases two commands share where both can be heard: (phrase, action, action).
+
+    `configure()` keeps the last action for a repeated phrase, so the other
+    command can never fire and nothing says so. Settings refuses such a table
+    and the app warns about one loaded from config.json.
+    """
+    heard = table(mapping, name, lang)
+    found: dict[tuple[str, tuple[str, ...]], None] = {}
+    for actions in STATE_ACTIONS.values():
+        owners: dict[str, list[str]] = {}
+        for action in dict.fromkeys(actions):
+            for phrase in dict.fromkeys(heard.get(action, [])):
+                owners.setdefault(phrase, []).append(action)
+        for phrase, pair in owners.items():
+            if len(pair) > 1:
+                found.setdefault((phrase, tuple(pair)), None)
+    return [(phrase, pair[0], pair[1]) for phrase, pair in sorted(found)]
 
 
 def _words(text: str) -> Iterator[tuple[int, str]]:
