@@ -162,7 +162,7 @@ class Panel:
                              activebackground=T.RAIL, activeforeground=T.INK)
 
         for key, button in self.toggles.items():
-            on = bool(getattr(self.cfg, key))
+            on = self.app.voice_on() if key == "voice" else bool(getattr(self.cfg, key))
             button.configure(text="on" if on else "off",
                              fg=T.AMBER if on else T.INK_DIM)
 
@@ -171,7 +171,7 @@ class Panel:
                 f"{pretty(self.cfg.repaste_key)} repeat")
         if self.cfg.tts_key:
             text += f"\n{pretty(self.cfg.tts_key)} read aloud"
-        if self.cfg.voice:
+        if self.app.voice_on():
             from .. import commands
 
             wake = "  ·  ".join(f"\"{p}\"" for p in commands.WAKE)
@@ -188,7 +188,10 @@ class Panel:
         if key == "keep_warm":
             self.app.toggle_keep_warm()
         else:
-            setattr(self.cfg, key, not getattr(self.cfg, key))
+            # the switch shows voice commands as they are: after a failure it is
+            # off, so a click turns them on again
+            on = self.app.voice_on() if key == "voice" else getattr(self.cfg, key)
+            setattr(self.cfg, key, not on)
             self.cfg.save()
             self.app.apply_quick_setting(key)
         self.refresh()

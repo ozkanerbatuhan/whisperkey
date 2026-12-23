@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+from functools import partial
 from pathlib import Path
 
 import keyboard
@@ -75,6 +76,7 @@ class App:
         self.speaker = Speaker(str(_data_path(cfg.tts_voice)), cfg.tts_source, cfg.tts_speed,
                                on_error=lambda msg: self._ui(self._show, msg, T.FAIL, 3000))
         self.listener: Listener | None = None
+        self.voice_failure = ""         # why the listener stopped by itself; cfg.voice is kept
         self._voice_dictation = False   # the running dictation was started by voice
         self._voice_started = 0.0
         self._recording_lock = threading.RLock()
@@ -269,8 +271,14 @@ class App:
     def _voice_lang(self) -> str:
         return commands.language_of(self.cfg.voice_model)
 
+    def voice_on(self) -> bool:
+        """Voice commands as the panel shows them: the setting, unless the listener failed."""
+        return self.cfg.voice and not self.voice_failure
+
     def _sync_voice(self) -> None:
-        """Start or stop the always-on listener to match `cfg.voice`."""
+        """Start or stop the always-on listener to match `cfg.voice`. Every call is
+        a fresh attempt, so an earlier failure is forgotten here."""
+        self.voice_failure = ""
         commands.configure(self.cfg.voice_phrases, self.cfg.voice_name, self._voice_lang())
         shared = commands.clashes(self.cfg.voice_phrases, self.cfg.voice_name,
                                   self._voice_lang())
@@ -296,6 +304,9 @@ class App:
                                      start_limit=self.cfg.voice_start_limit,
                                      rejection_limit=self.cfg.voice_rejection_limit,
                                      limit_window=self.cfg.voice_limit_window)
+            # a failure must name its listener, so a late report from one that
+            # was stopped or replaced cannot drop the current one (_voice_failed)
+            self.listener.on_command = partial(self._listener_command, self.listener)
             self.speaker.tap = self.listener.feed_far
             self.listener.start()
             self.listener.warm_command_model()
@@ -304,14 +315,17 @@ class App:
             self.listener.stop()
             self.listener = None
 
-    def _voice_failed(self, message: str) -> None:
+    def _voice_failed(self, listener: Listener, message: str) -> None:
         """The listener thread ended (missing model or packages, no microphone).
-        Turn voice commands off in memory so the panel tells the truth. The saved
-        setting is left alone: the failure may be transient (an unmounted drive,
-        a busy microphone), and the next start should try again."""
+        Only the current listener counts; one that was stopped or replaced reports
+        nothing. The panel shows voice commands off through `voice_on()`, but
+        `cfg.voice` and the saved file are left alone: the failure may be transient
+        (an unmounted drive, a busy microphone), and the next start should try again."""
+        if listener is not self.listener:
+            return
         self.speaker.tap = None
         self.listener = None
-        self.cfg.voice = False
+        self.voice_failure = message
         self.tray.notify(message)
         self.tray.refresh()
         if self.panel.visible:
@@ -343,6 +357,13 @@ class App:
         CommandsDialog(self.root, table, self._sync_voice if first else None, first,
                        self.cfg.voice_silence, self.cfg.voice_target)
 
+    def _listener_command(self, listener: Listener, action: str, phrase: str) -> bool | None:
+        """Called from a listener thread; a failure is handed to the UI with its listener."""
+        if action == "voice_error":
+            self.post_ui(self._voice_failed, listener, phrase)
+            return None
+        return self._on_voice(action, phrase)
+
     def _on_voice(self, action: str, phrase: str) -> bool | None:
         """A spoken command, from the listener thread."""
         sp = self.speaker
@@ -360,8 +381,6 @@ class App:
             return False
         elif action == "rate_limit":
             self.post_ui(self.tray.notify, phrase)
-        elif action == "voice_error":
-            self.post_ui(self._voice_failed, phrase)
         elif action in ("done", "send"):
             with self._recording_lock:
                 if self._voice_dictation or self.machine.recording:

@@ -133,7 +133,10 @@ class Listener:
 
     def _fail(self, message: str, exc: BaseException) -> None:
         # the thread ends here; the app is told, so it can show it and let the
-        # user switch voice commands off and on again
+        # user switch voice commands off and on again. A listener that was
+        # stopped on purpose has nothing to report.
+        if not self._running:
+            return
         print(f"[warning] voice commands off - {message}: {exc}")
         self._running = False
         self.on_command("voice_error", message)
