@@ -92,6 +92,28 @@ def test_load_utf8_bom_and_save_plain_utf8(config_cls, tmp_path):
     assert json.loads(path.read_text(encoding="utf-8"))["language"] == "fr"
 
 
+def test_unknown_setting_names_are_warned_and_kept(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"hotkye": "f7", "beam_sise": 3, "zzz": 1, "language": "fr"}),
+        encoding="utf-8",
+    )
+    settings = config_cls.load()
+    assert settings.language == "fr"
+    assert settings.hotkey == config_cls().hotkey
+    warnings = capsys.readouterr().out
+    assert "[warning] unknown setting 'hotkye', did you mean 'hotkey'?" in warnings
+    assert "[warning] unknown setting 'beam_sise', did you mean 'beam_size'?" in warnings
+    assert "[warning] unknown setting 'zzz'" in warnings
+    settings.language = "de"
+    settings.save()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["hotkye"] == "f7"
+    assert saved["beam_sise"] == 3
+    assert saved["zzz"] == 1
+    assert saved["language"] == "de"
+
+
 def test_unknown_setting_survives_edit(config_cls, tmp_path):
     path = tmp_path / "config.json"
     path.write_text('{"language": "fr", "future": {"enabled": true}}', encoding="utf-8")
