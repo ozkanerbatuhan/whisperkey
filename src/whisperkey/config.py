@@ -10,6 +10,7 @@ Where the data lives:
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import tempfile
@@ -294,7 +295,15 @@ class Config:
                     continue
                 setattr(cfg, key, value)
             else:
+                # Keep the value: a file from a newer version must not lose keys
+                # this build does not know yet.
                 cfg._unknown[key] = value
+                names = sorted(name for name in known if not name.startswith("_"))
+                match = difflib.get_close_matches(key, names, n=1)
+                if match:
+                    print(f"[warning] unknown setting {key!r}, did you mean {match[0]!r}?")
+                else:
+                    print(f"[warning] unknown setting {key!r}")
         return cfg
 
     def save(self, path: Path = CONFIG_PATH) -> None:
