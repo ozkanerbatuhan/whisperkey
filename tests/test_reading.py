@@ -279,6 +279,16 @@ def test_clean_drops_angle_bracket_autolinks():
     assert clean("a < b and <span>tag</span>") == "a < b and tag"
 
 
+@pytest.mark.parametrize("url", ["ftp://host.example/file.txt", "file:///C:/tmp/a.txt"])
+def test_clean_drops_ftp_and_file_urls(url):
+    assert clean(f"see {url} now") == "see now"
+    assert clean(f"see <{url}> now") == "see now"
+    assert clean(f"See ({url}) for more") == "See for more"
+    assert clean(f"See [{url}] for more") == "See for more"
+    assert clean(f"Open {url}.") == "Open ."
+    assert clean(f"[the file]({url}) now") == "the file now"
+
+
 def test_clean_reads_angle_bracket_destinations_that_look_like_tags():
     assert clean("[t](<a b.md>)") == "t"
     assert clean("[guide](<my file.md>)") == "guide"

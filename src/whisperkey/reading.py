@@ -242,7 +242,7 @@ def _clean_markup(text: str) -> str:
     )
     # An angle-bracket autolink carries a scheme, so the tag rule ignores it
     # and the URL rule would leave the closing ">" behind: drop the whole link.
-    text = re.sub(r"<(?:https?://|mailto:)[^>\s]+>", " ", text, flags=re.I)
+    text = re.sub(r"<(?:(?:https?|ftp|file)://|mailto:)[^>\s]+>", " ", text, flags=re.I)
     # A path in angle brackets can look like a tag (<a b.md>, <my file.md>).
     # Unwrap the link before the tag rule deletes the path and leaves [text]().
     angle_dest = r"<[^<>\n]*>"
@@ -265,7 +265,7 @@ def _clean_markup(text: str) -> str:
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     # Leave trailing punctuation, and a closing bracket the address did not open.
-    text = re.sub(r"(?P<pre>[([]*)(?P<url>https?://\S+)", _drop_url, text)
+    text = re.sub(r"(?P<pre>[([]*)(?P<url>(?:https?|ftp|file)://\S+)", _drop_url, text)
     # Require a dotted host after www. and skip both sides of email addresses.
     text = re.sub(
         r"(?P<pre>[([]*)(?P<url>(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w\S*)",
