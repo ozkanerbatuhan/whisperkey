@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Report a missing voice model or microphone and show voice commands as off until they are switched on again (#245)
 - Keep the tray tooltip current when status messages are long or multiline (#249)
 - Skip FTP and file URLs when reading text aloud (#248)
+- Report stream errors when resuming or replaying read-aloud text instead of getting stuck (#250)
 - Refresh the recognizer when voice phrases change while idle (#244)
 - Keep dictation tails unless a spoken command stopped recording (#243)
 - Show the configured silence and the real dictation target in the voice commands dialog (#246)

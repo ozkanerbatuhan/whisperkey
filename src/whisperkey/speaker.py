@@ -214,15 +214,17 @@ class Speaker:
             self._audio = [None] * len(parts)
             self._idx = self._pos = 0
             self._wake.notify()
-        # The stream opens the voice; "playing" is set only once that worked.
+        self._play_stream(parts)
+
+    def _play_stream(self, parts: list[str]) -> None:
         try:
             self._open_stream()
         except Exception as exc:
             self._fail(exc)
             return
         with self._lock:
-            # The synth thread may have failed and dropped this reading meanwhile.
-            if self._parts is parts:
+            # Synthesis may have failed or playback finished while opening the stream.
+            if self._parts is parts and self._idx < len(parts):
                 self.state = "playing"
 
     def pause(self) -> None:
@@ -231,9 +233,11 @@ class Speaker:
             self._close_stream()
 
     def resume(self) -> None:
-        if self.state == "paused":
-            self.state = "playing"
-            self._open_stream()
+        with self._lock:
+            if self.state != "paused":
+                return
+            parts = self._parts
+        self._play_stream(parts)
 
     def stop(self) -> None:
         self.state = "idle"
@@ -280,9 +284,9 @@ class Speaker:
             self._pos = 0
             self._wake.notify()
             finished = self.state == "idle"
+            parts = self._parts
         if finished:                    # jumping back into a finished text replays it
-            self.state = "playing"
-            self._open_stream()
+            self._play_stream(parts)
 
     def chapter(self) -> int:
         with self._lock:

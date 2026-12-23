@@ -55,3 +55,67 @@ def test_render_error_while_the_stream_opens_leaves_reader_idle(speaker, tmp_pat
 
     assert sp.toggle() == "idle"
     assert messages == ["read aloud failed"]
+
+
+@pytest.fixture
+def saved_reading(speaker, tmp_path, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    messages = []
+    sp = speaker.Speaker("voice.onnx", str(tmp_path / "answer.md"), on_error=messages.append)
+    sp._parts = ["First sentence.", "Second sentence."]
+    sp._audio = [None, None]
+    sp._idx = 1
+    return sp, messages
+
+
+def restart_reading(sp, operation):
+    if operation == "resume":
+        sp.state = "paused"
+        sp.toggle()
+    else:
+        sp.state = "idle"
+        sp.seek(0.0)
+
+
+@pytest.mark.parametrize("operation", ["resume", "seek"])
+def test_restart_stream_error_leaves_reader_idle(saved_reading, monkeypatch, operation):
+    sp, messages = saved_reading
+    open_stream = Mock(side_effect=OSError("output device missing"))
+    monkeypatch.setattr(sp, "_open_stream", open_stream)
+
+    restart_reading(sp, operation)
+
+    assert sp.state == "idle"
+    assert messages == ["read aloud failed"]
+    open_stream.assert_called_once_with()
+    assert sp._stream is None
+
+
+@pytest.mark.parametrize(("operation", "before"), [("resume", "paused"), ("seek", "idle")])
+def test_restart_sets_playing_only_after_stream_opens(saved_reading, monkeypatch, operation, before):
+    sp, messages = saved_reading
+    states = []
+    monkeypatch.setattr(sp, "_open_stream", lambda: states.append(sp.state))
+
+    restart_reading(sp, operation)
+
+    assert states == [before]
+    assert sp.state == "playing"
+    assert messages == []
+    assert sp._idx == (1 if operation == "resume" else 0)
+
+
+@pytest.mark.parametrize("operation", ["resume", "seek"])
+def test_restart_does_not_revive_a_finished_reading(saved_reading, monkeypatch, operation):
+    sp, messages = saved_reading
+
+    def open_stream():
+        sp._idx = len(sp._parts)
+        sp.state = "idle"
+
+    monkeypatch.setattr(sp, "_open_stream", open_stream)
+
+    restart_reading(sp, operation)
+
+    assert sp.state == "idle"
+    assert messages == []
