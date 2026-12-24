@@ -97,6 +97,7 @@ def test_language_from_model_folder():
     assert commands.language_of("voices/vosk-model-small-en-us-0.15") == "en"
     assert commands.language_of("voices/vosk-model-small-pl-0.22") == "pl"
     assert commands.language_of("voices/vosk-model-small-de-0.15") == "de"
+    assert commands.language_of("voices/vosk-model-small-ru-0.22") == "en"
 
 
 def test_polish_commands_and_normal_sentence():
