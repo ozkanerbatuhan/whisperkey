@@ -9,15 +9,20 @@ from tkinter import ttk
 
 from .. import commands
 from ..audio import list_devices
-from ..config import COMPUTE, DEVICES, TTS_SPEED_MAX, TTS_SPEED_MIN, check_number
+from ..config import (
+    COMPUTE,
+    DEVICES,
+    LANGUAGE_CHOICES,
+    TTS_SPEED_MAX,
+    TTS_SPEED_MIN,
+    check_number,
+)
 from ..hotkeys import check_hotkey, conflicts, pretty
 from . import theme as T
 from .keyfield import KeyField
 from .vocabulary import Vocabulary
 
 MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
-LANGS = ["auto", "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr",
-         "ar", "hi", "zh", "ja", "ko"]
 PASTE = ["ctrl+v", "shift+insert"]
 DEFAULT_MIC = "System default"
 VOICE_ACTIONS = [
@@ -208,7 +213,7 @@ class SettingsWindow:
         self._combo("model", "Model", MODELS, cfg.model)
         self._combo("device", "Processor", DEVICES, cfg.device)
         self._combo("compute_type", "Precision", COMPUTE, cfg.compute_type)
-        self._combo("language", "Language", LANGS, cfg.language)
+        self._combo("language", "Language", list(LANGUAGE_CHOICES), cfg.language)
         self._check(
             "spoken_punctuation",
             'Say "comma" or "new line" and the mark is written (English and Turkish for now)',
@@ -347,19 +352,9 @@ class SettingsWindow:
             self.note.configure(text=clashes[0], fg=T.FAIL)
             return
 
-        mic = self.vars["input_device"].get()
-        cfg.input_device = "" if mic == DEFAULT_MIC else mic
-        for key in ("model", "device", "compute_type", "language", "paste_keys"):
-            setattr(cfg, key, self.vars[key].get().strip())
-        for key, value in keys.items():
-            setattr(cfg, key, value)
-        cfg.sound_volume = self.vars["sound_volume"].get() / 100
-        for key in ("keep_warm", "restore_clipboard", "overlay", "beep", "voice",
-                    "spoken_punctuation"):
-            setattr(cfg, key, bool(self.vars[key].get()))
-        cfg.tts_source = self.vars["tts_source"].get().strip() or cfg.tts_source
-        cfg.voice_target = self.vars["voice_target"].get().strip()
-        cfg.voice_name = " ".join(self.vars["voice_name"].get().split())
+        # Phrases, clashes and numbers are checked before anything is written.
+        # A rejected Save used to leave the model and the volume already changed,
+        # and the next save from another key then wrote that half-edited config.
         phrases = {}
         for action, _ in VOICE_ACTIONS:
             items = [commands.norm(p) for p in self.vars[f"phrase:{action}"].get().split(",")]
@@ -372,18 +367,16 @@ class SettingsWindow:
                 self.note.configure(text=f"Every command needs a phrase ({action})", fg=T.FAIL)
                 return
             phrases[action] = items
-        shared = commands.clashes(phrases, cfg.voice_name, self._lang)
+        voice_name = " ".join(self.vars["voice_name"].get().split())
+        shared = commands.clashes(phrases, voice_name, self._lang)
         if shared:
             phrase, first, second = shared[0]
             self.note.configure(
                 text=f'"{phrase}" is a phrase for two commands ({first}, {second})',
                 fg=T.FAIL)
             return
-        cfg.voice_phrases = phrases
 
-        # Parse and range-check every number before touching cfg, so a bad
-        # value neither saves nor leaks into the running session. The range
-        # check is the one Config.load() uses: what saves here must load.
+        # The range check is the one Config.load() uses: what saves here must load.
         numbers = {}
         errors = []
         for key, cast in (("idle_unload_sec", int), ("overlay_offset", int),
@@ -401,6 +394,21 @@ class SettingsWindow:
             if problem:
                 self.note.configure(text=problem, fg=T.FAIL)
                 return
+
+        mic = self.vars["input_device"].get()
+        cfg.input_device = "" if mic == DEFAULT_MIC else mic
+        for key in ("model", "device", "compute_type", "language", "paste_keys"):
+            setattr(cfg, key, self.vars[key].get().strip())
+        for key, value in keys.items():
+            setattr(cfg, key, value)
+        cfg.sound_volume = self.vars["sound_volume"].get() / 100
+        for key in ("keep_warm", "restore_clipboard", "overlay", "beep", "voice",
+                    "spoken_punctuation"):
+            setattr(cfg, key, bool(self.vars[key].get()))
+        cfg.tts_source = self.vars["tts_source"].get().strip() or cfg.tts_source
+        cfg.voice_target = self.vars["voice_target"].get().strip()
+        cfg.voice_name = voice_name
+        cfg.voice_phrases = phrases
         for key, value in numbers.items():
             setattr(cfg, key, value)
 

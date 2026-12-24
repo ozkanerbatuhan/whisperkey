@@ -9,9 +9,8 @@ from pystray import Icon, Menu, MenuItem
 
 from . import theme as T
 
-# A short list on purpose - Whisper speaks far more languages than this, and
-# any code can be typed into the settings window. These are the ones worth a
-# single click.
+# A short list on purpose. Settings offers every Whisper code; these are the
+# ones worth a single click.
 LANGS = [
     ("auto", "Auto detect"), ("en", "English"), ("es", "Spanish"),
     ("fr", "French"), ("de", "German"), ("it", "Italian"),

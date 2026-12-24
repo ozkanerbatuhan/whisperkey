@@ -46,7 +46,7 @@ def dictation(monkeypatch):
     monkeypatch.setattr(listener_module, "time", module.time)
     app.listener = listener_module.Listener("", app._on_voice)
     app.listener.last_speech = 99.0
-    app.speaker = SimpleNamespace(state="idle")
+    app.speaker = SimpleNamespace(state="idle", configure=Mock())
     app.engine = Mock()
     app.jobs = queue.Queue()
     app._shortcuts = queue.SimpleQueue()
