@@ -225,21 +225,21 @@ it to.
 There is no built-in wake word. The first time voice commands are turned on,
 whisperkey asks for a **name** to answer to, then shows the command list (also
 in the tray panel later). Every command that could fire by accident starts
-with that name. Phrase templates exist for Polish, Turkish and English and
+with that name. Phrase templates exist for Polish, Turkish, English and Spanish and
 follow the Vosk model's language; every phrase can be changed in **Settings → Voice
 commands** (several per command, separated by commas).
 
-| command | Polish | Turkish | English | what it does |
-|---|---|---|---|---|
-| start dictating | `<name> dyktuj` | `<name> dinle` | `<name> listen` | hands-free dictation starts (reading pauses) |
-| finish | `<name> gotowe` | `<name> tamam` | `<name> done` | deliver the text; the phrase itself is cut from it |
-| finish and send | `<name> wyślij` | `<name> gönder` | `<name> send` | deliver and press Enter — also up to 15 s after a dictation ended on silence |
-| cancel | `<name> anuluj` | `<name> iptal` | `<name> cancel` | throw the recording away |
-| — | 2.5 s of silence | 2.5 s of silence | 2.5 s of silence | also finishes a spoken dictation |
-| start reading | `<name> przeczytaj` | `<name> oku` | `<name> read` | read the file aloud |
-| pause / resume | `zatrzymaj` · `wznów` | `dur` · `devam` | `stop` · `resume` | while reading |
-| next / previous | `następny` · `poprzedni` | `sonraki` · `önceki` | `next` · `previous` | jump between chapters while reading |
-| close the session | `<name> zamknij` | `<name> kapat` | `<name> close` | types `/exit` into the AI session that answered last |
+| command | Polish | Turkish | English | Spanish | what it does |
+|---|---|---|---|---|---|
+| start dictating | `<name> dyktuj` | `<name> dinle` | `<name> listen` | `<name> escucha` | hands-free dictation starts (reading pauses) |
+| finish | `<name> gotowe` | `<name> tamam` | `<name> done` | `<name> listo` | deliver the text; the phrase itself is cut from it |
+| finish and send | `<name> wyślij` | `<name> gönder` | `<name> send` | `<name> envía` | deliver and press Enter — also up to 15 s after a dictation ended on silence |
+| cancel | `<name> anuluj` | `<name> iptal` | `<name> cancel` | `<name> cancela` | throw the recording away |
+| — | 2.5 s of silence | 2.5 s of silence | 2.5 s of silence | 2.5 s of silence | also finishes a spoken dictation |
+| start reading | `<name> przeczytaj` | `<name> oku` | `<name> read` | `<name> lee` | read the file aloud |
+| pause / resume | `zatrzymaj` · `wznów` | `dur` · `devam` | `stop` · `resume` | `detente` · `sigue` | while reading |
+| next / previous | `następny` · `poprzedni` | `sonraki` · `önceki` | `next` · `previous` | `siguiente` · `anterior` | jump between chapters while reading |
+| close the session | `<name> zamknij` | `<name> kapat` | `<name> close` | `<name> cierra` | types `/exit` into the AI session that answered last |
 
 Reading commands are only listened for while something is being read, so
 "next" in an everyday sentence does nothing. The name has to be a word the
