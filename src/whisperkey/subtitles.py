@@ -10,12 +10,16 @@ PAUSE_SECONDS = 1
 SENTENCE_END = (".", "!", "?", "。", "！", "？")
 # CJK glyphs render about twice as wide as Latin ones, so a 42-column
 # line holds roughly 21 of them.
-CLOSING_MARKS = "、。！？：；）」』】〕〉》"
+CLOSING_MARKS = "、，。！？：；）」』】〕〉》"
 BREAK_AFTER = "，、。"
 
 
+def _is_wide(char):
+    return east_asian_width(char) in "WF"
+
+
 def _display_width(text):
-    return sum(2 if east_asian_width(char) in "WF" else 1 for char in text)
+    return sum(2 if _is_wide(char) else 1 for char in text)
 
 
 def _wrap_unspaced(text):
@@ -25,11 +29,13 @@ def _wrap_unspaced(text):
         return text
     widths, running = [], 0
     for char in text:
-        running += 2 if east_asian_width(char) in "WF" else 1
+        running += _display_width(char)
         widths.append(running)
+    # Only break next to a wide character: a Latin word or a URL stays whole.
     candidates = [
         index for index in range(1, len(text))
         if text[index] not in CLOSING_MARKS
+        and (_is_wide(text[index - 1]) or _is_wide(text[index]))
     ]
     if not candidates:
         return text
