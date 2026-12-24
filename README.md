@@ -227,7 +227,7 @@ it to.
 There is no built-in wake word. The first time voice commands are turned on,
 whisperkey asks for a **name** to answer to, then shows the command list (also
 in the tray panel later). Every command that could fire by accident starts
-with that name. Phrase templates exist for Polish, Turkish and English and
+with that name. Phrase templates exist for Polish, Turkish, English and German and
 follow the Vosk model's language; every phrase can be changed in **Settings → Voice
 commands** (several per command, separated by commas).
 
@@ -242,6 +242,19 @@ commands** (several per command, separated by commas).
 | pause / resume | `zatrzymaj` · `wznów` | `dur` · `devam` | `stop` · `resume` | while reading |
 | next / previous | `następny` · `poprzedni` | `sonraki` · `önceki` | `next` · `previous` | jump between chapters while reading |
 | close the session | `<name> zamknij` | `<name> kapat` | `<name> close` | types `/exit` into the AI session that answered last |
+
+More languages, same commands:
+
+| command | German |
+|---|---|
+| start dictating | `<name> hör zu` |
+| finish | `<name> fertig` |
+| finish and send | `<name> abschicken` |
+| cancel | `<name> abbrechen` |
+| start reading | `<name> lies vor` |
+| pause / resume | `anhalten` · `weiter` |
+| next / previous | `nächster` · `vorheriger` |
+| close the session | `<name> schließen` |
 
 Reading commands are only listened for while something is being read, so
 "next" in an everyday sentence does nothing. The name has to be a word the
