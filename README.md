@@ -227,7 +227,7 @@ it to.
 There is no built-in wake word. The first time voice commands are turned on,
 whisperkey asks for a **name** to answer to, then shows the command list (also
 in the tray panel later). Every command that could fire by accident starts
-with that name. Phrase templates exist for Polish, Turkish, English, German, Spanish and French and
+with that name. Phrase templates exist for Polish, Turkish, English, German, Spanish, French and Portuguese and
 follow the Vosk model's language; every phrase can be changed in **Settings → Voice
 commands** (several per command, separated by commas).
 
@@ -245,16 +245,16 @@ commands** (several per command, separated by commas).
 
 More languages, same commands:
 
-| command | German | Spanish | French |
-|---|---|---|---|
-| start dictating | `<name> hör zu` | `<name> escucha` | `<name> écoute` |
-| finish | `<name> fertig` | `<name> listo` | `<name> terminé` |
-| finish and send | `<name> abschicken` | `<name> envía` | `<name> envoie` |
-| cancel | `<name> abbrechen` | `<name> cancela` | `<name> annule` |
-| start reading | `<name> lies vor` | `<name> lee` | `<name> lis` |
-| pause / resume | `anhalten` · `weiter` | `detente` · `sigue` | `arrête` · `continue` |
-| next / previous | `nächster` · `vorheriger` | `siguiente` · `anterior` | `suivant` · `précédent` |
-| close the session | `<name> schließen` | `<name> cierra` | `<name> ferme` |
+| command | German | Spanish | French | Portuguese |
+|---|---|---|---|---|
+| start dictating | `<name> hör zu` | `<name> escucha` | `<name> écoute` | `<name> escute` |
+| finish | `<name> fertig` | `<name> listo` | `<name> terminé` | `<name> pronto` |
+| finish and send | `<name> abschicken` | `<name> envía` | `<name> envoie` | `<name> envie` |
+| cancel | `<name> abbrechen` | `<name> cancela` | `<name> annule` | `<name> cancele` |
+| start reading | `<name> lies vor` | `<name> lee` | `<name> lis` | `<name> leia` |
+| pause / resume | `anhalten` · `weiter` | `detente` · `sigue` | `arrête` · `continue` | `pare` · `continue` |
+| next / previous | `nächster` · `vorheriger` | `siguiente` · `anterior` | `suivant` · `précédent` | `próximo` · `anterior` |
+| close the session | `<name> schließen` | `<name> cierra` | `<name> ferme` | `<name> feche` |
 
 Reading commands are only listened for while something is being read, so
 "next" in an everyday sentence does nothing. The name has to be a word the
