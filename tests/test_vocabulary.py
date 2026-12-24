@@ -1,5 +1,6 @@
 import importlib.util
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -53,6 +54,20 @@ def window(monkeypatch):
     editor.after_idle = Mock()
     win.vocabulary = editor
     return win
+
+
+@pytest.mark.parametrize("bad", ["number", "phrase"])
+def test_rejected_save_leaves_the_running_config_unchanged(window, bad):
+    before = asdict(window.cfg)
+    window.vars["model"] = field("tiny")
+    if bad == "number":
+        window.vars["idle_unload_sec"] = field("abc")
+    else:
+        window.vars["phrase:dictate"] = field("")
+    window.save()
+    assert asdict(window.cfg) == before
+    window.cfg.save.assert_not_called()
+    window.app.apply_settings.assert_not_called()
 
 
 def test_save_refuses_a_phrase_shared_by_two_commands(window):
