@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add an optional `max_duration` limit for key-started dictation; `0` keeps recordings unlimited (#240)
 - Test Windows clipboard text round trips on GitHub-hosted runners (#63)
 - Offer every Whisper language in Settings (#256)
 - Warn when a setting name in `config.json` does not exist (#255)
