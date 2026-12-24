@@ -78,6 +78,7 @@ _NUMERIC_LIMITS = {
     "double_tap": (None, inf),
     "tap_threshold": (None, inf),
     "min_duration": (None, inf),
+    "max_duration": (0, inf),
     "idle_unload_sec": (0, inf),
     "samplerate": (None, inf),
     "overlay_offset": (0, inf),
@@ -185,6 +186,7 @@ class Config:
     samplerate: int = 16000
     input_device: str = ""          # empty = system default
     min_duration: float = 0.35
+    max_duration: float = 0.0      # key dictation limit in seconds; 0 = unlimited
 
     # keys
     hotkey: str = "f9"
