@@ -18,6 +18,13 @@ MARKS = {
         "yeni satır": "\n",
         "yeni paragraf": "\n\n",
     },
+    "vi": {
+        "dấu chấm hỏi": "?",
+        "dấu phẩy": ",",
+        "dấu chấm": ".",
+        "xuống đoạn": "\n\n",
+        "xuống dòng": "\n",
+    },
 }
 
 
