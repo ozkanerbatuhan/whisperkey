@@ -151,6 +151,7 @@ def test_wrong_type_does_not_discard_other_settings(config_cls, tmp_path):
         ("max_duration", float("nan")),
         ("max_duration", float("inf")),
         ("idle_unload_sec", -1),
+        ("history_size", -1),
         ("min_duration", float("nan")),
         ("idle_unload_sec", float("inf")),
         ("samplerate", 0),
@@ -201,6 +202,7 @@ def test_key_duration_limit_loads_and_round_trips(config_cls, tmp_path, capsys, 
     [
         ("idle_unload_sec", 0),
         ("idle_unload_sec", 300),
+        ("history_size", 0),
         ("tap_threshold", 0.4),
         ("tts_speed", 0.8),
         ("tts_speed", 2.5),
@@ -217,6 +219,7 @@ def test_check_number_accepts_in_range_values(config_module, key, value):
     ("key", "value", "message"),
     [
         ("idle_unload_sec", -5, "idle_unload_sec must be at least 0"),
+        ("history_size", -1, "history_size must be at least 0"),
         ("tap_threshold", 0, "tap_threshold must be above 0"),
         ("voice_silence", -1, "voice_silence must be above 0"),
         ("tts_speed", 0.7, "tts_speed must be between 0.8 and 2.5"),

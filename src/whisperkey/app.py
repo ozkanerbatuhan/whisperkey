@@ -27,6 +27,7 @@ from . import commands, console, output
 from .audio import MicError, Recorder
 from .config import DATA_DIR, MODEL_DIR, Config
 from .engine_proc import EngineProxy
+from .history import History
 from .hotkeys import Hotkeys, KeyCapture, copy_only_modifier, pretty
 from .listener import Listener
 from .model_download import DownloadError
@@ -51,6 +52,7 @@ class App:
         self.ui_q: queue.Queue = queue.Queue()
         self.jobs: queue.Queue = queue.Queue()
         self.last_text = ""
+        self.history = History(cfg.history_size)
         self._copy_only = False
         self._settings = None
         self._quitting = False
@@ -558,6 +560,9 @@ class App:
     def _worker(self) -> None:
         while True:
             job = self.jobs.get()
+            if isinstance(job, tuple) and len(job) == 2 and job[0] == "copy":
+                self._copy_recent(job[1])
+                continue
             if isinstance(job, str):
                 self._repaste(job)
                 continue
@@ -589,6 +594,8 @@ class App:
                 continue
 
             self.last_text = result.text
+            self.history.add(result.text)
+            self._ui(self.tray.refresh)
             print(f"[{result.language}] {result.text}   "
                   f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
 
@@ -671,6 +678,29 @@ class App:
             text, paste_keys, restore, hotkey=self.cfg.hotkey,
             lang_key=self.cfg.lang_key, repaste_key=self.cfg.repaste_key,
         )
+
+    def copy_recent(self, text: str) -> None:
+        # The worker also pastes. A click must wait, or it can replace the
+        # clipboard while that paste is still putting the old contents back.
+        if text:
+            self.jobs.put(("copy", text))
+
+    def _copy_recent(self, text: str) -> None:
+        try:
+            ok = clip_only(text)
+        except Exception as exc:
+            self._fail(f"copy failed: {exc}")
+            return
+        if not ok:
+            self._fail("clipboard locked")
+            return
+        # F8 repeats this line. A failed copy leaves the previous one alone.
+        self.last_text = text
+        self._show(self._preview(text), T.DONE, 900)
+
+    def clear_history(self) -> None:
+        self.history.clear()
+        self._ui(self.tray.refresh)
 
     def repaste(self) -> None:
         # Snapshot the text at keypress. The same worker finishes any ongoing
@@ -775,6 +805,7 @@ class App:
         if self.cfg.tts_key:
             self.speaker.warm()
         self._sync_voice()
+        self.history.set_limit(self.cfg.history_size)
         self.tray.refresh()
         if self.panel.visible:
             self.panel.refresh()
@@ -783,6 +814,7 @@ class App:
         if self._quitting:
             return
         self._quitting = True
+        self.history.clear()
         self.capture.cancel()
         self.keys.unbind()
         self._shortcuts.put(None)

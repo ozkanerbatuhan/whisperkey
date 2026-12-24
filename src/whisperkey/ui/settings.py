@@ -222,6 +222,7 @@ class SettingsWindow:
 
         self._section("Memory")
         self._entry("idle_unload_sec", "Idle timeout (s)", cfg.idle_unload_sec, 10)
+        self._entry("history_size", "Recent transcripts (0 = off)", cfg.history_size, 10)
         self._check("keep_warm", "Keep the model in memory (no wait, RAM stays used)",
                     cfg.keep_warm)
 
@@ -381,7 +382,7 @@ class SettingsWindow:
         errors = []
         for key, cast in (("idle_unload_sec", int), ("overlay_offset", int),
                           ("tap_threshold", float), ("tts_speed", float),
-                          ("voice_silence", float)):
+                          ("voice_silence", float), ("history_size", int)):
             try:
                 numbers[key] = cast(self.vars[key].get().replace(",", "."))
             except ValueError:

@@ -114,6 +114,17 @@ def test_prompt_change_only_reloads_once(window, text):
     window.app.apply_settings.assert_called_with(reload_model=False, rebind=False)
 
 
+def test_history_size_save_rejects_a_negative_and_keeps_zero(window):
+    window.vars["history_size"] = field("-1")
+    window.save()
+    assert window.cfg.history_size == 10
+    window.cfg.save.assert_not_called()
+    window.vars["history_size"] = field("0")
+    window.save()
+    assert window.cfg.history_size == 0
+    window.cfg.save.assert_called_once()
+
+
 @pytest.mark.parametrize("heard", ["", "   ", "existing", "Existing", "existing "])
 def test_bad_row_does_not_change_running_config(window, heard):
     window.vocabulary.rows = [(field("existing"), field("one")), (field(heard), field("two"))]
