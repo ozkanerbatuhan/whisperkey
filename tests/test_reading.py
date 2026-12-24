@@ -474,6 +474,7 @@ def test_multilingual_outros_only_remove_complete_final_sentences():
         "Untertitel der Amara.org-Community",
         "Sous-titres réalisés par la communauté d'Amara.org",
         "Gracias por ver el video",
+        "Subtítulos realizados por la comunidad de Amara.org",
         "Продолжение следует...",
     ):
         assert drop_hallucinations(phrase) == ""
@@ -484,6 +485,7 @@ def test_multilingual_outros_only_remove_complete_final_sentences():
         "Wir lesen die Untertitel der Amara.org-Community.",
         "Je lis les sous-titres réalisés par la communauté d'Amara.org.",
         "El mensaje dice gracias por ver el video.",
+        "Leí los subtítulos realizados por la comunidad de Amara.org.",
         "Он сказал, что продолжение следует...",
     ):
         assert drop_hallucinations(text) == text

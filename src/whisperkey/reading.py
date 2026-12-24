@@ -501,6 +501,7 @@ _SENTENCE_OUTROS = (
     "untertitel der amara.org-community",
     "sous-titres réalisés par la communauté d'amara.org",
     "gracias por ver el video",
+    "subtítulos realizados por la comunidad de amara.org",
     "продолжение следует",
     "please subscribe", "like and subscribe",
     "don't forget to subscribe", "please subscribe to my channel",
