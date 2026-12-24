@@ -58,7 +58,7 @@ class Speaker:
         self._idx = 0                   # sentence being played
         self._pos = 0                   # sample offset inside it
         self._gen = 0                   # bumps on new text / speed change
-        self._mtime = 0.0
+        self._mtime: float | None = 0.0
         self._stream = None
         self.state = "idle"             # idle | playing | paused
         self.tap = None                 # tap(samples, rate): what was just played (echo reference)
@@ -180,9 +180,20 @@ class Speaker:
         except OSError:
             return 0.0
 
+    def configure(self, source: str, speed: float) -> None:
+        """Apply Settings without a restart. A new source file resets the
+        mtime mark, so its next press starts it from the top even when it is
+        older than the text that was read last."""
+        path = Path(source).expanduser()
+        if path != self.source:
+            self.source = path
+            # A missing file also reports 0.0, so keep a path change distinct.
+            self._mtime = None
+        self.set_speed(speed)
+
     def toggle(self) -> str:
         """Play / pause / resume. A newer source file restarts from the top."""
-        fresh = self._source_mtime() > self._mtime
+        fresh = self._mtime is None or self._source_mtime() > self._mtime
         if self.state == "playing":
             self.pause()
         elif self.state == "paused" and not fresh:
@@ -191,11 +202,22 @@ class Speaker:
             self.start()
         return self.state
 
+    def _tell(self, message: str) -> None:
+        """Short overlay text. The path stays in the log, as `_fail` does."""
+        log.error("read aloud: %s: %s", message, self.source)
+        if self.on_error is not None:
+            self.on_error(message)
+
     def start(self) -> None:
+        if not self.source.is_file():
+            self._tell("file not found")
+            return
         try:
             raw = decode_text(self.source.read_bytes())
-        except OSError:
-            raw = ""
+        except OSError as exc:
+            log.error("read aloud: cannot read %s: %s", self.source, exc)
+            self._tell("file not found")
+            return
         parts, starts, titles = [], [], []
         for title, body in chapters(raw):
             lines = sentences(body)
@@ -205,6 +227,7 @@ class Speaker:
             titles.append(title)
             parts += lines
         if not parts:
+            self._tell("nothing to read")
             return
         with self._wake:
             self._mtime = self._source_mtime()
