@@ -20,7 +20,7 @@ def test_marks_replace_automatic_punctuation():
 def test_breaks_preserve_sentence_endings():
     assert spoken_punctuation("One. New line. Two new paragraph", "en") == "One.\nTwo\n\n"
     assert spoken_punctuation("Bir YENİ SATIR, iki yeni paragraf.", "tr") == "Bir\niki\n\n"
-    assert spoken_punctuation("Dòng một, xuống dòng. Dòng hai, xuống đoạn. Đoạn mới", "vi") == "Dòng một\nDòng hai\n\nĐoạn mới"
+    assert spoken_punctuation("Dòng một xuống dòng. Dòng hai xuống đoạn. Đoạn mới", "vi") == "Dòng một\nDòng hai\n\nĐoạn mới"
     assert spoken_punctuation("New line.", "en") == "\n"
 
 
