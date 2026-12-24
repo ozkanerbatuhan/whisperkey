@@ -96,7 +96,7 @@ def test_language_from_model_folder():
     assert commands.language_of("voices/vosk-model-small-tr-0.3") == "tr"
     assert commands.language_of("voices/vosk-model-small-en-us-0.15") == "en"
     assert commands.language_of("voices/vosk-model-small-pl-0.22") == "pl"
-    assert commands.language_of("voices/vosk-model-small-de-0.15") == "en"
+    assert commands.language_of("voices/vosk-model-small-de-0.15") == "de"
 
 
 def test_polish_commands_and_normal_sentence():
@@ -131,6 +131,42 @@ def test_polish_commands_and_normal_sentence():
         assert intent("poprzedni autobus już odjechał", "reading") is None
         assert intent("następny", "idle") is None
         assert intent("dzisiejsza pogoda jest dobra", "idle") is None
+    finally:
+        commands.configure(name="dayı", lang="tr")
+
+
+def test_german_commands_and_normal_sentence():
+    from whisperkey import commands
+    from whisperkey.commands import intent
+
+    commands.configure(name="computer", lang="de")
+    try:
+        assert phrases("idle")["computer hör zu"] == "dictate"
+        assert phrases("idle")["computer lies vor"] == "read"
+        assert phrases("idle")["computer schließen"] == "close"
+        assert phrases("dictating")["computer fertig"] == "done"
+        assert phrases("dictating")["computer abschicken"] == "send"
+        assert phrases("dictating")["computer abbrechen"] == "cancel"
+        assert phrases("reading")["nächster"] == "next"
+        assert phrases("reading")["vorheriger"] == "prev"
+        assert phrases("reading")["anhalten"] == "pause"
+        assert phrases("reading")["weiter"] == "resume"
+        assert commands.clashes(None, "computer", "de") == []
+
+        assert intent("computer hör zu", "idle") == "dictate"
+        assert intent("computer lies vor", "idle") == "read"
+        assert intent("computer sitzung schließen", "idle") == "close"
+        assert intent("computer fertig", "dictating") == "done"
+        assert intent("computer abschicken", "dictating") == "send"
+        assert intent("computer abbrechen", "dictating") == "cancel"
+        assert intent("nächster abschnitt", "reading") == "next"
+        assert intent("vorheriger abschnitt", "reading") == "prev"
+        assert intent("bitte anhalten", "reading") == "pause"
+        assert intent("lies weiter", "reading") == "resume"
+        assert intent("der nächste zug kommt in fünf minuten", "reading") is None
+        assert intent("der vorherige bus ist schon weg", "reading") is None
+        assert intent("nächster", "idle") is None
+        assert intent("das wetter ist heute schön", "idle") is None
     finally:
         commands.configure(name="dayı", lang="tr")
 
