@@ -56,27 +56,113 @@ def test_ellipsis_before_capital_or_line_break_ends_the_sentence():
         assert sentences(f"Wait{dots}\nwhat?") == [f"Wait{dots}", "what?"]
 
 
+@pytest.mark.parametrize("text", [
+    "Kızım 5. sınıfa gidiyor.",
+    "21. yüzyılda her şey değişti.",
+    "To 3. próba.",
+    "5.\t sınıf.",
+])
+def test_ordinal_before_lowercase_stays_in_its_sentence(text):
+    assert sentences(text + " Next sentence.") == [text, "Next sentence."]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Version 2. It is out.", ["Version 2.", "It is out."]),
+    ("der 3. Versuch", ["der 3.", "Versuch"]),
+    ("5.\nsınıf", ["5.", "sınıf"]),
+    ("5.\r\nsınıf", ["5.", "sınıf"]),
+    ("Version R2. next", ["Version R2.", "next"]),
+    ("Value 3.14. next", ["Value 3.14.", "next"]),
+    ("Count 5! next", ["Count 5!", "next"]),
+    ('He said "5." then left.', ['He said "5."', "then left."]),
+])
+def test_ordinal_rule_preserves_other_sentence_boundaries(text, expected):
+    assert sentences(text) == expected
+
+
 def test_clean_strips_markdown():
     assert clean("**bold** `code` [link](http://x)") == "bold code link"
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
 
 
-def test_clean_skips_tables_with_optional_outer_pipes():
-    for header, divider in (
-        ("a | b", "--- | ---"),
-        ("a|b|", ":---|---:|"),
-        ("| a | b |", "| :---: | --- |"),
-        (r"a \| b | c", "| --- | --- |"),
+def test_clean_reads_short_tables_with_optional_outer_pipes():
+    for header, divider, first in (
+        ("a | b", "--- | ---", "a"),
+        ("a|b|", ":---|---:|", "a"),
+        ("| a | b |", "| :---: | --- |", "a"),
+        (r"a \| b | c", "| --- | --- |", "a | b"),
     ):
         text = f"Before.\n{header}\n{divider}\n1 | 2\n3 | 4\n\nAfter."
-        assert clean(text).split() == ["Before.", "After."]
+        second = "c" if first == "a | b" else "b"
+        assert clean(text) == (
+            f"Before.\n{first} 1, {second} 2.\n{first} 3, {second} 4.\n\nAfter."
+        )
+
+
+def test_clean_reads_short_table_rows_as_header_value_pairs():
+    table = "| Model | RAM |\n|---|---|\n| base | 300 MB |\n| turbo | 670 MB |"
+    assert clean(table) == "Model base, RAM 300 MB.\nModel turbo, RAM 670 MB."
+    assert clean(f"Sizes:\n{table}\nDone.") == (
+        "Sizes:\nModel base, RAM 300 MB.\nModel turbo, RAM 670 MB.\nDone."
+    )
+
+
+def test_clean_drops_tables_that_are_too_big_to_read_aloud():
+    rows = "\n".join(f"| row {n} | {n} |" for n in range(7))
+    assert clean(f"| Name | Value |\n|---|---|\n{rows}\nAfter.") == "After."
+    wide = "| a | b | c | d | e |\n|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 |"
+    assert clean(f"{wide}\nAfter.") == "After."
+
+
+@pytest.mark.parametrize("prefix", ["> ", "> > ", ">> "])
+@pytest.mark.parametrize("outer_pipes", [True, False])
+def test_clean_reads_short_tables_inside_quotes(prefix, outer_pipes):
+    lines = ["Model | RAM", "--- | ---", "base | 300 MB", "turbo | 670 MB"]
+    if outer_pipes:
+        lines = [f"| {line} |" for line in lines]
+    text = "\n".join(prefix + line for line in lines)
+    assert sentences(clean(text)) == ["Model base, RAM 300 MB.", "Model turbo, RAM 670 MB."]
+
+
+@pytest.mark.parametrize("prefix", ["> ", "> > "])
+@pytest.mark.parametrize("columns, rows", [(2, 7), (5, 1)])
+def test_clean_drops_oversized_tables_inside_quotes(prefix, columns, rows):
+    table = [
+        "| " + " | ".join(f"Column {n}" for n in range(columns)) + " |",
+        "| " + " | ".join("---" for _ in range(columns)) + " |",
+        *["| " + " | ".join(str(n) for n in range(columns)) + " |" for _ in range(rows)],
+    ]
+    text = "\n".join(prefix + line for line in ["Before.", *table, "After."])
+    assert sentences(clean(text)) == ["Before.", "After."]
+
+
+@pytest.mark.parametrize("prefix", ["> ", "> > "])
+def test_clean_keeps_prose_around_a_quoted_table(prefix):
+    lines = ["Before.", "| Model | RAM |", "|---|---|", "| base | 300 MB |", "After."]
+    text = "\n".join(prefix + line for line in lines)
+    assert sentences(clean(text)) == ["Before.", "Model base, RAM 300 MB.", "After."]
+
+
+def test_clean_drops_tags_that_close_on_their_own_line():
+    link = '<a\n  href="https://example.com"\n  target="_blank"\n>\n  Open the docs\n</a\n>\nNext.'
+    assert sentences(clean(link)) == ["Open the docs", "Next."]
+    assert sentences(clean("Hello <span\n> big</span> world.")) == ["Hello big world."]
+
+
+def test_clean_drops_escaped_quote_markers():
+    assert clean("&gt; Quoted text.") == "Quoted text."
+
+
+def test_clean_reads_escaped_pipes_inside_table_cells():
+    table = r"| Name | Note |" + "\n|---|---|\n" + r"| pipe | a \| b |"
+    assert clean(table) == "Name pipe, Note a | b."
 
 
 def test_clean_keeps_text_directly_below_a_table():
     for table in ("| a | b |\n|---|---|\n| 1 | 2 |", "a | b\n--- | ---\n1 | 2"):
-        assert clean(f"{table}\nText right after.") == "Text right after."
-        assert clean(f"{table}\n## Next\nBody.") == "Next\nBody."
-        assert clean(f"{table}\n- item") == "item"
+        assert clean(f"{table}\nText right after.") == "a 1, b 2.\nText right after."
+        assert clean(f"{table}\n## Next\nBody.") == "a 1, b 2.\nNext\nBody."
+        assert clean(f"{table}\n- item") == "a 1, b 2.\nitem"
 
 
 def test_clean_keeps_prose_with_a_pipe_and_incomplete_tables():

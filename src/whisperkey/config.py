@@ -10,6 +10,7 @@ Where the data lives:
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import tempfile
@@ -47,6 +48,14 @@ LANGUAGES = frozenset("""
     my ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl sn so sq
     sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo zh yue
 """.split())
+
+# Settings offers every code. The common ones come first; the tray keeps a
+# shorter menu of the same codes.
+_COMMON_LANGUAGES = (
+    "auto", "en", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "tr",
+    "ar", "hi", "zh", "ja", "ko",
+)
+LANGUAGE_CHOICES = _COMMON_LANGUAGES + tuple(sorted(LANGUAGES - set(_COMMON_LANGUAGES)))
 
 # Shown to the model as an example of the expected speaking style. Mixing a
 # second language into one sentence is exactly what Whisper gets wrong on its
@@ -294,7 +303,15 @@ class Config:
                     continue
                 setattr(cfg, key, value)
             else:
+                # Keep the value: a file from a newer version must not lose keys
+                # this build does not know yet.
                 cfg._unknown[key] = value
+                names = sorted(name for name in known if not name.startswith("_"))
+                match = difflib.get_close_matches(key, names, n=1)
+                if match:
+                    print(f"[warning] unknown setting {key!r}, did you mean {match[0]!r}?")
+                else:
+                    print(f"[warning] unknown setting {key!r}")
         return cfg
 
     def save(self, path: Path = CONFIG_PATH) -> None:

@@ -748,6 +748,7 @@ class App:
         self.sounds.enabled = self.cfg.beep
         self.sounds.set_volume(self.cfg.sound_volume)
         self._sync_recorder()
+        self.speaker.configure(self.cfg.tts_source, self.cfg.tts_speed)
         if reload_model:
             threading.Thread(target=self.engine.unload, daemon=True).start()
         if rebind:

@@ -130,24 +130,44 @@ def decode_text(data: bytes) -> str:
         return data.decode(locale.getpreferredencoding(False), errors="replace")
 
 
-def _drop_tables(text: str) -> str:
-    """A pipe in prose is not enough: look for a matching delimiter row."""
+def _split_table_row(line: str) -> list[str]:
+    row = line.strip().removeprefix("|").removesuffix("|")
+    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", row)]
+
+
+def _read_tables(text: str) -> str:
+    """Read short tables row by row; drop bigger ones.
+
+    A pipe in prose is not enough: look for a matching delimiter row.
+    """
     lines = text.splitlines()
     kept = []
     i = 0
     while i < len(lines):
         line = lines[i]
         if "|" in line and i + 1 < len(lines) and "|" in lines[i + 1]:
-            header = line.strip().removeprefix("|").removesuffix("|")
-            columns = re.split(r"(?<!\\)\|", header)
+            headers = _split_table_row(line)
             divider = lines[i + 1].strip().removeprefix("|").removesuffix("|").split("|")
-            if len(columns) == len(divider) >= 2 and all(
+            if len(headers) == len(divider) >= 2 and all(
                 re.fullmatch(r":?-+:?", cell.strip()) for cell in divider
             ):
                 i += 2
+                rows = []
                 # A line without a pipe is text again, even with no blank line before it.
                 while i < len(lines) and "|" in lines[i]:
+                    rows.append(_split_table_row(lines[i]))
                     i += 1
+                if len(headers) <= 4 and 1 <= len(rows) <= 6:
+                    for row in rows:
+                        cells = (row + [""] * len(headers))[: len(headers)]
+                        pairs = [
+                            f"{header} {value}" if header else value
+                            for header, value in zip(headers, cells, strict=True)
+                            if value
+                        ]
+                        if pairs:
+                            sentence = ", ".join(pairs)
+                            kept.append(sentence if sentence[-1] in ".!?" else sentence + ".")
                 continue
         # Keep skipping standalone rows from a partially selected table.
         if not line.lstrip().startswith("|"):
@@ -214,14 +234,18 @@ def _drop_front_matter(text: str) -> str:
 
 
 def clean(text: str) -> str:
-    """Markdown → plain speech: drop code, tables, links and markup."""
+    """Markdown → plain speech: drop code, links and markup; read short tables."""
     return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
 
 
 def _clean_markup(text: str) -> str:
     """`clean()` for text whose code blocks are already gone."""
     text = _drop_setext_underlines(text)
-    text = _drop_tables(text)
+    # A tag can close with ">" on its own line. Join it, or it looks like a quote.
+    text = re.sub(r"(</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?)\n[ \t]*>", r"\1>", text)
+    # Expose quoted table rows before table detection, while alert markers are literal.
+    text = _strip_quotes(text)
+    text = _read_tables(text)
     # Strip closing hashes before inline markup or entities can expose literal hashes.
     # Keep the opener until list cleanup so heading text cannot become another block.
     text = re.sub(
@@ -302,7 +326,7 @@ def _clean_markup(text: str) -> str:
         lambda m: m.group(1) or " ",
         text,
     )
-    # Recognize alerts before unwrapping inline code examples.
+    # Once more for quotes that were written with "&gt;".
     text = _strip_quotes(text)
     # A definition marker needs a non-empty preceding line; keep standalone colons.
     text = re.sub(r"(?<=\S)([ \t]*\n):[ \t]+", r"\1", text)
@@ -380,6 +404,12 @@ def sentences(text: str) -> list[str]:
                     or (lower == "no." and before_number)
                     # A closing quote or bracket after the full stop ends the reference.
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
+                    # Ordinals like "5. sınıf" continue before a lowercase word.
+                    or (
+                        word[:-1].isdigit()
+                        and token.group().endswith(".")
+                        and line[token.end():].lstrip()[:1].islower()
+                    )
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
                 ):
