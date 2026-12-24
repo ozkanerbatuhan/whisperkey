@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import sys
 import threading
 from pathlib import Path
@@ -26,6 +27,22 @@ def speaker(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_missing_and_empty_files_are_reported(speaker, tmp_path):
+    missing = []
+    gone = speaker.Speaker("voice.onnx", str(tmp_path / "missing.txt"))
+    gone.on_error = missing.append
+    assert gone.toggle() == "idle"
+    assert missing == ["file not found"]
+
+    empty_path = tmp_path / "empty.txt"
+    empty_path.write_text("", encoding="utf-8")
+    empty = []
+    blank = speaker.Speaker("voice.onnx", str(empty_path))
+    blank.on_error = empty.append
+    assert blank.toggle() == "idle"
+    assert empty == ["nothing to read"]
 
 
 def test_missing_voice_leaves_reader_idle_and_reports(speaker, tmp_path):
@@ -119,3 +136,49 @@ def test_restart_does_not_revive_a_finished_reading(saved_reading, monkeypatch, 
 
     assert sp.state == "idle"
     assert messages == []
+
+
+def test_changed_missing_source_never_resumes_old_text(saved_reading, tmp_path, monkeypatch):
+    sp, messages = saved_reading
+    monkeypatch.setattr(sp, "_open_stream", Mock())
+    sp.state = "paused"
+    sp.configure(str(tmp_path / "missing.md"), 1.5)
+
+    assert sp.toggle() == "paused"
+    assert messages == ["file not found"]
+
+
+def test_unchanged_deleted_source_resumes_saved_position(saved_reading, monkeypatch):
+    sp, messages = saved_reading
+    monkeypatch.setattr(sp, "_open_stream", Mock())
+    sp.source.write_text("First sentence. Second sentence.", encoding="utf-8")
+    sp._mtime = sp.source.stat().st_mtime
+    sp.state = "paused"
+    sp.source.unlink()
+    sp.configure(str(sp.source), 1.5)
+
+    assert sp.toggle() == "playing"
+    assert sp._idx == 1
+    assert messages == []
+
+
+def test_configure_switches_source_and_forces_the_next_press_to_restart(speaker, tmp_path, monkeypatch):
+    old = tmp_path / "old.txt"
+    old.write_text("Old text.", encoding="utf-8")
+    new = tmp_path / "new.txt"
+    new.write_text("New text.", encoding="utf-8")
+    # The new file is older than the last reading, as a copied file often is.
+    older = old.stat().st_mtime - 3600
+    os.utime(new, (older, older))
+    sp = speaker.Speaker("voice.onnx", str(old), speed=1.5)
+    sp._mtime = old.stat().st_mtime
+    sp.state = "paused"
+    start = Mock()
+    monkeypatch.setattr(sp, "start", start)
+
+    sp.configure(str(new), 2.0)
+
+    assert sp.source == new
+    assert sp.speed == 2.0
+    sp.toggle()
+    start.assert_called_once_with()
