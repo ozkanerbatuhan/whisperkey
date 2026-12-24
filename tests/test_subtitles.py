@@ -73,12 +73,10 @@ def test_long_cue_wraps_at_space_closest_to_middle(fmt, header, timing):
 
 
 @pytest.mark.parametrize("fmt", ["srt", "vtt"])
-def test_short_cue_and_long_unspaced_cue_stay_on_one_line(fmt):
+def test_short_cue_stays_on_one_line(fmt):
     short = "a" * 20 + " " + "b" * 21  # Exactly 42 characters.
-    unspaced = "字幕" * 23
-    output = format_subtitles([(1, 2, short), (2, 3, unspaced)], fmt)
+    output = format_subtitles([(1, 2, short)], fmt)
     assert short + "\n\n" in output
-    assert unspaced + "\n\n" in output
 
 
 @pytest.mark.parametrize("fmt", ["srt", "vtt"])
@@ -96,3 +94,43 @@ def test_vtt_wraps_before_escaping_markup():
         "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n"
         + "&amp;" * 18 + " word\n&lt;B&gt;" + "z" * 17 + "\n\n"
     )
+
+
+def test_long_chinese_cue_without_spaces_wraps():
+    text = "我们今天开会讨论了新的产品计划包括硬件设计软件开发以及明年的市场推广方案大家都同意先完成第一个版本再继续"
+    output = format_subtitles([(0, 6, text)], "srt")
+    lines = output.splitlines()[2:-1]
+    assert len(lines) == 2
+    assert "".join(lines) == text
+    assert all(len(line) <= 27 for line in lines)
+
+
+def test_unspaced_wrap_prefers_break_after_punctuation():
+    text = "あ" * 18 + "、" + "い" * 20
+    output = format_subtitles([(0, 6, text)], "srt")
+    assert "あ" * 18 + "、\n" + "い" * 20 in output
+
+
+def test_unspaced_wrap_never_starts_line_with_closing_mark():
+    text = "あ" * 21 + "。" + "い" * 20
+    output = format_subtitles([(0, 6, text)], "srt")
+    lines = output.splitlines()[2:-1]
+    assert len(lines) == 2
+    assert not lines[1].startswith("。")
+    assert "".join(lines) == text
+
+
+@pytest.mark.parametrize("text", [
+    "https://example.com/some/very/long/path/to/a/file-name.html",
+    "a" * 50,
+])
+def test_long_word_or_url_without_spaces_stays_whole(text):
+    assert text + "\n\n" in format_subtitles([(0, 6, text)], "srt")
+
+
+def test_latin_word_inside_chinese_text_is_not_split():
+    text = "我们今天使用这个工具WhisperKeyDictation来写所有的会议记录和文档"
+    lines = format_subtitles([(0, 6, text)], "srt").splitlines()[2:-1]
+    assert len(lines) == 2
+    assert "".join(lines) == text
+    assert any("WhisperKeyDictation" in line for line in lines)
