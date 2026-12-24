@@ -101,6 +101,32 @@ TEMPLATES = {
         "cancel": ["{name} cancela"],
         "close": ["{name} cierra", "{name} cierra la sesión"],
     },
+    "fr": {
+        "dictate": ["{name} écoute"],
+        "read": ["{name} lis"],
+        "next": [
+            {"phrase": "suivant", "whole_utterance": True},
+            "partie suivante",
+        ],
+        "prev": [
+            "partie précédente",
+            {"phrase": "précédent", "whole_utterance": True},
+            {"phrase": "reviens", "whole_utterance": True},
+        ],
+        "pause": [
+            "arrête",
+            {"phrase": "pause", "whole_utterance": True},
+            "{name} arrête",
+        ],
+        "resume": [
+            {"phrase": "continue", "whole_utterance": True},
+            "continue la lecture",
+        ],
+        "done": ["{name} terminé"],
+        "send": ["{name} envoie"],
+        "cancel": ["{name} annule"],
+        "close": ["{name} ferme", "{name} ferme la session"],
+    },
     "en": {
         "dictate": ["{name} listen"],
         "read": ["{name} read"],

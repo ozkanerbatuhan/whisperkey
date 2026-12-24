@@ -227,7 +227,7 @@ it to.
 There is no built-in wake word. The first time voice commands are turned on,
 whisperkey asks for a **name** to answer to, then shows the command list (also
 in the tray panel later). Every command that could fire by accident starts
-with that name. Phrase templates exist for Polish, Turkish, English, German and Spanish and
+with that name. Phrase templates exist for Polish, Turkish, English, German, Spanish and French and
 follow the Vosk model's language; every phrase can be changed in **Settings → Voice
 commands** (several per command, separated by commas).
 
@@ -245,16 +245,16 @@ commands** (several per command, separated by commas).
 
 More languages, same commands:
 
-| command | German | Spanish |
-|---|---|---|
-| start dictating | `<name> hör zu` | `<name> escucha` |
-| finish | `<name> fertig` | `<name> listo` |
-| finish and send | `<name> abschicken` | `<name> envía` |
-| cancel | `<name> abbrechen` | `<name> cancela` |
-| start reading | `<name> lies vor` | `<name> lee` |
-| pause / resume | `anhalten` · `weiter` | `detente` · `sigue` |
-| next / previous | `nächster` · `vorheriger` | `siguiente` · `anterior` |
-| close the session | `<name> schließen` | `<name> cierra` |
+| command | German | Spanish | French |
+|---|---|---|---|
+| start dictating | `<name> hör zu` | `<name> escucha` | `<name> écoute` |
+| finish | `<name> fertig` | `<name> listo` | `<name> terminé` |
+| finish and send | `<name> abschicken` | `<name> envía` | `<name> envoie` |
+| cancel | `<name> abbrechen` | `<name> cancela` | `<name> annule` |
+| start reading | `<name> lies vor` | `<name> lee` | `<name> lis` |
+| pause / resume | `anhalten` · `weiter` | `detente` · `sigue` | `arrête` · `continue` |
+| next / previous | `nächster` · `vorheriger` | `siguiente` · `anterior` | `suivant` · `précédent` |
+| close the session | `<name> schließen` | `<name> cierra` | `<name> ferme` |
 
 Reading commands are only listened for while something is being read, so
 "next" in an everyday sentence does nothing. The name has to be a word the
