@@ -96,8 +96,11 @@ def test_language_from_model_folder():
     assert commands.language_of("voices/vosk-model-small-tr-0.3") == "tr"
     assert commands.language_of("voices/vosk-model-small-en-us-0.15") == "en"
     assert commands.language_of("voices/vosk-model-small-pl-0.22") == "pl"
+    assert commands.language_of("voices/vosk-model-small-de-0.15") == "de"
+    assert commands.language_of("voices/vosk-model-small-es-0.42") == "es"
+    assert commands.language_of("voices/vosk-model-small-fr-0.22") == "fr"
     assert commands.language_of("voices/vosk-model-small-pt-0.3") == "pt"
-    assert commands.language_of("voices/vosk-model-small-de-0.15") == "en"
+    assert commands.language_of("voices/vosk-model-small-ru-0.22") == "en"
 
 
 def test_polish_commands_and_normal_sentence():
@@ -136,6 +139,113 @@ def test_polish_commands_and_normal_sentence():
         commands.configure(name="dayı", lang="tr")
 
 
+def test_german_commands_and_normal_sentence():
+    from whisperkey import commands
+    from whisperkey.commands import intent
+
+    commands.configure(name="computer", lang="de")
+    try:
+        assert phrases("idle")["computer hör zu"] == "dictate"
+        assert phrases("idle")["computer lies vor"] == "read"
+        assert phrases("idle")["computer schließen"] == "close"
+        assert phrases("dictating")["computer fertig"] == "done"
+        assert phrases("dictating")["computer abschicken"] == "send"
+        assert phrases("dictating")["computer abbrechen"] == "cancel"
+        assert phrases("reading")["nächster"] == "next"
+        assert phrases("reading")["vorheriger"] == "prev"
+        assert phrases("reading")["anhalten"] == "pause"
+        assert phrases("reading")["weiter"] == "resume"
+        assert commands.clashes(None, "computer", "de") == []
+
+        assert intent("computer hör zu", "idle") == "dictate"
+        assert intent("computer lies vor", "idle") == "read"
+        assert intent("computer sitzung schließen", "idle") == "close"
+        assert intent("computer fertig", "dictating") == "done"
+        assert intent("computer abschicken", "dictating") == "send"
+        assert intent("computer abbrechen", "dictating") == "cancel"
+        assert intent("nächster abschnitt", "reading") == "next"
+        assert intent("vorheriger abschnitt", "reading") == "prev"
+        assert intent("bitte anhalten", "reading") == "pause"
+        assert intent("lies weiter", "reading") == "resume"
+        assert intent("der nächste zug kommt in fünf minuten", "reading") is None
+        assert intent("der vorherige bus ist schon weg", "reading") is None
+        assert intent("nächster", "idle") is None
+        assert intent("das wetter ist heute schön", "idle") is None
+    finally:
+        commands.configure(name="dayı", lang="tr")
+
+
+def test_spanish_commands_and_normal_sentence():
+    from whisperkey import commands
+    from whisperkey.commands import intent
+
+    commands.configure(name="ordenador", lang="es")
+    try:
+        assert phrases("idle")["ordenador escucha"] == "dictate"
+        assert phrases("idle")["ordenador lee"] == "read"
+        assert phrases("idle")["ordenador cierra"] == "close"
+        assert phrases("dictating")["ordenador listo"] == "done"
+        assert phrases("dictating")["ordenador envía"] == "send"
+        assert phrases("dictating")["ordenador cancela"] == "cancel"
+        assert phrases("reading")["siguiente"] == "next"
+        assert phrases("reading")["anterior"] == "prev"
+        assert phrases("reading")["detente"] == "pause"
+        assert phrases("reading")["sigue"] == "resume"
+        assert commands.clashes(None, "ordenador", "es") == []
+
+        assert intent("ordenador escucha", "idle") == "dictate"
+        assert intent("ordenador lee", "idle") == "read"
+        assert intent("ordenador cierra la sesión", "idle") == "close"
+        assert intent("ordenador listo", "dictating") == "done"
+        assert intent("ordenador envía", "dictating") == "send"
+        assert intent("ordenador cancela", "dictating") == "cancel"
+        assert intent("siguiente parte", "reading") == "next"
+        assert intent("parte anterior", "reading") == "prev"
+        assert intent("por favor detente", "reading") == "pause"
+        assert intent("sigue leyendo", "reading") == "resume"
+        assert intent("el siguiente tren llega en cinco minutos", "reading") is None
+        assert intent("el autobús anterior ya salió", "reading") is None
+        assert intent("siguiente", "idle") is None
+        assert intent("hoy hace buen tiempo", "idle") is None
+    finally:
+        commands.configure(name="dayı", lang="tr")
+
+
+def test_french_commands_and_normal_sentence():
+    from whisperkey import commands
+    from whisperkey.commands import intent
+
+    commands.configure(name="ordinateur", lang="fr")
+    try:
+        assert phrases("idle")["ordinateur écoute"] == "dictate"
+        assert phrases("idle")["ordinateur lis"] == "read"
+        assert phrases("idle")["ordinateur ferme"] == "close"
+        assert phrases("dictating")["ordinateur terminé"] == "done"
+        assert phrases("dictating")["ordinateur envoie"] == "send"
+        assert phrases("dictating")["ordinateur annule"] == "cancel"
+        assert phrases("reading")["suivant"] == "next"
+        assert phrases("reading")["précédent"] == "prev"
+        assert phrases("reading")["arrête"] == "pause"
+        assert phrases("reading")["continue"] == "resume"
+        assert commands.clashes(None, "ordinateur", "fr") == []
+
+        assert intent("ordinateur écoute", "idle") == "dictate"
+        assert intent("ordinateur lis", "idle") == "read"
+        assert intent("ordinateur ferme la session", "idle") == "close"
+        assert intent("ordinateur terminé", "dictating") == "done"
+        assert intent("ordinateur envoie", "dictating") == "send"
+        assert intent("ordinateur annule", "dictating") == "cancel"
+        assert intent("partie suivante", "reading") == "next"
+        assert intent("partie précédente", "reading") == "prev"
+        assert intent("arrête la lecture", "reading") == "pause"
+        assert intent("continue la lecture", "reading") == "resume"
+        assert intent("le train suivant arrive dans cinq minutes", "reading") is None
+        assert intent("le bus précédent est déjà parti", "reading") is None
+        assert intent("suivant", "idle") is None
+        assert intent("il fait beau aujourd'hui", "idle") is None
+    finally:
+        commands.configure(name="dayı", lang="tr")
+
 
 def test_portuguese_commands_and_normal_sentence():
     from whisperkey import commands
@@ -171,6 +281,7 @@ def test_portuguese_commands_and_normal_sentence():
         assert intent("hoje o tempo está bom", "idle") is None
     finally:
         commands.configure(name="dayı", lang="tr")
+
 
 def test_whole_utterance_template_rule_is_language_agnostic(monkeypatch):
     template = {action: list(items) for action, items in commands.TEMPLATES["en"].items()}

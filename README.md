@@ -49,7 +49,9 @@ from the microphone by an echo canceller.
   you start talking, killed after five idle minutes. The tray app itself sits
   at 61 MB.
 - **It pastes, not types.** Text goes through the clipboard and Ctrl+V, and the
-  previous clipboard contents are restored afterwards.
+  previous clipboard contents are restored afterwards. The dictated text is
+  marked to stay out of Windows clipboard history (Win+V) and the cloud
+  clipboard while it borrows the clipboard.
 - **Everything is rebindable.** Click a shortcut field, press the key you want.
 - **Small enough to read.** ~3,400 lines of Python, no framework.
 
@@ -225,21 +227,34 @@ it to.
 There is no built-in wake word. The first time voice commands are turned on,
 whisperkey asks for a **name** to answer to, then shows the command list (also
 in the tray panel later). Every command that could fire by accident starts
-with that name. Phrase templates exist for Polish, Turkish, English and Portuguese and
+with that name. Phrase templates exist for Polish, Turkish, English, German, Spanish, French and Portuguese and
 follow the Vosk model's language; every phrase can be changed in **Settings → Voice
 commands** (several per command, separated by commas).
 
-| command | Polish | Turkish | English | Portuguese | what it does |
-|---|---|---|---|---|---|
-| start dictating | `<name> dyktuj` | `<name> dinle` | `<name> listen` | `<name> escute` | hands-free dictation starts (reading pauses) |
-| finish | `<name> gotowe` | `<name> tamam` | `<name> done` | `<name> pronto` | deliver the text; the phrase itself is cut from it |
-| finish and send | `<name> wyślij` | `<name> gönder` | `<name> send` | `<name> envie` | deliver and press Enter — also up to 15 s after a dictation ended on silence |
-| cancel | `<name> anuluj` | `<name> iptal` | `<name> cancel` | `<name> cancele` | throw the recording away |
-| — | 2.5 s of silence | 2.5 s of silence | 2.5 s of silence | 2.5 s of silence | also finishes a spoken dictation |
-| start reading | `<name> przeczytaj` | `<name> oku` | `<name> read` | `<name> leia` | read the file aloud |
-| pause / resume | `zatrzymaj` · `wznów` | `dur` · `devam` | `stop` · `resume` | `pare` · `continue` | while reading |
-| next / previous | `następny` · `poprzedni` | `sonraki` · `önceki` | `next` · `previous` | `próximo` · `anterior` | jump between chapters while reading |
-| close the session | `<name> zamknij` | `<name> kapat` | `<name> close` | `<name> feche` | types `/exit` into the AI session that answered last |
+| command | Polish | Turkish | English | what it does |
+|---|---|---|---|---|
+| start dictating | `<name> dyktuj` | `<name> dinle` | `<name> listen` | hands-free dictation starts (reading pauses) |
+| finish | `<name> gotowe` | `<name> tamam` | `<name> done` | deliver the text; the phrase itself is cut from it |
+| finish and send | `<name> wyślij` | `<name> gönder` | `<name> send` | deliver and press Enter — also up to 15 s after a dictation ended on silence |
+| cancel | `<name> anuluj` | `<name> iptal` | `<name> cancel` | throw the recording away |
+| — | 2.5 s of silence | 2.5 s of silence | 2.5 s of silence | also finishes a spoken dictation |
+| start reading | `<name> przeczytaj` | `<name> oku` | `<name> read` | read the file aloud |
+| pause / resume | `zatrzymaj` · `wznów` | `dur` · `devam` | `stop` · `resume` | while reading |
+| next / previous | `następny` · `poprzedni` | `sonraki` · `önceki` | `next` · `previous` | jump between chapters while reading |
+| close the session | `<name> zamknij` | `<name> kapat` | `<name> close` | types `/exit` into the AI session that answered last |
+
+More languages, same commands:
+
+| command | German | Spanish | French | Portuguese |
+|---|---|---|---|---|
+| start dictating | `<name> hör zu` | `<name> escucha` | `<name> écoute` | `<name> escute` |
+| finish | `<name> fertig` | `<name> listo` | `<name> terminé` | `<name> pronto` |
+| finish and send | `<name> abschicken` | `<name> envía` | `<name> envoie` | `<name> envie` |
+| cancel | `<name> abbrechen` | `<name> cancela` | `<name> annule` | `<name> cancele` |
+| start reading | `<name> lies vor` | `<name> lee` | `<name> lis` | `<name> leia` |
+| pause / resume | `anhalten` · `weiter` | `detente` · `sigue` | `arrête` · `continue` | `pare` · `continue` |
+| next / previous | `nächster` · `vorheriger` | `siguiente` · `anterior` | `suivant` · `précédent` | `próximo` · `anterior` |
+| close the session | `<name> schließen` | `<name> cierra` | `<name> ferme` | `<name> feche` |
 
 Reading commands are only listened for while something is being read, so
 "next" in an everyday sentence does nothing. The name has to be a word the
@@ -388,6 +403,7 @@ Worth knowing:
 | `spoken_punctuation` | Set to `true` in `config.json` to convert commands at a pause (punctuation) or the end of dictation, before vocabulary replacements. Off by default. English: “comma”, “period” or “full stop”, “question mark”, “new line”, “new paragraph”. Turkish: “virgül”, “nokta”, “soru işareti”, “yeni satır”, “yeni paragraf”. For example, “Hello, comma. Next” becomes “Hello, Next”. Direct console delivery flattens line breaks to spaces. For terminal windows that execute pasted newlines, use copy-only mode and review before pasting. |
 | `replacements` | In Settings → Vocabulary, map heard phrases to their preferred spelling, e.g. `get hub` → `GitHub`. Matches whole words without regard to case before copying or pasting. The longest match wins and replacements are applied once. Default `{}` leaves dictation unchanged. |
 | `idle_unload_sec` | how long the engine may sit idle before it is killed. `0` = never. |
+| `max_duration` | Maximum recording time in seconds for key-started dictation (hold or tap), even with voice commands off. Set it in `config.json`, e.g. `300` for five minutes. Default `0` means unlimited. At the limit, recording stops and nonempty audio is sent for transcription, even below `min_duration`; release a held key before starting again. Voice-started dictation uses `voice_max_duration` instead. |
 | `paste_keys` | set to `shift+insert` where a terminal swallows Ctrl+V. |
 | `copy_modifier` | held with the talk key, copies the text instead of pasting it. Default `ctrl`; empty turns it off. Ignored when the talk key already contains it. |
 | `sound_volume` | feedback volume (0–1). The sounds are `src/whisperkey/assets/sounds/*.wav`, generated by `tools/make_sounds.py`. |

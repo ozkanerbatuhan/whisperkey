@@ -51,10 +51,12 @@ def dictation(monkeypatch):
     app.jobs = queue.Queue()
     app._shortcuts = queue.SimpleQueue()
     app._mic_failed_at = 0.0
+    app._key_limit_reached = False
     app._quitting = False
     app._voice_dictation = app._voice_send = False
     app._beep = Mock()
     app._show = Mock()
+    app._hide = Mock()
     audio = [0.1] * app.cfg.samplerate
 
     def start():
@@ -282,6 +284,156 @@ def test_hotkey_recording_ignores_voice_timeouts(dictation):
     assert app.recorder.active
     drain_shortcuts(app)
     assert app.jobs.get_nowait() == (audio, False, False, False, False)
+
+
+@pytest.mark.parametrize("voice_enabled", [False, True])
+@pytest.mark.parametrize("copy_only", [False, True])
+def test_key_duration_limit_sends_recorded_audio(dictation, voice_enabled, copy_only):
+    app, clock, audio = dictation
+    app.cfg.max_duration = 12.0
+    if not voice_enabled:
+        app.listener = None
+    pressed_at = clock.now
+    app._press(pressed_at, copy_only)
+    app._release(pressed_at + 0.1)
+    assert app.machine.mode is Mode.TOGGLE
+
+    # Opening the fake microphone took ten seconds; only recording time counts.
+    clock.now = app.recorder.started_at + 11.99
+    app._tick_voice()
+    assert app.recorder.active
+    assert app.jobs.empty()
+
+    clock.now = app.recorder.started_at + 12.0
+    app._tick_voice()
+    assert not app.recorder.active
+    assert not app.machine.recording
+    app.recorder.stop.assert_called_once_with()
+    app.recorder.cancel.assert_not_called()
+    app._show.assert_called_with("time limit, sending", T.AMBER, busy=True)
+    assert app.jobs.get_nowait() == (audio, copy_only, False, False, False)
+    app._tick_voice()
+    assert app.jobs.empty()
+    app.recorder.stop.assert_called_once_with()
+    if voice_enabled:
+        assert app.listener.state == "idle"
+
+
+def test_key_duration_limit_is_disabled_by_default(dictation):
+    app, clock, _ = dictation
+    assert app.cfg.max_duration == 0
+    app.listener = None
+    app._on_down()
+    drain_shortcuts(app)
+    clock.now += 3600
+    app._tick_voice()
+    assert app.recorder.active
+    app.recorder.stop.assert_not_called()
+
+
+@pytest.mark.parametrize("at_limit, sample_count, should_queue", [
+    (True, 1600, True),
+    (True, 0, False),
+    (False, 1600, False),
+])
+def test_short_key_recording_is_preserved_at_limit(dictation, at_limit, sample_count, should_queue):
+    app, clock, _ = dictation
+    app.cfg.max_duration = 0.1
+    app.listener = None
+    audio = [0.1] * sample_count
+
+    def stop():
+        app.recorder.active = False
+        return audio
+
+    app.recorder.stop.side_effect = stop
+    app._on_down()
+    drain_shortcuts(app)
+    clock.now += 0.11
+    if at_limit:
+        app._tick_voice()
+    else:
+        app._on_up()
+        drain_shortcuts(app)
+    app.recorder.stop.assert_called_once_with()
+    if should_queue:
+        assert app.jobs.get_nowait() == (audio, False, False, False, False)
+        app._hide.assert_not_called()
+    else:
+        assert app.jobs.empty()
+        app._hide.assert_called_once_with()
+
+
+def test_key_duration_limit_does_not_override_voice_limit(dictation):
+    app, clock, audio = dictation
+    app.cfg.max_duration = 1.0
+    app.cfg.voice_max_duration = 12.0
+    app._on_voice("dictate", "listen")
+    clock.now = app.recorder.started_at + 2.0
+    app.listener.last_speech = app.listener.last_confirmed_speech = clock.now
+    app._tick_voice()
+    assert app.recorder.active
+    clock.now = app.recorder.started_at + 12.0
+    app.listener.last_speech = app.listener.last_confirmed_speech = clock.now
+    app._tick_voice()
+    assert app.jobs.get_nowait() == (audio, False, True, False, False)
+
+
+def test_key_duration_limit_does_not_send_cancelled_audio(dictation):
+    app, clock, _ = dictation
+    app.cfg.max_duration = 12.0
+    app.listener = None
+    app._on_down()
+    drain_shortcuts(app)
+    app._on_cancel()
+    clock.now += 12.0
+    app._tick_voice()
+    app.recorder.cancel.assert_called_once_with()
+    app.recorder.stop.assert_not_called()
+    assert app.jobs.empty()
+
+
+def test_held_key_cannot_restart_after_duration_limit_until_released(dictation):
+    app, clock, audio = dictation
+    app.cfg.max_duration = 12.0
+    app.listener = None
+    app._on_down()
+    drain_shortcuts(app)
+    clock.now += 12.0
+    app._tick_voice()
+    assert app.jobs.get_nowait() == (audio, False, False, False, False)
+    for _ in range(3):
+        app._on_down()
+    drain_shortcuts(app)
+    app.recorder.start.assert_called_once_with()
+    assert not app.recorder.active
+    app._on_up()
+    drain_shortcuts(app)
+    app.recorder.stop.assert_called_once_with()
+    assert app.jobs.empty()
+    app._on_down()
+    drain_shortcuts(app)
+    assert app.recorder.active
+    assert app.recorder.start.call_count == 2
+
+
+def test_next_tap_recording_gets_a_fresh_duration_limit(dictation):
+    app, clock, _ = dictation
+    app.cfg.max_duration = 12.0
+    app.listener = None
+    for expected_stops in (1, 2):
+        app._on_down()
+        clock.now += 0.1
+        app._on_up()
+        drain_shortcuts(app)
+        clock.now = app.recorder.started_at + 11.99
+        app._tick_voice()
+        assert app.recorder.active
+        clock.now = app.recorder.started_at + 12.0
+        app._tick_voice()
+        assert not app.recorder.active
+        assert app.recorder.stop.call_count == expected_stops
+    assert app.jobs.qsize() == 2
 
 
 def test_disabling_voice_commands_cancels_spoken_dictation(dictation):

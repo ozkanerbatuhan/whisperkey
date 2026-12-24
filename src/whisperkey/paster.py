@@ -35,6 +35,8 @@ _u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
 _u32.SetClipboardData.restype = ctypes.c_void_p
 _u32.GetClipboardData.restype = ctypes.c_void_p
 _u32.GetClipboardOwner.restype = ctypes.c_void_p
+_u32.RegisterClipboardFormatW.argtypes = [ctypes.c_wchar_p]
+_u32.RegisterClipboardFormatW.restype = ctypes.c_uint
 _u32.OpenClipboard.argtypes = [ctypes.c_void_p]
 _u32.CreateWindowExW.argtypes = [
     ctypes.c_ulong, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_ulong,
@@ -140,7 +142,51 @@ def _restore_snapshot(snapshot: dict[int, int], owner: int) -> None:
         _u32.CloseClipboard()
 
 
-def _set_text_open(text: str, snapshot: dict[int, int] | None = None) -> bool:
+# Registered formats that keep a copy out of Windows clipboard history
+# (Win+V) and the cloud clipboard. Each carries a DWORD 0: for the two
+# Can* formats 0 is the documented "no", and the Exclude* format excludes
+# by its presence alone. All three, because monitors check different ones.
+_HISTORY_EXCLUSION_FORMATS = (
+    "ExcludeClipboardContentFromMonitorProcessing",
+    "CanIncludeInClipboardHistory",
+    "CanUploadToCloudClipboard",
+)
+
+
+def _exclude_from_history_open() -> None:
+    """Mark the clipboard contents already set as not for history or cloud.
+
+    Best effort: a format that cannot be set must not stop the paste, the
+    dictated text matters more than keeping it out of Win+V.
+    """
+    for name in _HISTORY_EXCLUSION_FORMATS:
+        fmt = _u32.RegisterClipboardFormatW(name)
+        handle = fmt and _k32.GlobalAlloc(GMEM_MOVEABLE, ctypes.sizeof(ctypes.c_uint32))
+        if not handle:
+            print(f"[warning] could not keep the paste out of clipboard history ({name})")
+            continue
+        owned_by_clipboard = False
+        try:
+            ptr = _k32.GlobalLock(ctypes.c_void_p(handle))
+            if ptr:
+                try:
+                    zero = ctypes.c_uint32(0)
+                    ctypes.memmove(ptr, ctypes.byref(zero), ctypes.sizeof(zero))
+                finally:
+                    _k32.GlobalUnlock(ctypes.c_void_p(handle))
+                owned_by_clipboard = bool(
+                    _u32.SetClipboardData(fmt, ctypes.c_void_p(handle))
+                )
+            if not owned_by_clipboard:
+                print(f"[warning] could not keep the paste out of clipboard history ({name})")
+        finally:
+            if not owned_by_clipboard:
+                _k32.GlobalFree(ctypes.c_void_p(handle))
+
+
+def _set_text_open(
+    text: str, snapshot: dict[int, int] | None = None, *, exclude_from_history: bool = False
+) -> bool:
     buf = ctypes.create_unicode_buffer(text)
     size = ctypes.sizeof(buf)
     handle = _k32.GlobalAlloc(GMEM_MOVEABLE, size)
@@ -160,6 +206,10 @@ def _set_text_open(text: str, snapshot: dict[int, int] | None = None) -> bool:
         owned_by_clipboard = bool(_u32.SetClipboardData(CF_UNICODETEXT, ctypes.c_void_p(handle)))
         if not owned_by_clipboard and snapshot is not None:
             _put_snapshot_open(snapshot)
+        elif owned_by_clipboard and exclude_from_history:
+            # Same clipboard session as the text, so the history and cloud
+            # monitors see the exclusion marks when the clipboard closes.
+            _exclude_from_history_open()
         return owned_by_clipboard
     finally:
         if not owned_by_clipboard:
@@ -221,7 +271,11 @@ def paste(
                 return False
             try:
                 _snapshot_open(snapshot)
-                if not _set_text_open(text, snapshot):
+                # The text is only borrowing the clipboard until the restore,
+                # so it must not land in clipboard history or the cloud
+                # clipboard on the way through. A deliberate copy (copy_only,
+                # or paste without restore) stays an ordinary copy.
+                if not _set_text_open(text, snapshot, exclude_from_history=True):
                     return False
                 restore_pending = True
             finally:

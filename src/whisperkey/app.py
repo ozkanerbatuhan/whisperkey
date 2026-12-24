@@ -91,6 +91,7 @@ class App:
         self.overlay.on_speed = lambda step: self._off_ui(self._speed, step)
         self._shortcuts = queue.SimpleQueue()
         self._mic_failed_at = 0.0
+        self._key_limit_reached = False
         self.keys = Hotkeys(cfg, self._on_down, self._on_up,
                             lambda: self._enqueue(self._on_cancel),
                             lambda: self._enqueue(self.cycle_language),
@@ -158,6 +159,8 @@ class App:
 
     def _press(self, now: float, copy_only: bool) -> None:
         with self._recording_lock:
+            if self._key_limit_reached:
+                return  # a held key must be released after its recording timed out
             if now < self._mic_failed_at:
                 return  # auto-repeat queued while the microphone failed to open
             action = self.machine.key_down(now)
@@ -169,6 +172,7 @@ class App:
 
     def _release(self, now: float) -> None:
         with self._recording_lock:
+            self._key_limit_reached = False
             action = self.machine.key_up(now)
             if action is Action.STOP:
                 self._stop()
@@ -428,7 +432,7 @@ class App:
             self._chapter(+1 if action == "next" else -1)
 
     def _tick_voice(self) -> None:
-        """UI pump: tell the listener the state and enforce spoken dictation limits."""
+        """UI pump: tell the listener the state and enforce dictation limits."""
         # Opening a microphone can block; keep the UI pump responsive.
         if not self._recording_lock.acquire(blocking=False):
             return
@@ -438,6 +442,16 @@ class App:
             self._recording_lock.release()
 
     def _tick_voice_locked(self) -> None:
+        # Key recordings have a limit even when the voice listener is disabled.
+        if (
+            self.recorder.active
+            and not self._voice_dictation
+            and self.cfg.max_duration > 0
+            and time.monotonic() - self.recorder.started_at >= self.cfg.max_duration
+        ):
+            self._key_limit_reached = self.machine.mode is Mode.HOLD
+            self.machine.voice_stop()
+            self._stop(at_limit=True)
         ls = self.listener
         if ls is None:
             # Disabling voice commands removes the speech signal needed by dictation.
@@ -506,7 +520,11 @@ class App:
             self._send_pending = False
             self._typed_pid = None
         self._beep("stop")
-        if audio is None or len(audio) / samplerate < self.cfg.min_duration:
+        # A configured time limit should submit even a short recording; a manual
+        # stop still filters accidental taps, and empty audio is never submitted.
+        if audio is None or len(audio) == 0 or (
+            not at_limit and len(audio) / samplerate < self.cfg.min_duration
+        ):
             self._hide()
             return
         self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)

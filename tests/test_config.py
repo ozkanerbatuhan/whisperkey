@@ -147,6 +147,9 @@ def test_wrong_type_does_not_discard_other_settings(config_cls, tmp_path):
         ("double_tap", -1),
         ("tap_threshold", 0),
         ("min_duration", -1),
+        ("max_duration", -1),
+        ("max_duration", float("nan")),
+        ("max_duration", float("inf")),
         ("idle_unload_sec", -1),
         ("min_duration", float("nan")),
         ("idle_unload_sec", float("inf")),
@@ -180,6 +183,17 @@ def test_numeric_range_boundaries_are_accepted(config_cls, tmp_path, capsys, vol
 
     assert config_cls.load() == config_cls(**values)
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("duration", [0, 3.5, 60])
+def test_key_duration_limit_loads_and_round_trips(config_cls, tmp_path, capsys, duration):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"max_duration": duration}), encoding="utf-8")
+    settings = config_cls.load()
+    assert settings.max_duration == duration
+    assert capsys.readouterr().out == ""
+    settings.save()
+    assert config_cls.load().max_duration == duration
 
 
 @pytest.mark.parametrize(
