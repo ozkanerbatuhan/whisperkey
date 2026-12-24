@@ -49,7 +49,9 @@ from the microphone by an echo canceller.
   you start talking, killed after five idle minutes. The tray app itself sits
   at 61 MB.
 - **It pastes, not types.** Text goes through the clipboard and Ctrl+V, and the
-  previous clipboard contents are restored afterwards.
+  previous clipboard contents are restored afterwards. The dictated text is
+  marked to stay out of Windows clipboard history (Win+V) and the cloud
+  clipboard while it borrows the clipboard.
 - **Everything is rebindable.** Click a shortcut field, press the key you want.
 - **Small enough to read.** ~3,400 lines of Python, no framework.
 

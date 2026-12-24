@@ -264,3 +264,84 @@ def test_native_bitmap_survives_a_paste_on_the_windows_runner(monkeypatch):
                 paster._u32.EmptyClipboard()
             finally:
                 paster._u32.CloseClipboard()
+
+
+_EXCLUSION_FORMATS = {
+    "ExcludeClipboardContentFromMonitorProcessing": 0xC001,
+    "CanIncludeInClipboardHistory": 0xC002,
+    "CanUploadToCloudClipboard": 0xC003,
+}
+
+
+def _paste_with_real_set_text(monkeypatch, u32, k32):
+    """paste() with the real _set_text_open over mocked Win32 calls."""
+    u32.EnumClipboardFormats.side_effect = [paster.CF_UNICODETEXT, 0]
+    u32.GetClipboardData.return_value = 0x6000
+    u32.RegisterClipboardFormatW.side_effect = _EXCLUSION_FORMATS.__getitem__
+    ole = MagicMock()
+    ole.OleDuplicateData.return_value = 0x8000
+    keyboard = MagicMock()
+    monkeypatch.setattr(paster, "_u32", u32)
+    monkeypatch.setattr(paster, "_k32", k32)
+    monkeypatch.setattr(paster, "_ole", ole)
+    monkeypatch.setitem(sys.modules, "keyboard", keyboard)
+    monkeypatch.setattr(paster, "time", MagicMock())
+    monkeypatch.setattr(paster.ctypes, "memmove", MagicMock())
+    return keyboard
+
+
+def test_paste_marks_the_temporary_text_out_of_clipboard_history(monkeypatch):
+    u32, k32 = _make_win32_mocks()
+    k32.GlobalAlloc.side_effect = [0x1000, 0x1001, 0x1002, 0x1003]
+    keyboard = _paste_with_real_set_text(monkeypatch, u32, k32)
+
+    assert paster.paste("dictated words")
+
+    # All three exclusion formats ride along with the temporary text, in the
+    # same clipboard session, before the previous contents are restored.
+    assert [item.args[0] for item in u32.RegisterClipboardFormatW.call_args_list] == list(
+        _EXCLUSION_FORMATS
+    )
+    assert [item.args[0] for item in u32.SetClipboardData.call_args_list] == [
+        paster.CF_UNICODETEXT,
+        *_EXCLUSION_FORMATS.values(),
+        paster.CF_UNICODETEXT,  # the restored snapshot
+    ]
+    assert [item.args[1].value for item in u32.SetClipboardData.call_args_list] == [
+        0x1000, 0x1001, 0x1002, 0x1003, 0x8000,
+    ]
+    # Each exclusion value is a 4-byte DWORD (0 = keep out / do not upload).
+    assert k32.GlobalAlloc.call_args_list[1:] == [call(paster.GMEM_MOVEABLE, 4)] * 3
+    keyboard.send.assert_called_once_with("ctrl+v")
+    k32.GlobalFree.assert_not_called()
+
+
+def test_an_exclusion_format_that_fails_does_not_stop_the_paste(monkeypatch, capsys):
+    u32, k32 = _make_win32_mocks()
+    k32.GlobalAlloc.side_effect = [0x1000, 0x1001, 0x1002, 0x1003]
+    # Text lands, the first exclusion format is refused, the rest land,
+    # then the snapshot is restored.
+    u32.SetClipboardData.side_effect = [0x1000, 0, 0x1002, 0x1003, 0x8000]
+    keyboard = _paste_with_real_set_text(monkeypatch, u32, k32)
+
+    assert paster.paste("dictated words")
+
+    keyboard.send.assert_called_once_with("ctrl+v")
+    # The refused handle is still ours, so it is freed, not leaked.
+    assert [item.args[0].value for item in k32.GlobalFree.call_args_list] == [0x1001]
+    assert "clipboard history" in capsys.readouterr().out
+
+
+def test_copy_only_does_not_mark_the_text_out_of_clipboard_history(monkeypatch):
+    u32, k32 = _make_win32_mocks()
+    monkeypatch.setattr(paster, "_u32", u32)
+    monkeypatch.setattr(paster, "_k32", k32)
+    monkeypatch.setattr(paster.ctypes, "memmove", MagicMock())
+
+    assert paster.copy_only("keep me") is True
+
+    # A deliberate copy stays an ordinary copy: history may keep it.
+    u32.RegisterClipboardFormatW.assert_not_called()
+    assert [item.args[0] for item in u32.SetClipboardData.call_args_list] == [
+        paster.CF_UNICODETEXT
+    ]
