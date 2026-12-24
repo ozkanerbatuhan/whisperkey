@@ -1,12 +1,45 @@
 """Render timed Whisper segments without loading a model."""
 
 from html import escape
+from unicodedata import east_asian_width
 
 MAX_CUE_SECONDS = 7
 MAX_CUE_CHARS = 84
 MAX_LINE_CHARS = MAX_CUE_CHARS // 2
 PAUSE_SECONDS = 1
 SENTENCE_END = (".", "!", "?", "。", "！", "？")
+# CJK glyphs render about twice as wide as Latin ones, so a 42-column
+# line holds roughly 21 of them.
+CLOSING_MARKS = "、。！？：；）」』】〕〉》"
+BREAK_AFTER = "，、。"
+
+
+def _display_width(text):
+    return sum(2 if east_asian_width(char) in "WF" else 1 for char in text)
+
+
+def _wrap_unspaced(text):
+    """Break a spaceless cue near its middle, preferring punctuation."""
+    total = _display_width(text)
+    if total <= MAX_LINE_CHARS:
+        return text
+    widths, running = [], 0
+    for char in text:
+        running += 2 if east_asian_width(char) in "WF" else 1
+        widths.append(running)
+    candidates = [
+        index for index in range(1, len(text))
+        if text[index] not in CLOSING_MARKS
+    ]
+    if not candidates:
+        return text
+    # A break right after punctuation near the middle reads best; allow it
+    # to win over the exact middle within a quarter of the line width.
+    punctuated = [i for i in candidates if text[i - 1] in BREAK_AFTER]
+    near = [i for i in punctuated if abs(widths[i - 1] - total / 2) <= MAX_LINE_CHARS / 4]
+    pool = near or candidates
+    split = min(pool, key=lambda index: abs(widths[index - 1] - total / 2))
+    return text[:split] + "\n" + text[split:]
 
 
 def _word_cues(words):
@@ -73,11 +106,13 @@ def format_subtitles(segments, fmt: str) -> str:
         text = " ".join(text.split())
         if not text:
             continue
-        if len(text) > MAX_LINE_CHARS:
+        if len(text) > MAX_LINE_CHARS or (" " not in text and _display_width(text) > MAX_LINE_CHARS):
             spaces = [index for index, char in enumerate(text) if char == " "]
             if spaces:
                 split = min(spaces, key=lambda index: abs(index - (len(text) - 1) / 2))
                 text = text[:split] + "\n" + text[split + 1:]
+            else:
+                text = _wrap_unspaced(text)
         first = max(0, round(start * 1000))
         last = max(first + 1, round(end * 1000))
         timing = f"{_timestamp(first, separator)} --> {_timestamp(last, separator)}"
