@@ -229,6 +229,21 @@ def test_paste_restores_clipboard_when_key_sending_raises(monkeypatch):
 
 @pytest.mark.skipif(os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted",
                     reason="requires a disposable Windows clipboard")
+@pytest.mark.parametrize("text", ["x", "İğüş 漢字", "\U0001F600", ""])
+def test_native_text_round_trip_on_the_windows_runner(text):
+    try:
+        assert paster.set_text(text)
+        assert paster.get_text() == text
+    finally:
+        assert paster._open_clipboard()
+        try:
+            assert paster._u32.EmptyClipboard()
+        finally:
+            paster._u32.CloseClipboard()
+
+
+@pytest.mark.skipif(os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted",
+                    reason="requires a disposable Windows clipboard")
 def test_native_bitmap_survives_a_paste_on_the_windows_runner(monkeypatch):
     monkeypatch.setitem(sys.modules, "keyboard", MagicMock())
     monkeypatch.setattr(paster, "time", MagicMock())
