@@ -85,6 +85,11 @@ class EngineProxy:
         self._lock = threading.RLock()
         self._last_use = 0.0
         self._stop = threading.Event()
+        # Bumped when quit or unload abandons a child that is still loading.
+        # start() compares it so a cancelled load does not become an error or
+        # a CPU fallback.
+        self._generation = 0
+        self._starting = None
         threading.Thread(target=self._idle_watch, daemon=True).start()
 
     # -- state
@@ -102,9 +107,13 @@ class EngineProxy:
     def start(self) -> None:
         """Start the process and wait for the model. No-op if it is already up."""
         with self._lock:
+            if self._stop.is_set():
+                return
             if self.loaded:
                 self._last_use = time.time()
                 return
+            generation = self._generation
+            fallback_before = self._cpu_fallback
             self._teardown()
             parent, child = mp.Pipe()
             cfg_dict = asdict(self.cfg)
@@ -116,14 +125,27 @@ class EngineProxy:
             )
             proc.start()
             child.close()
+            # Published before the wait so quit can end this child without
+            # taking the lock start() holds until the model answers.
+            self._starting = proc
             try:
                 reply = self._receive(parent, starting_proc=proc)
             except (EOFError, OSError) as exc:
+                self._finish_starting(proc)
                 parent.close()
                 _join_worker(proc)
+                if self._abandoned(generation):
+                    self._cpu_fallback = fallback_before
+                    return
                 raise RuntimeError(
                     f"the engine process died while loading the model (exit code {proc.exitcode})"
                 ) from exc
+            self._finish_starting(proc)
+            if self._abandoned(generation):
+                self._cpu_fallback = fallback_before
+                parent.close()
+                _join_worker(proc)
+                return
             kind, payload = reply[:2]
             if kind != "ready":
                 parent.close()
@@ -194,7 +216,23 @@ class EngineProxy:
             self._proc = None
         self._backend = "idle"
 
+    def _abandoned(self, generation: int) -> bool:
+        return generation != self._generation or self._stop.is_set()
+
+    def _finish_starting(self, proc) -> None:
+        if self._starting is proc:
+            self._starting = None
+
+    def _abandon_start(self) -> None:
+        # start() holds _lock until the child answers. Waiting for that lock
+        # would wait out the download, which is what quit has to avoid.
+        self._generation += 1
+        proc = self._starting
+        if proc is not None and proc.is_alive():
+            proc.terminate()
+
     def unload(self) -> None:
+        self._abandon_start()
         with self._lock:
             if self._proc is None:
                 return

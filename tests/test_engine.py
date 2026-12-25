@@ -1,4 +1,6 @@
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
@@ -377,4 +379,107 @@ def test_start_detects_a_dead_worker_even_when_the_pipe_stays_open(
         else:
             parent.recv.assert_called_once_with()
     finally:
+        proxy.close()
+
+
+def _blocking_load(monkeypatch):
+    """A child that stays in its load until terminate(), plus a pipe that waits."""
+    gate = threading.Event()
+    entered = threading.Event()
+    alive = {"up": True}
+    parent, child = Mock(), Mock()
+
+    def poll(_timeout=0.1):
+        entered.set()
+        gate.wait()
+        return False
+
+    parent.poll.side_effect = poll
+    proc = Mock(pid=42, exitcode=None)
+    proc.is_alive.side_effect = lambda: alive["up"]
+
+    def terminate():
+        alive["up"] = False
+        gate.set()
+
+    proc.terminate.side_effect = terminate
+    monkeypatch.setattr("whisperkey.engine_proc.mp.Pipe", lambda: (parent, child))
+    monkeypatch.setattr("whisperkey.engine_proc.mp.Process", Mock(return_value=proc))
+    return proc, entered, alive, gate
+
+
+def test_close_abandons_a_model_that_is_still_loading(monkeypatch, capsys):
+    proc, entered, alive, gate = _blocking_load(monkeypatch)
+    proxy = EngineProxy(Config())
+    worker = threading.Thread(target=proxy._start_quiet)
+    worker.start()
+    assert entered.wait(2)
+    began = time.monotonic()
+    closer = threading.Thread(target=proxy.close)
+    closer.start()
+    closer.join(1.0)
+    try:
+        assert not closer.is_alive()
+        assert time.monotonic() - began < 1.0
+    finally:
+        alive["up"] = False
+        gate.set()
+        worker.join(2)
+        closer.join(2)
+    assert not worker.is_alive()
+    assert "could not start the engine" not in capsys.readouterr().out
+    assert not proxy._cpu_fallback
+    proc.terminate.assert_called()
+
+
+def test_unload_during_startup_can_start_again(monkeypatch, capsys):
+    gate = threading.Event()
+    entered = threading.Event()
+    alive = {"up": True}
+    parent, child = Mock(), Mock()
+
+    def poll(_timeout=0.1):
+        entered.set()
+        gate.wait()
+        return False
+
+    parent.poll.side_effect = poll
+    blocking = Mock(pid=42, exitcode=None)
+    blocking.is_alive.side_effect = lambda: alive["up"]
+
+    def terminate():
+        alive["up"] = False
+        gate.set()
+
+    blocking.terminate.side_effect = terminate
+    ready_parent, ready_child = Mock(), Mock()
+    ready_parent.poll.return_value = True
+    ready_parent.recv.return_value = ("ready", "cpu/int8")
+    ready = Mock(pid=7, exitcode=None)
+    ready.is_alive.return_value = True
+    monkeypatch.setattr(
+        "whisperkey.engine_proc.mp.Pipe",
+        Mock(side_effect=[(parent, child), (ready_parent, ready_child)]),
+    )
+    monkeypatch.setattr(
+        "whisperkey.engine_proc.mp.Process",
+        Mock(side_effect=[blocking, ready]),
+    )
+    proxy = EngineProxy(Config())
+    worker = threading.Thread(target=proxy._start_quiet)
+    worker.start()
+    assert entered.wait(2)
+    try:
+        proxy.unload()
+        worker.join(2)
+        assert not worker.is_alive()
+        assert "could not start the engine" not in capsys.readouterr().out
+        assert not proxy.loaded
+        proxy.start()
+        assert proxy.loaded
+        assert proxy.backend == "cpu/int8"
+        assert proxy._cpu_fallback is False
+    finally:
+        alive["up"] = False
+        gate.set()
         proxy.close()
