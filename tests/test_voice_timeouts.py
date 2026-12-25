@@ -11,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from whisperkey.config import Config  # noqa: E402
+from whisperkey.history import History  # noqa: E402
 from whisperkey.states import Mode, PttMachine  # noqa: E402
 from whisperkey.ui import theme as T  # noqa: E402
 
@@ -33,6 +34,7 @@ def dictation(monkeypatch):
                                                        time=lambda: clock.now))
     app = module.App.__new__(module.App)
     app.cfg = Config(copy_modifier="")
+    app.history = History(app.cfg.history_size)
     app.machine = PttMachine()
     app.recorder = Mock(active=False, samplerate=app.cfg.samplerate, device=app.cfg.input_device)
     app._recording_lock = threading.RLock()
@@ -115,6 +117,15 @@ def test_save_during_hands_free_recording(settings, dictation, change):
     assert not original.active
     assert app.jobs.get_nowait() == (audio, False, False, False, False)
     assert (app.recorder is original) == (change == "unrelated")
+
+
+def test_apply_settings_shrinks_transcript_history(settings):
+    app = settings
+    for n in range(4):
+        app.history.add(f"line {n}")
+    app.cfg.history_size = 1
+    app.apply_settings(False, False)
+    assert [entry.text for entry in app.history.entries()] == ["line 3"]
 
 
 def test_idle_save_only_replaces_recorder_for_new_input(settings):

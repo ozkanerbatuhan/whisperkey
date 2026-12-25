@@ -52,6 +52,9 @@ from the microphone by an echo canceller.
   previous clipboard contents are restored afterwards. The dictated text is
   marked to stay out of Windows clipboard history (Win+V) and the cloud
   clipboard while it borrows the clipboard.
+- **Recent transcripts stay in memory.** The tray can copy one of the last
+  few dictations again. That list is never written to disk and is lost on
+  exit. Set `history_size` to 0 to turn it off.
 - **Everything is rebindable.** Click a shortcut field, press the key you want.
 - **Small enough to read.** ~3,400 lines of Python, no framework.
 

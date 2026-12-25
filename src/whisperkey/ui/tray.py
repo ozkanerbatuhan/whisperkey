@@ -68,9 +68,33 @@ class Tray:
             ),
             MenuItem("Unload the model now", lambda _i, _it: self.app.unload_model()),
             Menu.SEPARATOR,
+            MenuItem("Recent", Menu(self._recent_items)),
             MenuItem("Show panel", lambda _i, _it: self.app.toggle_panel()),
             MenuItem("Settings", lambda _i, _it: self.app.open_settings()),
             MenuItem("Quit", lambda _i, _it: self.app.quit()),
+        )
+
+    def _recent_items(self):
+        # Rebuilt whenever the menu opens. The callable is what pystray
+        # re-reads, so a new dictation shows up without a new Menu object.
+        entries = self.app.history.entries()
+        if not entries:
+            label = "History is off" if self.app.cfg.history_size <= 0 else "Nothing yet"
+            yield MenuItem(label, None, enabled=False)
+        for entry in entries:
+            # Bind the text now. A default argument would look like three
+            # parameters to pystray, which only accepts the icon and the item.
+            # Windows reads a single & in a menu label as a shortcut marker and
+            # hides it, so the label doubles it. The copied text stays as it is.
+            yield MenuItem(
+                entry.menu_text().replace("&", "&&"),
+                (lambda text: lambda _icon, _item: self.app.copy_recent(text))(entry.text),
+            )
+        yield Menu.SEPARATOR
+        yield MenuItem(
+            "Clear history",
+            lambda _icon, _item: self.app.clear_history(),
+            enabled=lambda _item: bool(self.app.history.entries()),
         )
 
     # -- state

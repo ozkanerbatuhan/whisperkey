@@ -80,6 +80,7 @@ _NUMERIC_LIMITS = {
     "min_duration": (None, inf),
     "max_duration": (0, inf),
     "idle_unload_sec": (0, inf),
+    "history_size": (0, inf),
     "samplerate": (None, inf),
     "overlay_offset": (0, inf),
     "voice_start_timeout": (None, inf),
@@ -181,6 +182,9 @@ class Config:
     # memory
     idle_unload_sec: int = 300      # 0 = never unload
     keep_warm: bool = False
+    # transcripts the tray can copy again; 0 turns that list off.
+    # It lives in this process only and is cleared on quit.
+    history_size: int = 10
 
     # audio
     samplerate: int = 16000

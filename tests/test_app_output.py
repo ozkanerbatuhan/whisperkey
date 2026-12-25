@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import whisperkey  # noqa: E402
 from whisperkey import output  # noqa: E402
 from whisperkey.config import Config  # noqa: E402
+from whisperkey.history import History  # noqa: E402
 
 
 @pytest.fixture
@@ -50,6 +51,9 @@ def app(app_module):
     instance._beep = Mock()
     instance._show = Mock()
     instance._fail = Mock()
+    instance.history = History(instance.cfg.history_size)
+    instance.tray = Mock()
+    instance._ui = Mock()
     return instance
 
 
@@ -150,6 +154,35 @@ def test_foreground_send(app_module, app, monkeypatch, target, fallback, paste_o
         app_module.keyboard.send.assert_called_once_with("enter")
     else:
         app_module.keyboard.send.assert_not_called()
+
+
+def test_worker_remembers_each_new_transcript(app):
+    app.engine.transcribe.return_value.text = "first"
+    run_worker(app)
+    app.engine.transcribe.return_value.text = "first"
+    run_worker(app)
+    app.engine.transcribe.return_value.text = "second"
+    run_worker(app)
+    assert [entry.text for entry in app.history.entries()] == ["second", "first"]
+
+
+def test_copy_recent_waits_for_the_worker(app, app_module):
+    app.last_text = ""
+    app_module.clip_only.return_value = True
+    app.copy_recent("older line")
+    app_module.clip_only.assert_not_called()
+    assert app.last_text == ""
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    app_module.clip_only.assert_called_once_with("older line")
+    assert app.last_text == "older line"
+
+
+def test_clear_history_forgets_the_lines(app):
+    app.history.add("one")
+    app.clear_history()
+    assert app.history.entries() == ()
+    app._ui.assert_called_once()
 
 
 def test_repaste_uses_configured_shortcuts(app_module, app):
