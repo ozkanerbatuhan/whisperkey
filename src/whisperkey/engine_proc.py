@@ -75,9 +75,12 @@ def _join_worker(proc) -> None:
 class EngineProxy:
     """Manages the child process: starts it on demand, ends it when idle."""
 
-    def __init__(self, cfg: Config, on_state=None):
+    def __init__(self, cfg: Config, on_state=None, is_recording=None):
         self.cfg = cfg
         self.on_state = on_state or (lambda *a: None)
+        # True while a recording is really receiving audio. A long recording is
+        # use, so the idle timer must not unload the engine under the speaker.
+        self.is_recording = is_recording or (lambda: False)
         self._proc: mp.Process | None = None
         self._conn = None
         self._backend = "idle"
@@ -203,14 +206,23 @@ class EngineProxy:
 
     def _idle_watch(self) -> None:
         while not self._stop.wait(5.0):
-            if self.cfg.keep_warm or self.cfg.idle_unload_sec <= 0:
-                continue
-            with self._lock:
-                idle = self.loaded and (
-                    time.time() - self._last_use > self.cfg.idle_unload_sec
-                )
-            if idle:
-                self.unload()
+            self._check_idle()
+
+    def _check_idle(self, now: float | None = None) -> None:
+        if self.cfg.keep_warm or self.cfg.idle_unload_sec <= 0:
+            return
+        now = time.time() if now is None else now
+        with self._lock:
+            if not self.loaded:
+                return
+            # While audio is arriving, the engine is in use: refresh the timer.
+            # When the recording is cancelled or the microphone goes quiet,
+            # is_recording() turns false and the normal idle limit applies.
+            if self.is_recording():
+                self._last_use = now
+            idle = now - self._last_use > self.cfg.idle_unload_sec
+        if idle:
+            self.unload()
 
     def close(self) -> None:
         self._stop.set()

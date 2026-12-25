@@ -72,7 +72,8 @@ class App:
 
         self.machine = PttMachine(cfg.tap_threshold)
         self.recorder = Recorder(cfg.samplerate, cfg.input_device)
-        self.engine = EngineProxy(cfg, on_state=self._engine_state)
+        self.engine = EngineProxy(cfg, on_state=self._engine_state,
+                                  is_recording=lambda: self.recorder.receiving)
         self.tray = Tray(self)
         # the voice itself loads lazily (warm()), so an unused speaker costs nothing
         self.speaker = Speaker(str(_data_path(cfg.tts_voice)), cfg.tts_source, cfg.tts_speed,

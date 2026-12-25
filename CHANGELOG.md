@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the engine loaded while a recording runs longer than `idle_unload_sec` (#283)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
 - Keep pasted dictation out of Windows clipboard history and the cloud clipboard (#241)
 - Say "file not found" instead of continuing the old text after a switch to a missing read-aloud file (#260)
