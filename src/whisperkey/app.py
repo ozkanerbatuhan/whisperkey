@@ -115,13 +115,32 @@ class App:
     # the public face of the UI queue: used by the tray and hook threads
     post_ui = _ui
 
+    _show_id = 0    # the newest message shown; a restore timer acts only if it still is
+
     def _show(self, text: str, color: str, hide_after: int | None = None,
               busy: bool = False) -> None:
+        self._ui(self._apply_show, text, color, hide_after, busy)
+
+    def _apply_show(self, text: str, color: str, hide_after: int | None,
+                    busy: bool) -> None:
+        # UI thread, in queue order: each message gets a newer id than the one before
+        self._show_id += 1
         if self.cfg.overlay:
-            self._ui(self.overlay.show, text, color, hide_after, busy)
-        self._ui(self.tray.set_accent, color)
-        self._ui(self.tray.set_tooltip, text)
-        self._ui(self.panel.set_status, text, color)
+            self.overlay.show(text, color, hide_after, busy)
+        self.tray.set_accent(color)
+        self.tray.set_tooltip(text)
+        self.panel.set_status(text, color)
+        if hide_after:
+            # the tray and panel must not keep the last text or colour after it
+            self.root.after(hide_after, partial(self._restore_idle, self._show_id))
+
+    def _restore_idle(self, show_id: int) -> None:
+        # a message shown since this timer was armed wins over it
+        if show_id != self._show_id:
+            return
+        self.tray.set_accent(T.INK_DIM)
+        self.tray.set_tooltip("ready")
+        self.panel.set_status("ready", T.INK_DIM)
 
     def _hide(self) -> None:
         self._ui(self.overlay.hide)

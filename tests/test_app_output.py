@@ -3,7 +3,7 @@ import queue
 import sys
 import threading
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
@@ -102,6 +102,53 @@ def test_recording_overlay_clears_missing_mic_warning(app):
     app.recorder.using_default = False
     app._show_recording("listening")
     assert app._show.call_args.args[0] == "listening"
+
+
+@pytest.mark.parametrize("overlay", [True, False])
+def test_status_returns_to_ready_after_hide_after(app_module, app, overlay):
+    T = app_module.T
+    app.cfg.overlay = overlay
+    app.root = Mock()
+    app._ui = lambda fn, *args: fn(*args)   # run the UI steps at once
+    app._show = MethodType(app_module.App._show, app)
+    app._fail = MethodType(app_module.App._fail, app)
+
+    # success: tooltip, accent and panel go back to ready after the delay
+    app._show("my bank password", T.DONE, 1100)
+    assert app.overlay.show.called is overlay
+    app.tray.set_tooltip.assert_called_with("my bank password")
+    delay, restore = app.root.after.call_args.args
+    assert delay == 1100
+    restore()
+    app.tray.set_accent.assert_called_with(T.INK_DIM)
+    app.tray.set_tooltip.assert_called_with("ready")
+    app.panel.set_status.assert_called_with("ready", T.INK_DIM)
+
+    # failure: an error must not stay red
+    app.root.reset_mock()
+    app.tray.reset_mock()
+    app.panel.reset_mock()
+    app._fail("microphone lost")
+    delay, restore = app.root.after.call_args.args
+    assert delay == 2500
+    restore()
+    app.tray.set_accent.assert_called_with(T.INK_DIM)
+    app.tray.set_tooltip.assert_called_with("ready")
+    app.panel.set_status.assert_called_with("ready", T.INK_DIM)
+
+    # a recording started before the delay ends: the old timer must not write ready
+    app.root.reset_mock()
+    app.tray.reset_mock()
+    app.panel.reset_mock()
+    app._show("first line", T.DONE, 1100)
+    _, old_restore = app.root.after.call_args.args
+    app._show("listening", T.LIVE)
+    old_restore()
+    app.tray.set_accent.assert_called_with(T.LIVE)
+    app.tray.set_tooltip.assert_called_with("listening")
+    app.panel.set_status.assert_called_with("listening", T.LIVE)
+    assert call("ready") not in app.tray.set_tooltip.call_args_list
+    assert call("ready", T.INK_DIM) not in app.panel.set_status.call_args_list
 
 
 def run_worker(app, send=False):
