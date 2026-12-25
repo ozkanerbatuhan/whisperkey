@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a Start with Windows checkbox that uses the per-user Run key (#291)
 - Keep the last few transcripts in the tray, in memory only (#108)
 - Add German, Spanish, French and Portuguese voice commands (#273, #274, #275, #276)
 - Add an optional `max_duration` limit for key-started dictation; `0` keeps recordings unlimited (#240)

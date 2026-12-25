@@ -42,6 +42,8 @@ def window(monkeypatch):
     win.vars = {k: field(str(v) if type(v) in (int, float) else v)
                 for k, v in vars(win.cfg).items()}
     win.vars["sound_volume"] = field(50)
+    # Not a config.json field. Save reads it after the other checks pass.
+    win.vars["start_with_windows"] = field(False)
     win._lang = "tr"
     win._defaults = {}
     for action, _ in settings.VOICE_ACTIONS:
@@ -77,6 +79,21 @@ def test_save_refuses_a_phrase_shared_by_two_commands(window):
     assert "two commands (done, send)" in window.note.configure.call_args.kwargs["text"]
     window.cfg.save.assert_not_called()
     window.app.apply_settings.assert_not_called()
+
+
+def test_rejected_save_does_not_change_windows_startup(window):
+    window.vars["idle_unload_sec"] = field("abc")
+    window.vars["start_with_windows"] = field(True)
+    window.save()
+    window.app.set_start_with_windows.assert_not_called()
+    window.cfg.save.assert_not_called()
+
+
+def test_save_writes_the_startup_checkbox_after_the_config(window):
+    window.vars["start_with_windows"] = field(True)
+    window.save()
+    window.cfg.save.assert_called_once()
+    window.app.set_start_with_windows.assert_called_once_with(True)
 
 
 def test_spoken_punctuation_applies_without_reloading(window):
