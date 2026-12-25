@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Return the tray tooltip, icon colour and panel status to "ready" after a timed message, also with the overlay off (#287)
 - Preserve external edits to `config.json` when saving settings while WhisperKey is running (#284)
 - Clear the last dictation, tray tooltip, and panel status on "Clear history", and report when `F8` has nothing to paste (#286)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
