@@ -203,6 +203,10 @@ class Hotkeys:
         # empty keys are skipped
         self._extra = extra or dict
         self._bound = False
+        # How the current press of the main key was handled: "swallowed" (the
+        # talk key took it) or "passed" (it reached the focused window). None
+        # when no press is in progress.
+        self._press: str | None = None
 
     @staticmethod
     def modifier_held(name: str) -> bool:
@@ -244,7 +248,7 @@ class Hotkeys:
         # of them. So the main key gets a hook and modifiers are checked by hand.
         _, main = split_hotkey(self.cfg.hotkey)
         keyboard.on_press_key(main, self._down_guard, suppress=True)
-        keyboard.on_release_key(main, lambda e: self._on_up(), suppress=True)
+        keyboard.on_release_key(main, self._up_guard, suppress=True)
         keyboard.add_hotkey(self.cfg.lang_key, self._on_lang, suppress=True)
         keyboard.add_hotkey(self.cfg.repaste_key, self._on_repaste, suppress=True)
         for key, callback in self._extra().items():
@@ -255,9 +259,28 @@ class Hotkeys:
         keyboard.on_press_key("esc", lambda e: self._on_cancel(), suppress=False)
         self._bound = True
 
-    def _down_guard(self, _event) -> None:
-        if self.mods_held():
-            self._on_down()
+    # The keyboard library delivers a suppressed key only when the callback
+    # returns a true value, so the guards return True to let the key through.
+    # Whether a press is swallowed is decided once, on its first event, and the
+    # release follows that decision. Auto-repeat, or a modifier pressed or
+    # released during the hold, then cannot split a press from its release.
+
+    def _down_guard(self, _event) -> bool | None:
+        if self._press is None:
+            self._press = "swallowed" if self.mods_held() else "passed"
+        if self._press == "passed":
+            return True
+        self._on_down()
+        return None
+
+    def _up_guard(self, _event) -> bool | None:
+        press, self._press = self._press, None
+        if press == "swallowed":
+            self._on_up()
+            return None
+        # "passed", or a release whose press we never saw: let it through and
+        # do not report a release the talk key never started
+        return True
 
     def unbind(self) -> None:
         if not self._bound:
@@ -267,3 +290,4 @@ class Hotkeys:
         except Exception:
             pass
         self._bound = False
+        self._press = None
