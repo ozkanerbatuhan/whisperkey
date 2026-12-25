@@ -700,7 +700,10 @@ class App:
 
     def clear_history(self) -> None:
         self.history.clear()
+        self.last_text = ""
         self._ui(self.tray.refresh)
+        # Drop any preview of the cleared text from the overlay, tray tooltip and panel.
+        self._hide()
 
     def repaste(self) -> None:
         # Snapshot the text at keypress. The same worker finishes any ongoing
@@ -708,6 +711,8 @@ class App:
         text = self.last_text
         if text:
             self.jobs.put(text)
+        else:
+            self._show("nothing to paste", T.INK_DIM, 1100)
 
     def _repaste(self, text: str) -> None:
         try:

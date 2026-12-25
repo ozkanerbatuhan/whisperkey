@@ -52,6 +52,8 @@ def app(app_module):
     instance._show = Mock()
     instance._fail = Mock()
     instance.history = History(instance.cfg.history_size)
+    instance.overlay = Mock()
+    instance.panel = Mock()
     instance.tray = Mock()
     instance._ui = Mock()
     return instance
@@ -178,11 +180,46 @@ def test_copy_recent_waits_for_the_worker(app, app_module):
     assert app.last_text == "older line"
 
 
-def test_clear_history_forgets_the_lines(app):
+def test_clear_history_forgets_the_lines(app, app_module):
     app.history.add("one")
+    app.last_text = "one"
     app.clear_history()
     assert app.history.entries() == ()
-    app._ui.assert_called_once()
+    assert app.last_text == ""
+    assert app._ui.call_args_list == [
+        call(app.tray.refresh),
+        call(app.overlay.hide),
+        call(app.tray.set_accent, app_module.T.INK_DIM),
+        call(app.tray.set_tooltip, "ready"),
+        call(app.panel.set_status, "ready", app_module.T.INK_DIM),
+    ]
+
+
+def test_clear_history_blocks_repaste_until_next_dictation(app_module, app):
+    app.cfg.output_target = "paste"
+    app.cfg.voice_target = ""
+    app_module.paste.return_value = True
+    app.engine.transcribe.return_value.text = "secret line"
+    run_worker(app)
+    assert app.last_text == "secret line"
+
+    app.clear_history()
+    assert app.history.entries() == ()
+    assert app.last_text == ""
+    assert call(app.tray.set_tooltip, "ready") in app._ui.call_args_list
+    assert call(app.panel.set_status, "ready", app_module.T.INK_DIM) in app._ui.call_args_list
+
+    app.repaste()
+    assert app.jobs.empty()
+    app._show.assert_called_with("nothing to paste", app_module.T.INK_DIM, 1100)
+
+    app_module.paste.reset_mock()
+    app.engine.transcribe.return_value.text = "public line"
+    run_worker(app)
+    app.repaste()
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    assert [c.args[0] for c in app_module.paste.call_args_list] == ["public line", "public line"]
 
 
 def test_repaste_uses_configured_shortcuts(app_module, app):
@@ -217,10 +254,11 @@ def test_repaste_waits_for_dictation_and_keeps_original_text(app_module, app):
     app._show.assert_called_with("previous", app_module.T.DONE, 900)
 
 
-def test_repaste_without_text_is_a_noop(app):
+def test_repaste_without_text_shows_message(app, app_module):
     app.last_text = ""
     app.repaste()
     assert app.jobs.empty()
+    app._show.assert_called_once_with("nothing to paste", app_module.T.INK_DIM, 1100)
 
 
 def test_paste_exception_does_not_stop_later_dictation(app_module, app):
