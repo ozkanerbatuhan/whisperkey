@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import ctypes
 import json
+import subprocess
+import sys
 import threading
 import time
 from ctypes import wintypes as w
@@ -22,7 +24,7 @@ from pathlib import Path
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _k32.CreateFileW.restype = w.HANDLE
-_lock = threading.Lock()                # AttachConsole is per process
+_lock = threading.Lock()                # one helper at a time
 
 KEY_EVENT = 1
 VK_RETURN = 0x0D
@@ -44,10 +46,14 @@ class _INPUT_RECORD(ctypes.Structure):
     _fields_ = [("EventType", w.WORD), ("Event", _EVENT)]
 
 
-def _records(text: str, enter: bool):
+def _keys(text: str, enter: bool):
     keys = [(0, ch) for ch in text]
     if enter:
         keys.append((VK_RETURN, "\r"))
+    return keys
+
+
+def _records(keys):
     out = []
     for vk, ch in keys:
         for down in (True, False):
@@ -70,35 +76,64 @@ def type_into(pid: int, text: str, enter: bool = False) -> bool:
     """
     # one line: a newline would submit half the message in a chat prompt
     text = " ".join(text.split())
-    if text and not _write(pid, _records(text, False)):
+    if text and not _write(pid, _keys(text, False)):
         return False
     if not enter:
         return bool(text)
     if text:
         time.sleep(ENTER_DELAY)
-    return _write(pid, _records("", True))
+    return _write(pid, _keys("", True))
 
 
-def _write(pid: int, recs) -> bool:
-    if not recs:
+def _write(pid: int, keys) -> bool:
+    """Run the attach and write in a helper process and report whether it worked.
+
+    AttachConsole needs FreeConsole first, and the process cannot get its
+    original console back afterwards: print() would then fail on an invalid
+    handle. The helper is this file run as a script, so only it changes
+    consoles. CREATE_NO_WINDOW keeps it from opening a window when whisperkey
+    runs under pythonw.exe.
+    """
+    if not keys:
         return False
+    payload = json.dumps([list(k) for k in keys])   # ASCII only: no encoding surprises
     with _lock:
-        _k32.FreeConsole()
-        if not _k32.AttachConsole(pid):
+        try:
+            done = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve()), str(pid)],
+                input=payload, capture_output=True, text=True, timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+    return done.returncode == 0
+
+
+def _write_in_console(pid: int, keys) -> bool:
+    """Runs in the helper process only: attach to `pid`'s console and write."""
+    _k32.FreeConsole()
+    if not _k32.AttachConsole(pid):
+        return False
+    try:
+        handle = _k32.CreateFileW("CONIN$", GENERIC_RW, 3, None, OPEN_EXISTING, 0, None)
+        if not handle or handle == w.HANDLE(-1).value:
             return False
         try:
-            handle = _k32.CreateFileW("CONIN$", GENERIC_RW, 3, None, OPEN_EXISTING, 0, None)
-            if not handle or handle == w.HANDLE(-1).value:
-                return False
-            try:
-                arr = (_INPUT_RECORD * len(recs))(*recs)
-                written = w.DWORD()
-                ok = _k32.WriteConsoleInputW(handle, arr, len(recs), ctypes.byref(written))
-                return bool(ok) and written.value == len(recs)
-            finally:
-                _k32.CloseHandle(handle)
+            recs = _records(keys)
+            arr = (_INPUT_RECORD * len(recs))(*recs)
+            written = w.DWORD()
+            ok = _k32.WriteConsoleInputW(handle, arr, len(recs), ctypes.byref(written))
+            return bool(ok) and written.value == len(recs)
         finally:
-            _k32.FreeConsole()
+            _k32.CloseHandle(handle)
+    finally:
+        _k32.FreeConsole()
+
+
+if __name__ == "__main__":
+    # helper entry point: python console.py PID, keys as JSON on stdin
+    _keys_in = [tuple(k) for k in json.loads(sys.stdin.read())]
+    sys.exit(0 if _write_in_console(int(sys.argv[1]), _keys_in) else 1)
 
 
 def target(path: str, max_age: float = 12 * 3600) -> int | None:

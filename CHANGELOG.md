@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep the console and the dictation thread alive after a dictation is typed into a session: the console attach runs in a helper process, and a failing print no longer ends the worker (#280)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
 - Keep pasted dictation out of Windows clipboard history and the cloud clipboard (#241)
 - Say "file not found" instead of continuing the old text after a switch to a missing read-aloud file (#260)
