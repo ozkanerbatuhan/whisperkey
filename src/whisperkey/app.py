@@ -138,9 +138,12 @@ class App:
         # a message shown since this timer was armed wins over it
         if show_id != self._show_id:
             return
-        self.tray.set_accent(T.INK_DIM)
-        self.tray.set_tooltip("ready")
-        self.panel.set_status("ready", T.INK_DIM)
+        # a timed message can appear while the microphone is on (F10, or the
+        # previous dictation finishing): never say "ready" during a recording
+        text, color = ("listening", T.LIVE) if self.recorder.active else ("ready", T.INK_DIM)
+        self.tray.set_accent(color)
+        self.tray.set_tooltip(text)
+        self.panel.set_status(text, color)
 
     def _hide(self) -> None:
         self._ui(self.overlay.hide)

@@ -150,6 +150,15 @@ def test_status_returns_to_ready_after_hide_after(app_module, app, overlay):
     assert call("ready") not in app.tray.set_tooltip.call_args_list
     assert call("ready", T.INK_DIM) not in app.panel.set_status.call_args_list
 
+    # a timed message during a recording: back to "listening", not "ready"
+    app.recorder = SimpleNamespace(active=True)
+    app._show("language: en", T.AMBER, 900)
+    _, restore = app.root.after.call_args.args
+    restore()
+    app.tray.set_accent.assert_called_with(T.LIVE)
+    app.tray.set_tooltip.assert_called_with("listening")
+    app.panel.set_status.assert_called_with("listening", T.LIVE)
+
 
 def run_worker(app, send=False):
     app.jobs.put((object(), False, True, send, False))
