@@ -423,3 +423,156 @@ def test_invalid_voice_overrides_warn_without_losing_valid_actions(config_cls, t
     assert "unknown action 'listen'" in warnings
     for action in ("next", "read", "pause"):
         assert f"for {action}" in warnings
+
+
+def test_save_keeps_external_edits_made_after_load(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"language": "auto", "language_cycle": ["auto", "en"]}),
+        encoding="utf-8",
+    )
+
+    settings = config_cls.load()
+
+    path.write_text(
+        json.dumps({
+            "language": "auto",
+            "language_cycle": ["auto", "en", "tr"],
+            "max_duration": 30,
+            "future_flag": True,
+        }),
+        encoding="utf-8",
+    )
+
+    settings.language = "en"
+    settings.save()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["language"] == "en"
+    assert saved["language_cycle"] == ["auto", "en", "tr"]
+    assert saved["max_duration"] == 30
+    assert saved["future_flag"] is True
+
+    # A follow-up save must keep those external edits as well.
+    settings.language = "auto"
+    settings.save()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["language"] == "auto"
+    assert saved["language_cycle"] == ["auto", "en", "tr"]
+    assert saved["max_duration"] == 30
+    assert saved["future_flag"] is True
+
+
+def test_save_prefers_in_memory_change_when_same_key_changed_in_both_places(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"language": "auto", "language_cycle": ["auto", "en"]}),
+        encoding="utf-8",
+    )
+
+    settings = config_cls.load()
+
+    path.write_text(
+        json.dumps({"language": "fr", "language_cycle": ["auto", "en", "tr"]}),
+        encoding="utf-8",
+    )
+
+    settings.language = "en"
+    settings.save()
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["language"] == "en"
+    assert saved["language_cycle"] == ["auto", "en", "tr"]
+
+
+def test_save_keeps_external_edits_when_file_was_created_after_load(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    settings = config_cls.load()
+
+    path.write_text(
+        json.dumps({"max_duration": 45, "copy_modifier": "alt"}),
+        encoding="utf-8",
+    )
+
+    settings.language = "tr"
+    settings.save()
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["language"] == "tr"
+    assert saved["max_duration"] == 45
+    assert saved["copy_modifier"] == "alt"
+
+
+def test_save_preserves_file_broken_after_load_before_replacing(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"language": "auto"}), encoding="utf-8")
+    settings = config_cls.load()
+
+    broken = '{"language": "auto", "language_cycle":'
+    path.write_text(broken, encoding="utf-8")
+
+    settings.language = "en"
+    settings.save()
+
+    copy = tmp_path / "config.json.broken"
+    assert copy.read_text(encoding="utf-8") == broken
+    assert str(copy) in capsys.readouterr().out
+    assert json.loads(path.read_text(encoding="utf-8"))["language"] == "en"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["config.json", "config.json.broken"]
+
+
+def test_save_preserves_non_object_file_written_after_load(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"language": "auto"}), encoding="utf-8")
+    settings = config_cls.load()
+
+    path.write_text("[]", encoding="utf-8")
+
+    settings.language = "en"
+    settings.save()
+
+    copy = tmp_path / "config.json.broken"
+    assert copy.read_text(encoding="utf-8") == "[]"
+    assert str(copy) in capsys.readouterr().out
+    assert json.loads(path.read_text(encoding="utf-8"))["language"] == "en"
+
+
+def test_save_refuses_to_overwrite_broken_file_if_backup_fails(config_module, config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"language": "auto"}), encoding="utf-8")
+    settings = config_cls.load()
+
+    broken = '{"language":'
+    path.write_text(broken, encoding="utf-8")
+
+    with patch.object(config_module, "_preserve_broken", return_value=None):
+        with pytest.raises(OSError):
+            settings.save()
+
+    assert path.read_text(encoding="utf-8") == broken
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_failed_replace_during_merge_preserves_external_edits_and_allows_retry(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"language": "auto", "language_cycle": ["auto", "en"]}),
+        encoding="utf-8",
+    )
+    settings = config_cls.load()
+
+    edited = json.dumps({"language": "auto", "language_cycle": ["auto", "en", "tr"]})
+    path.write_text(edited, encoding="utf-8")
+
+    settings.language = "en"
+    with patch("os.replace", side_effect=PermissionError("file locked")):
+        with pytest.raises(PermissionError, match="file locked"):
+            settings.save()
+
+    assert path.read_text(encoding="utf-8") == edited
+    assert list(tmp_path.iterdir()) == [path]
+
+    # Retrying after the lock clears must still merge both changes.
+    settings.save()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["language"] == "en"
+    assert saved["language_cycle"] == ["auto", "en", "tr"]
