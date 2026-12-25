@@ -29,8 +29,15 @@ def resolve_device(name: str):
     """Find the input device matching a name. Empty = system default."""
     if not name:
         return None
-    for idx, dev_name, _ in list_devices():
-        if name.lower() in dev_name.lower():
+    target = name.lower()
+    devices = list_devices()
+    # Prefer an exact name so a shorter device is not shadowed by an earlier
+    # device whose name contains it (e.g. "Headset Microphone (USB)").
+    for idx, dev_name, _ in devices:
+        if dev_name.lower() == target:
+            return idx
+    for idx, dev_name, _ in devices:
+        if target in dev_name.lower():
             return idx
     return None
 
