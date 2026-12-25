@@ -10,12 +10,13 @@ Where the data lives:
 
 from __future__ import annotations
 
+import copy
 import difflib
 import json
 import os
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
-from math import inf
+from math import inf, isnan
 from pathlib import Path
 
 
@@ -112,6 +113,18 @@ def check_number(key: str, value: float) -> str | None:
     else:
         bound = f"between {minimum:g} and {maximum:g}"
     return f"{key} must be {bound}"
+
+
+def _same_value(a: object, b: object) -> bool:
+    if type(a) is bool or type(b) is bool:
+        return type(a) is type(b) and a == b
+    if isinstance(a, float) and isinstance(b, float) and isnan(a) and isnan(b):
+        return True
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same_value(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same_value(x, y) for x, y in zip(a, b, strict=True))
+    return a == b
 
 
 def _preserve_broken(path: Path) -> Path | None:
@@ -249,20 +262,33 @@ class Config:
     language_cycle: list = field(default_factory=lambda: ["auto", "en"])
 
     _unknown: dict = field(default_factory=dict, repr=False)
+    _loaded_values: dict | None = field(default=None, init=False, repr=False, compare=False)
+    _loaded_raw: dict | None = field(default=None, init=False, repr=False, compare=False)
+    _loaded_path: str | None = field(default=None, init=False, repr=False, compare=False)
+
+    def _known_values(self) -> dict:
+        return {k: v for k, v in asdict(self).items() if not k.startswith("_")}
+
+    def _record_baseline(self, path: Path, raw: dict) -> None:
+        self._loaded_values = self._known_values()
+        self._loaded_raw = copy.deepcopy(raw)
+        self._loaded_path = str(path.resolve())
 
     @classmethod
     def load(cls, path: Path = CONFIG_PATH) -> Config:
         cfg = cls()
         if not path.exists():
+            cfg._record_baseline(path, {})
             return cfg
         try:
             raw = json.loads(path.read_text(encoding="utf-8-sig"))
             if not isinstance(raw, dict):
                 raise ValueError("expected a JSON object")
         except Exception as exc:
-            copy = _preserve_broken(path)
-            kept = f"; original kept at {copy}" if copy is not None else ""
+            backup = _preserve_broken(path)
+            kept = f"; original kept at {backup}" if backup is not None else ""
             print(f"[warning] could not read config.json ({exc}); using defaults{kept}")
+            cfg._record_baseline(path, {})
             return cfg
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
@@ -318,11 +344,58 @@ class Config:
                     print(f"[warning] unknown setting {key!r}, did you mean {match[0]!r}?")
                 else:
                     print(f"[warning] unknown setting {key!r}")
+        cfg._record_baseline(path, raw)
         return cfg
 
     def save(self, path: Path = CONFIG_PATH) -> None:
-        data = {k: v for k, v in asdict(self).items() if not k.startswith("_")}
-        data.update(self._unknown)
+        current = self._known_values()
+        resolved = str(path.resolve())
+        disk: dict | None = None
+        if path.exists():
+            try:
+                parsed = json.loads(path.read_text(encoding="utf-8-sig"))
+                if not isinstance(parsed, dict):
+                    raise ValueError("expected a JSON object")
+                disk = parsed
+            except FileNotFoundError:
+                disk = None
+            except Exception as exc:
+                backup = _preserve_broken(path)
+                if backup is None:
+                    raise OSError(f"could not preserve broken {path.name} before saving") from exc
+                print(
+                    f"[warning] could not read {path.name} before saving ({exc}); "
+                    f"original kept at {backup}"
+                )
+
+        merging = (
+            disk is not None
+            and self._loaded_values is not None
+            and self._loaded_raw is not None
+            and self._loaded_path == resolved
+        )
+        data: dict = {}
+        preserved_disk_keys: set[str] = set()
+        if merging:
+            # Keep values edited in the file while whisperkey ran; if the same
+            # key changed in memory too, whisperkey's in-memory change wins.
+            for key, value in current.items():
+                mem_changed = not _same_value(value, self._loaded_values[key])
+                disk_changed = key in disk and (
+                    key not in self._loaded_raw
+                    or not _same_value(disk[key], self._loaded_raw[key])
+                )
+                if not mem_changed and disk_changed:
+                    data[key] = copy.deepcopy(disk[key])
+                    preserved_disk_keys.add(key)
+                else:
+                    data[key] = value
+            unknown = {k: copy.deepcopy(v) for k, v in disk.items() if k not in current}
+        else:
+            data.update(current)
+            unknown = copy.deepcopy(self._unknown)
+        data.update(unknown)
+
         path.parent.mkdir(parents=True, exist_ok=True)
         # Keep the old config intact until the new file is complete and closed on Windows.
         temp = tempfile.NamedTemporaryFile(
@@ -336,3 +409,20 @@ class Config:
         except BaseException:
             Path(temp.name).unlink(missing_ok=True)
             raise
+
+        self._unknown = unknown
+        if merging:
+            # Keep the pre-edit disk baseline for keys preserved from disk so
+            # follow-up saves do not treat them as unchanged and overwrite them.
+            next_raw = copy.deepcopy(data)
+            for key in preserved_disk_keys:
+                if key in self._loaded_raw:
+                    next_raw[key] = copy.deepcopy(self._loaded_raw[key])
+                else:
+                    next_raw.pop(key, None)
+            self._loaded_values = current
+            self._loaded_raw = next_raw
+        else:
+            self._loaded_values = current
+            self._loaded_raw = copy.deepcopy(data)
+            self._loaded_path = resolved
