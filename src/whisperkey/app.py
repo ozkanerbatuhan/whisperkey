@@ -53,6 +53,8 @@ class App:
         self.jobs: queue.Queue = queue.Queue()
         self.last_text = ""
         self.history = History(cfg.history_size)
+        self._failed_job = None          # (audio, copy_only, voice, spoken_stop) or None
+        self._failed_token = 0           # bumped so a queued retry of an older failure is dropped
         self._copy_only = False
         self._settings = None
         self._quitting = False
@@ -566,15 +568,26 @@ class App:
             if isinstance(job, str):
                 self._repaste(job)
                 continue
-            audio, copy_only, voice, send, spoken_stop = job
+            if isinstance(job, tuple) and job[0] == "retry":
+                _, token, audio, copy_only, voice, spoken_stop = job
+                # Cleared, or a newer failure replaced it, while this sat in the queue.
+                if self._failed_job is None or token != self._failed_token:
+                    continue
+                # A retry types or pastes into whatever is active now. It must
+                # not press Enter in a session the first attempt never reached.
+                send = False
+            else:
+                audio, copy_only, voice, send, spoken_stop = job
             if audio is None:
                 return
             try:
                 result = self.engine.transcribe(audio)
             except DownloadError as exc:
+                self._keep_failed(audio, copy_only, voice, spoken_stop)
                 self._fail(str(exc))
                 continue
             except Exception as exc:
+                self._keep_failed(audio, copy_only, voice, spoken_stop)
                 self._fail(f"transcription failed: {exc}")
                 continue
             finally:
@@ -590,9 +603,13 @@ class App:
             result.text = apply_replacements(result.text, self.cfg.replacements)
             if not result.text:
                 print(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
+                self._drop_failed()
                 self._show("no speech", T.FAIL, 1800)
                 continue
 
+            # The recording survived. A newer dictation replaces a failed one,
+            # including this success and a "no speech" result above.
+            self._drop_failed()
             self.last_text = result.text
             self.history.add(result.text)
             self._ui(self.tray.refresh)
@@ -698,8 +715,32 @@ class App:
         self.last_text = text
         self._show(self._preview(text), T.DONE, 900)
 
+    def has_retry(self) -> bool:
+        return self._failed_job is not None
+
+    def retry_last(self) -> None:
+        job = self._failed_job
+        if job is None:
+            return
+        audio, copy_only, voice, spoken_stop = job
+        self.jobs.put(("retry", self._failed_token, audio, copy_only, voice, spoken_stop))
+
+    def _keep_failed(self, audio, copy_only, voice, spoken_stop) -> None:
+        # In memory only. Two failures in a row keep the later recording.
+        # The token changes so a retry queued for the previous recording is skipped.
+        self._failed_token += 1
+        self._failed_job = (audio, copy_only, voice, spoken_stop)
+        self._ui(self.tray.refresh)
+
+    def _drop_failed(self) -> None:
+        if self._failed_job is None:
+            return
+        self._failed_job = None
+        self._ui(self.tray.refresh)
+
     def clear_history(self) -> None:
         self.history.clear()
+        self._failed_job = None
         self.last_text = ""
         self._ui(self.tray.refresh)
         # Drop any preview of the cleared text from the overlay, tray tooltip and panel.
@@ -821,6 +862,7 @@ class App:
         if self._quitting:
             return
         self._quitting = True
+        self._failed_job = None
         self.history.clear()
         self.capture.cancel()
         self.keys.unbind()

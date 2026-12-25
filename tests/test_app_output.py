@@ -39,6 +39,7 @@ def app_module(monkeypatch):
 def app(app_module):
     instance = app_module.App.__new__(app_module.App)
     instance.cfg = Config(output_target="claude", voice_target="session")
+    instance.last_text = ""
     instance._voice_ended = 99.0
     instance._typed_pid = None
     instance._typed_at = 0.0
@@ -52,6 +53,8 @@ def app(app_module):
     instance._show = Mock()
     instance._fail = Mock()
     instance.history = History(instance.cfg.history_size)
+    instance._failed_job = None
+    instance._failed_token = 0
     instance.recorder = SimpleNamespace(active=False)
     instance.overlay = Mock()
     instance.panel = Mock()
@@ -233,6 +236,76 @@ def test_clear_history_blocks_repaste_until_next_dictation(app_module, app):
     app.jobs.put((None, False, False, False, False))
     app._worker()
     assert [c.args[0] for c in app_module.paste.call_args_list] == ["public line", "public line"]
+
+
+def test_failed_transcription_can_be_tried_again_without_sending(app, app_module):
+    app.cfg.output_target = "paste"
+    app.cfg.voice_target = ""
+    audio = object()
+    app.engine.transcribe.side_effect = [
+        RuntimeError("gpu reset"), app.engine.transcribe.return_value,
+    ]
+    app.jobs.put((audio, False, False, True, False))
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    app._fail.assert_called_once_with("transcription failed: gpu reset")
+    assert app._failed_job == (audio, False, False, False)
+    assert app.last_text == ""
+
+    app.retry_last()
+    queued = app.jobs.get_nowait()
+    assert queued[0] == "retry"
+    assert queued[2:] == (audio, False, False, False)
+    app.jobs.put(queued)
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    assert app._failed_job is None
+    assert app.last_text == "hello"
+    app_module.keyboard.send.assert_not_called()
+    app_module.paste.assert_called_once()
+
+
+def test_a_second_failure_replaces_the_recording_and_clear_drops_it(app):
+    first, second = object(), object()
+    app.engine.transcribe.side_effect = [RuntimeError("one"), RuntimeError("two")]
+    app.jobs.put((first, False, False, False, False))
+    app.jobs.put((second, False, True, False, False))
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    assert app._failed_job[0] is second
+    app.clear_history()
+    assert app._failed_job is None
+    app.retry_last()
+    assert app.jobs.empty()
+
+
+def test_a_retry_that_fails_again_keeps_the_same_recording(app):
+    audio = object()
+    app.engine.transcribe.side_effect = [RuntimeError("gpu reset"), RuntimeError("still down")]
+    app.jobs.put((audio, True, False, True, True))
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    app.retry_last()
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    assert app._failed_job == (audio, True, False, True)
+    assert app.has_retry()
+    assert app.last_text == ""
+
+
+def test_a_queued_retry_is_dropped_when_a_newer_failure_replaces_it(app):
+    first, second = object(), object()
+    app.engine.transcribe.side_effect = [RuntimeError("one")]
+    app.jobs.put((first, False, False, False, False))
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    app.retry_last()
+    app.engine.transcribe.reset_mock()
+    app._keep_failed(second, True, False, False)
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    app.engine.transcribe.assert_not_called()
+    assert app._failed_job[0] is second
 
 
 def test_repaste_uses_configured_shortcuts(app_module, app):
