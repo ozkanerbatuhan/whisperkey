@@ -44,9 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Keep the engine loaded while a recording runs longer than `idle_unload_sec` (#283)
+- Preserve external edits to `config.json` when saving settings while WhisperKey is running (#284)
+- Clear the last dictation, tray tooltip, and panel status on "Clear history", and report when `F8` has nothing to paste (#286)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
 - Keep pasted dictation out of Windows clipboard history and the cloud clipboard (#241)
+- Keep the engine loaded while a recording runs longer than `idle_unload_sec` (#283)
 - Say "file not found" instead of continuing the old text after a switch to a missing read-aloud file (#260)
 - Print one line instead of a traceback when `--selftest` cannot read the file (#263)
 - Keep ordinal numbers with the following lowercase word when splitting read-aloud sentences (#224)
