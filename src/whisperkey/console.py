@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import struct
 import threading
 import time
 from ctypes import wintypes as w
@@ -44,8 +45,18 @@ class _INPUT_RECORD(ctypes.Structure):
     _fields_ = [("EventType", w.WORD), ("Event", _EVENT)]
 
 
+def _units(text: str) -> list[str]:
+    """Split `text` into UTF-16 code units, the size the console key event holds.
+
+    A character outside the Basic Multilingual Plane (an emoji) becomes two
+    units, a surrogate pair; writing it as one character would raise TypeError.
+    """
+    data = text.encode("utf-16-le", "surrogatepass")
+    return [chr(u) for u in struct.unpack(f"<{len(data) // 2}H", data)]
+
+
 def _records(text: str, enter: bool):
-    keys = [(0, ch) for ch in text]
+    keys = [(0, ch) for ch in _units(text)]
     if enter:
         keys.append((VK_RETURN, "\r"))
     out = []
