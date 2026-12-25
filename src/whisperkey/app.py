@@ -703,7 +703,9 @@ class App:
         self.last_text = ""
         self._ui(self.tray.refresh)
         # Drop any preview of the cleared text from the overlay, tray tooltip and panel.
-        self._hide()
+        # While recording they show that the microphone is on, so they stay.
+        if not self.recorder.active:
+            self._hide()
 
     def repaste(self) -> None:
         # Snapshot the text at keypress. The same worker finishes any ongoing
@@ -711,7 +713,7 @@ class App:
         text = self.last_text
         if text:
             self.jobs.put(text)
-        else:
+        elif not self.recorder.active:
             self._show("nothing to paste", T.INK_DIM, 1100)
 
     def _repaste(self, text: str) -> None:

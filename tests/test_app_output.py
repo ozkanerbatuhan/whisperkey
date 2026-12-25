@@ -52,6 +52,7 @@ def app(app_module):
     instance._show = Mock()
     instance._fail = Mock()
     instance.history = History(instance.cfg.history_size)
+    instance.recorder = SimpleNamespace(active=False)
     instance.overlay = Mock()
     instance.panel = Mock()
     instance.tray = Mock()
@@ -193,6 +194,18 @@ def test_clear_history_forgets_the_lines(app, app_module):
         call(app.tray.set_tooltip, "ready"),
         call(app.panel.set_status, "ready", app_module.T.INK_DIM),
     ]
+
+
+def test_clear_history_keeps_the_recording_indicator(app):
+    app.history.add("one")
+    app.last_text = "one"
+    app.recorder = SimpleNamespace(active=True)
+    app.clear_history()
+    assert app.history.entries() == ()
+    assert app.last_text == ""
+    assert app._ui.call_args_list == [call(app.tray.refresh)]
+    app.repaste()
+    app._show.assert_not_called()
 
 
 def test_clear_history_blocks_repaste_until_next_dictation(app_module, app):
