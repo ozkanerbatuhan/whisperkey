@@ -491,6 +491,22 @@ def test_multilingual_outros_only_remove_complete_final_sentences():
         assert drop_hallucinations(text) == text
 
 
+def test_portuguese_outros_drop_only_as_a_final_sentence():
+    from whisperkey.reading import drop_hallucinations
+
+    for phrase in (
+        "Legendas pela comunidade Amara.org",
+        "Legendas pela comunidade de Amara.org",
+        "Obrigado por assistir",
+    ):
+        assert drop_hallucinations(phrase) == ""
+        assert drop_hallucinations(f"Feito. {phrase}") == "Feito."
+        assert drop_hallucinations(f"Eu li {phrase}") == f"Eu li {phrase}"
+    assert drop_hallucinations("Obrigado por assistir ao debate.") == (
+        "Obrigado por assistir ao debate."
+    )
+
+
 def test_extra_audio_markers_preserve_literal_dictation():
     from whisperkey.reading import drop_hallucinations
 
