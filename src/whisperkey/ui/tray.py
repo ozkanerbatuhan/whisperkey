@@ -84,8 +84,10 @@ class Tray:
         for entry in entries:
             # Bind the text now. A default argument would look like three
             # parameters to pystray, which only accepts the icon and the item.
+            # Windows reads a single & in a menu label as a shortcut marker and
+            # hides it, so the label doubles it. The copied text stays as it is.
             yield MenuItem(
-                entry.menu_text(),
+                entry.menu_text().replace("&", "&&"),
                 (lambda text: lambda _icon, _item: self.app.copy_recent(text))(entry.text),
             )
         yield Menu.SEPARATOR

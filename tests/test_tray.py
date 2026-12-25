@@ -73,7 +73,8 @@ def test_recent_submenu_copies_the_chosen_transcript(monkeypatch):
     copied = []
     history = History(10)
     history.add("full transcript\nsecond line", datetime(2026, 12, 24, 15, 7))
-    app = SimpleNamespace(
+    history.add("R&D and Q&A", datetime(2026, 12, 24, 15, 8))
+    app =SimpleNamespace(
         history=history,
         cfg=SimpleNamespace(history_size=10),
         copy_recent=copied.append,
@@ -83,9 +84,12 @@ def test_recent_submenu_copies_the_chosen_transcript(monkeypatch):
     instance.app = app
     rows = list(instance._recent_items())
 
-    assert rows[0].text == "full transcript second line  15:07"
+    # Windows drops a single & from a menu label, so the row doubles it.
+    assert rows[0].text == "R&&D and Q&&A  15:08"
+    assert rows[1].text == "full transcript second line  15:07"
     rows[0].activate()
-    assert copied == ["full transcript\nsecond line"]
+    rows[1].activate()
+    assert copied == ["R&D and Q&A", "full transcript\nsecond line"]
     rows[-1].activate()
     assert history.entries() == ()
 
