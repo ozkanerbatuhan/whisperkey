@@ -216,7 +216,7 @@ class SettingsWindow:
         self._combo("language", "Language", list(LANGUAGE_CHOICES), cfg.language)
         self._check(
             "spoken_punctuation",
-            'Say "comma" or "new line" and the mark is written (English and Turkish for now)',
+            'Say "comma" or "new line" and the mark is written (English, Turkish and Vietnamese)',
             cfg.spoken_punctuation,
         )
 

@@ -15,15 +15,15 @@
 
 - Only one official Turkish Piper voice exists (`tr_TR-dfki-medium`); try
   community voices or a second engine for languages where Piper is thin.
-- What gets read is a first cut (`reading.clean`): code blocks, tables and
-  links are dropped. Tune it from real listening.
+- What gets read is a first cut (`reading.clean`): code blocks and links are
+  dropped, short tables (up to 4 columns and 6 rows, with a delimiter row) are
+  read row by row, and larger ones are dropped. Tune it from real listening.
 - Seeking lands on the start of a sentence; mid-sentence seeking would need
   the sample offset kept for not-yet-rendered sentences.
 
 ### 3. Wanted features (open for contributors)
 
-- Dictation: spoken punctuation (#106), translate mode (#107), recent
-  transcripts in the tray (#108), transcribing while you speak (#196).
+- Dictation: translate mode (#107), transcribing while you speak (#196).
 - Packaging: a standalone `.exe` on each release (#109), Scoop and winget (#110).
 - Read aloud: an optional Kokoro engine (#111).
 - Platforms: the platform layer (#80), then macOS (#81) and Linux (#82).
