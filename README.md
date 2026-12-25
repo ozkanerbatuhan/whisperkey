@@ -56,7 +56,7 @@ from the microphone by an echo canceller.
   few dictations again. That list is never written to disk and is lost on
   exit. Set `history_size` to 0 to turn it off.
 - **Everything is rebindable.** Click a shortcut field, press the key you want.
-- **Small enough to read.** ~3,400 lines of Python, no framework.
+- **Small enough to read.** about 7,000 lines of Python, no framework.
 
 ## Install
 
@@ -172,8 +172,10 @@ Off by default. Give it a key and a file, and that key reads the file aloud:
   (`**Result:** ...`) become chapters, drawn as separate segments like the
   chapters of a video; the current one's title is on the bar. Text without
   either is split per paragraph.
-- **What is read.** Code blocks, tables, links and markup are dropped; the
-  rest is read sentence by sentence.
+- **What is read.** Code blocks, links and markup are dropped. Short tables
+  (up to 4 columns and 1–6 rows, with a header and a delimiter row) are read
+  aloud row by row as "column value" pairs; larger tables and lines that only
+  resemble one are dropped. The rest is read sentence by sentence.
 - **Fresh text wins.** If the file changed since the last reading, the next
   tap starts the new text from the top. Starting a dictation pauses the
   reading.
@@ -484,7 +486,7 @@ many need no microphone or GPU. Larger open items are in
 | area | examples | needs |
 |---|---|---|
 | **Your language** | voice commands in [German](https://github.com/ozkanerbatuhan/whisperkey/issues/70), [Spanish](https://github.com/ozkanerbatuhan/whisperkey/issues/71), [French](https://github.com/ozkanerbatuhan/whisperkey/issues/72) and [more](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3Alanguage) | a native speaker, no GPU |
-| **Dictation features** | [spoken punctuation](https://github.com/ozkanerbatuhan/whisperkey/issues/106), [translate mode](https://github.com/ozkanerbatuhan/whisperkey/issues/107), [history](https://github.com/ozkanerbatuhan/whisperkey/issues/108), [transcribing while you speak](https://github.com/ozkanerbatuhan/whisperkey/issues/196) | Python |
+| **Dictation features** | [translate mode](https://github.com/ozkanerbatuhan/whisperkey/issues/107), [transcribing while you speak](https://github.com/ozkanerbatuhan/whisperkey/issues/196) | Python |
 | **Packaging** | [a standalone .exe](https://github.com/ozkanerbatuhan/whisperkey/issues/109), [Scoop and winget](https://github.com/ozkanerbatuhan/whisperkey/issues/110) | Windows |
 | **Other platforms** | [macOS](https://github.com/ozkanerbatuhan/whisperkey/issues/81), [Linux](https://github.com/ozkanerbatuhan/whisperkey/issues/82), [the platform layer first](https://github.com/ozkanerbatuhan/whisperkey/issues/80) | a Mac or a Linux desktop |
 | **Read aloud** | [Kokoro voices](https://github.com/ozkanerbatuhan/whisperkey/issues/111), Markdown cleanup [bugs](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+%22Read+aloud%22) | Python, no GPU |
