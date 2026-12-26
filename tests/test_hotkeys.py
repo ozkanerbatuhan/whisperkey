@@ -164,3 +164,72 @@ def test_bind_uses_defaults_for_bad_required_keys_and_disables_bad_optional_keys
     assert cfg.tts_prev_key == ""
     warnings = capsys.readouterr().out
     assert all(f"[warning] {name}" in warnings for name in ("hotkey", "lang_key", "tts_prev_key"))
+
+
+def _talk_keys(monkeypatch, hotkey, held=()):
+    """Hotkeys bound with a fake keyboard; `held` is the set of keys 'pressed'."""
+    cfg = Config(hotkey=hotkey)
+    down, up, cancel, language, repaste = [Mock() for _ in range(5)]
+    keyboard = Mock()
+    keyboard.parse_hotkey.return_value = (((1,),),)
+    keyboard.is_pressed.side_effect = lambda name: name in held
+    monkeypatch.setattr("whisperkey.hotkeys.keyboard", keyboard)
+    keys = Hotkeys(cfg, down, up, cancel, language, repaste)
+    keys.bind()
+    return keys, keyboard, down, up
+
+
+def test_main_key_passes_when_modifiers_are_not_held(monkeypatch):
+    keys, keyboard, down, up = _talk_keys(monkeypatch, "ctrl+space")
+    keyboard.on_press_key.assert_any_call("space", keys._down_guard, suppress=True)
+    keyboard.on_release_key.assert_called_once_with("space", keys._up_guard, suppress=True)
+
+    # typing a space without Ctrl: both the press and the release reach the app
+    assert keys._down_guard(Mock()) is True
+    assert keys._up_guard(Mock()) is True
+    down.assert_not_called()
+    up.assert_not_called()
+
+
+def test_full_combination_is_swallowed(monkeypatch):
+    keys, _, down, up = _talk_keys(monkeypatch, "ctrl+space", held={"ctrl"})
+    assert keys._down_guard(Mock()) is None
+    down.assert_called_once_with()
+    assert keys._up_guard(Mock()) is None
+    up.assert_called_once_with()
+
+
+def test_ctrl_released_before_space_still_swallows_the_release(monkeypatch):
+    held = {"ctrl"}
+    keys, _, down, up = _talk_keys(monkeypatch, "ctrl+space", held=held)
+    assert keys._down_guard(Mock()) is None
+    held.clear()  # the user lets go of Ctrl first
+    assert keys._up_guard(Mock()) is None
+    down.assert_called_once_with()
+    up.assert_called_once_with()
+
+
+def test_passed_press_stays_passed_when_ctrl_is_pressed_mid_hold(monkeypatch):
+    held = set()
+    keys, _, down, up = _talk_keys(monkeypatch, "ctrl+space", held=held)
+    assert keys._down_guard(Mock()) is True
+    held.add("ctrl")  # auto-repeat arrives while Ctrl is now down
+    assert keys._down_guard(Mock()) is True
+    held.clear()
+    assert keys._up_guard(Mock()) is True
+    down.assert_not_called()
+    up.assert_not_called()
+
+
+def test_release_without_a_seen_press_passes_and_reports_nothing(monkeypatch):
+    keys, _, down, up = _talk_keys(monkeypatch, "ctrl+space")
+    assert keys._up_guard(Mock()) is True
+    up.assert_not_called()
+
+
+def test_bare_f9_stays_suppressed(monkeypatch):
+    keys, _, down, up = _talk_keys(monkeypatch, "f9")
+    assert keys._down_guard(Mock()) is None
+    assert keys._up_guard(Mock()) is None
+    down.assert_called_once_with()
+    up.assert_called_once_with()
