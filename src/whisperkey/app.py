@@ -46,6 +46,15 @@ from .ui.settings import SettingsWindow
 from .ui.tray import Tray
 
 
+def _log(message: str) -> None:
+    # The worker thread must survive a console that stopped taking output:
+    # a dictation is more important than its log line.
+    try:
+        print(message)
+    except (OSError, ValueError):
+        pass
+
+
 class App:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -535,7 +544,7 @@ class App:
 
     def _fail(self, message: str) -> None:
         # the overlay disappears after 2.5 s; keep the reason in the console
-        print(f"[error] {message}")
+        _log(f"[error] {message}")
         self._beep("fail")
         self._show(message, T.FAIL, 2500)
 
@@ -589,15 +598,15 @@ class App:
                 result.text = spoken_punctuation(result.text, result.language)
             result.text = apply_replacements(result.text, self.cfg.replacements)
             if not result.text:
-                print(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
+                _log(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
                 self._show("no speech", T.FAIL, 1800)
                 continue
 
             self.last_text = result.text
             self.history.add(result.text)
             self._ui(self.tray.refresh)
-            print(f"[{result.language}] {result.text}   "
-                  f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
+            _log(f"[{result.language}] {result.text}   "
+                 f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
 
             try:
                 ok, label, foreground_pasted = output.deliver(
@@ -645,7 +654,7 @@ class App:
             return True, ("sent: " if send else "typed: ") + self._preview(text, 36)
         # no live session: keep the words, never type into whatever is in front
         ok = clip_only(text)
-        print(f"[voice] no session to type into (pid {pid}); copied instead")
+        _log(f"[voice] no session to type into (pid {pid}); copied instead")
         return ok, "no session - copied" if ok else "clipboard locked"
 
     @staticmethod

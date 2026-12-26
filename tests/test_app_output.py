@@ -327,6 +327,29 @@ def test_failed_delivery_does_not_stop_later_dictation(app_module, app):
     assert app_module.paste.call_count == 2
 
 
+def test_worker_survives_output_error(app_module, app, monkeypatch):
+    # a console whose handle went invalid must not end the dictation thread
+    failing_print = Mock(side_effect=OSError(9, "The handle is invalid"))
+    monkeypatch.setattr("builtins.print", failing_print)
+    app.cfg.output_target = "paste"
+    app.cfg.voice_target = ""
+    app_module.paste.return_value = True
+    app.engine.transcribe.side_effect = [
+        SimpleNamespace(text="first", language="en", audio_sec=1.0, elapsed=0.1),
+        SimpleNamespace(text="second", language="en", audio_sec=1.0, elapsed=0.1),
+    ]
+    app.jobs.put((object(), False, False, False, False))
+    app.jobs.put((object(), False, False, False, False))
+    app.jobs.put((None, False, False, False, False))
+
+    app._worker()
+
+    assert failing_print.called
+    assert app.engine.transcribe.call_count == 2
+    assert [c.args[0] for c in app_module.paste.call_args_list] == ["first", "second"]
+    assert app._beep.call_args_list == [call("done"), call("done")]
+
+
 def test_spoken_punctuation_is_opt_in_and_uses_transcript_language(app_module, app):
     app.cfg.output_target = "paste"
     app.cfg.voice_target = ""
