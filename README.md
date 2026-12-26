@@ -100,7 +100,8 @@ installing and set `"device": "cpu"` in the config.
 
 Then start it with **`whisperkey-silent.bat`** — it goes to the notification
 area. Windows hides new tray icons under the `^` overflow by default; drag it
-onto the taskbar to keep it visible.
+onto the taskbar to keep it visible. In Settings, **Start with Windows** adds
+a per-user startup entry and removes it when you turn the box off.
 
 For a desktop shortcut with the icon (add `-StartMenu` for the Start menu too):
 

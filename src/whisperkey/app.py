@@ -796,6 +796,12 @@ class App:
             ):
                 self.recorder = Recorder(self.cfg.samplerate, self.cfg.input_device)
 
+    def set_start_with_windows(self, on: bool) -> None:
+        """Write the per-user Run key. Settings reads that key when it opens."""
+        from .startup import set_enabled
+
+        set_enabled(bool(on))
+
     def apply_settings(self, reload_model: bool, rebind: bool) -> None:
         self.machine.tap_threshold = self.cfg.tap_threshold
         self.overlay.offset = self.cfg.overlay_offset
