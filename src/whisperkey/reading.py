@@ -499,10 +499,22 @@ def chapters(raw: str) -> list[tuple[str, str]]:
 # video outros. Only dropped when they are the whole text or its last sentence.
 _SENTENCE_OUTROS = (
     "untertitel der amara.org-community",
+    "vielen dank fürs zuschauen",
     "sous-titres réalisés par la communauté d'amara.org",
+    "merci d'avoir regardé cette vidéo",
     "gracias por ver el video",
     "subtítulos realizados por la comunidad de amara.org",
+    "sottotitoli creati dalla comunità amara.org",
+    "grazie per la visione",
+    "napisy stworzone przez społeczność amara.org",
+    "dziękuję za oglądanie",
+    "ondertiteld door de amara.org gemeenschap",
     "продолжение следует",
+    "спасибо за просмотр",
+    "ご視聴ありがとうございました",
+    "시청해주셔서 감사합니다",
+    "谢谢观看",
+    "cảm ơn các bạn đã theo dõi",
     "please subscribe", "like and subscribe",
     "don't forget to subscribe", "please subscribe to my channel",
 )
@@ -522,7 +534,7 @@ _AUDIO_TAG = re.compile(rf"(?:\[(?:{_SOUND}|blank_audio)\]|\((?:{_SOUND})\))\Z",
 
 
 def _sentence_boundary(prefix: str) -> bool:
-    return not prefix.strip() or prefix.rstrip()[-1] in ".!?…"
+    return not prefix.strip() or prefix.rstrip()[-1] in ".!?…。！？"
 
 
 def drop_hallucinations(text: str) -> str:
@@ -542,10 +554,10 @@ def drop_hallucinations(text: str) -> str:
             changed = True
             continue
         # Length-preserving foldings keep match offsets aligned with the original.
-        turkish = out.replace("İ", "i").replace("I", "ı").lower().rstrip(" .!")
-        english = out.replace("İ", "i").lower().rstrip(" .!")
+        turkish = out.replace("İ", "i").replace("I", "ı").lower().rstrip(" .!。！？")
+        english = out.replace("İ", "i").lower().rstrip(" .!。！？")
         for h in HALLUCINATIONS:
-            h = h.rstrip(" .!")
+            h = h.rstrip(" .!。！？")
             if any(
                 low.endswith(h) and (len(low) == len(h) or not low[-len(h) - 1].isalnum())
                 for low in (turkish, english)
