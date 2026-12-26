@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Stop a second copy of the tray app with a named mutex (#290)
 - Keep the last few transcripts in the tray, in memory only (#108)
 - Add German, Spanish, French and Portuguese voice commands (#273, #274, #275, #276)
 - Add an optional `max_duration` limit for key-started dictation; `0` keeps recordings unlimited (#240)
@@ -38,12 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Correct stale documentation for code size, read-aloud tables, CI Python versions and spoken-punctuation languages (#293)
 - Move Paste again and slow shortcut work off the keyboard hook (#200)
 - chore: move soundfile to dev extra (#174)
 - refactor: move whole-utterance matching into templates (#96)
 
 ### Fixed
 
+- Drop more trailing multilingual Whisper outros and recognize Chinese/Japanese sentence boundaries (#289)
+- Drop Portuguese Whisper credit and "obrigado por assistir" outros at the end of a dictation (#289)
 - Preserve external edits to `config.json` when saving settings while WhisperKey is running (#284)
 - Clear the last dictation, tray tooltip, and panel status on "Clear history", and report when `F8` has nothing to paste (#286)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
