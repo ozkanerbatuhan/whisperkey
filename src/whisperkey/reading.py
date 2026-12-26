@@ -505,6 +505,13 @@ _SENTENCE_OUTROS = (
     "продолжение следует",
     "please subscribe", "like and subscribe",
     "don't forget to subscribe", "please subscribe to my channel",
+    # Portuguese. Both Amara lines are in openai/whisper discussion 928
+    # (a Portuguese newscast credit, and the collected "pt" list).
+    # "Obrigado por assistir" is the outro issue 289 checked, the Portuguese
+    # "thanks for watching".
+    "legendas pela comunidade amara.org",
+    "legendas pela comunidade de amara.org",
+    "obrigado por assistir",
 )
 # These markers can also be literal Markdown or parenthetical text.
 _SENTENCE_TAG = re.compile(
