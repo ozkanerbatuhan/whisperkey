@@ -33,6 +33,16 @@ def test_leave_ordinary_words_and_other_languages_alone():
     assert spoken_punctuation("comma", "fr") == "comma"
 
 
+def test_english_exclamation_colon_and_semicolon():
+    assert spoken_punctuation(
+        "Watch out! Exclamation mark. Nice, exclamation point", "en"
+    ) == "Watch out! Nice!"
+    assert spoken_punctuation("Note: colon. First; semicolon. Second", "en") == "Note: First; Second"
+    assert spoken_punctuation("Items: period. Next; comma. Done colon", "en") == "Items. Next, Done:"
+    assert spoken_punctuation("Note: new line. First; new paragraph. Done", "en") == "Note:\nFirst;\n\nDone"
+    assert spoken_punctuation("The colon is part of the body.", "en") == "The colon is part of the body."
+
+
 def test_turkish_colon_semicolon_and_ellipsis():
     assert spoken_punctuation("Alacaklar iki nokta. Süt", "tr") == "Alacaklar: Süt"
     assert spoken_punctuation("Alacaklar, iki nokta? süt", "tr") == "Alacaklar: süt"

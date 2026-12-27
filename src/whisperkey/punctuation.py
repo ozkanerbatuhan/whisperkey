@@ -8,6 +8,10 @@ MARKS = {
         "period": ".",
         "full stop": ".",
         "question mark": "?",
+        "exclamation mark": "!",
+        "exclamation point": "!",
+        "colon": ":",
+        "semicolon": ";",
         "new line": "\n",
         "new paragraph": "\n\n",
     },
@@ -54,6 +58,6 @@ def spoken_punctuation(text: str, language: str) -> str:
                 start += 1
         else:
             # The spoken mark wins over the one Whisper chose: "Really? Question mark." has one "?".
-            before = before.rstrip(".,!?")
+            before = before.rstrip(".,!?:;")
         parts.extend((before, mark))
     return "".join(parts) + text[start:]
