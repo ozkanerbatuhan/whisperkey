@@ -3,7 +3,7 @@ import queue
 import sys
 import threading
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
@@ -105,6 +105,62 @@ def test_recording_overlay_clears_missing_mic_warning(app):
     app.recorder.using_default = False
     app._show_recording("listening")
     assert app._show.call_args.args[0] == "listening"
+
+
+@pytest.mark.parametrize("overlay", [True, False])
+def test_status_returns_to_ready_after_hide_after(app_module, app, overlay):
+    T = app_module.T
+    app.cfg.overlay = overlay
+    app.root = Mock()
+    app._ui = lambda fn, *args: fn(*args)   # run the UI steps at once
+    app._show = MethodType(app_module.App._show, app)
+    app._fail = MethodType(app_module.App._fail, app)
+
+    # success: tooltip, accent and panel go back to ready after the delay
+    app._show("my bank password", T.DONE, 1100)
+    assert app.overlay.show.called is overlay
+    app.tray.set_tooltip.assert_called_with("my bank password")
+    delay, restore = app.root.after.call_args.args
+    assert delay == 1100
+    restore()
+    app.tray.set_accent.assert_called_with(T.INK_DIM)
+    app.tray.set_tooltip.assert_called_with("ready")
+    app.panel.set_status.assert_called_with("ready", T.INK_DIM)
+
+    # failure: an error must not stay red
+    app.root.reset_mock()
+    app.tray.reset_mock()
+    app.panel.reset_mock()
+    app._fail("microphone lost")
+    delay, restore = app.root.after.call_args.args
+    assert delay == 2500
+    restore()
+    app.tray.set_accent.assert_called_with(T.INK_DIM)
+    app.tray.set_tooltip.assert_called_with("ready")
+    app.panel.set_status.assert_called_with("ready", T.INK_DIM)
+
+    # a recording started before the delay ends: the old timer must not write ready
+    app.root.reset_mock()
+    app.tray.reset_mock()
+    app.panel.reset_mock()
+    app._show("first line", T.DONE, 1100)
+    _, old_restore = app.root.after.call_args.args
+    app._show("listening", T.LIVE)
+    old_restore()
+    app.tray.set_accent.assert_called_with(T.LIVE)
+    app.tray.set_tooltip.assert_called_with("listening")
+    app.panel.set_status.assert_called_with("listening", T.LIVE)
+    assert call("ready") not in app.tray.set_tooltip.call_args_list
+    assert call("ready", T.INK_DIM) not in app.panel.set_status.call_args_list
+
+    # a timed message during a recording: back to "listening", not "ready"
+    app.recorder = SimpleNamespace(active=True)
+    app._show("language: en", T.AMBER, 900)
+    _, restore = app.root.after.call_args.args
+    restore()
+    app.tray.set_accent.assert_called_with(T.LIVE)
+    app.tray.set_tooltip.assert_called_with("listening")
+    app.panel.set_status.assert_called_with("listening", T.LIVE)
 
 
 def run_worker(app, send=False):
@@ -437,6 +493,29 @@ def test_failed_delivery_does_not_stop_later_dictation(app_module, app):
     app._fail.assert_called_once_with("delivery failed: unknown paste key")
     app._beep.assert_called_once_with("done")
     assert app_module.paste.call_count == 2
+
+
+def test_worker_survives_output_error(app_module, app, monkeypatch):
+    # a console whose handle went invalid must not end the dictation thread
+    failing_print = Mock(side_effect=OSError(9, "The handle is invalid"))
+    monkeypatch.setattr("builtins.print", failing_print)
+    app.cfg.output_target = "paste"
+    app.cfg.voice_target = ""
+    app_module.paste.return_value = True
+    app.engine.transcribe.side_effect = [
+        SimpleNamespace(text="first", language="en", audio_sec=1.0, elapsed=0.1),
+        SimpleNamespace(text="second", language="en", audio_sec=1.0, elapsed=0.1),
+    ]
+    app.jobs.put((object(), False, False, False, False))
+    app.jobs.put((object(), False, False, False, False))
+    app.jobs.put((None, False, False, False, False))
+
+    app._worker()
+
+    assert failing_print.called
+    assert app.engine.transcribe.call_count == 2
+    assert [c.args[0] for c in app_module.paste.call_args_list] == ["first", "second"]
+    assert app._beep.call_args_list == [call("done"), call("done")]
 
 
 def test_spoken_punctuation_is_opt_in_and_uses_transcript_language(app_module, app):

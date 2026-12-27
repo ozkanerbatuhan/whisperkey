@@ -8,12 +8,12 @@ def _typed(recs):
 
 
 def test_records_send_emoji_as_utf16_units():
-    recs = console._records("ok 😀", False)
+    recs = console._records(console._keys("ok 😀", False))
     assert _typed(recs) == "ok 😀"
     # "ok " is three units, the emoji a surrogate pair: five units, one press and one release each
     assert len(recs) == 10
     assert [r.Event.KeyEvent.bKeyDown for r in recs] == [True, False] * 5
 
-    plain = console._records("ok", False)
+    plain = console._records(console._keys("ok", False))
     assert _typed(plain) == "ok"
     assert len(plain) == 4

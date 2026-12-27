@@ -46,6 +46,15 @@ from .ui.settings import SettingsWindow
 from .ui.tray import Tray
 
 
+def _log(message: str) -> None:
+    # The worker thread must survive a console that stopped taking output:
+    # a dictation is more important than its log line.
+    try:
+        print(message)
+    except (OSError, ValueError):
+        pass
+
+
 class App:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -118,13 +127,35 @@ class App:
     # the public face of the UI queue: used by the tray and hook threads
     post_ui = _ui
 
+    _show_id = 0    # the newest message shown; a restore timer acts only if it still is
+
     def _show(self, text: str, color: str, hide_after: int | None = None,
               busy: bool = False) -> None:
+        self._ui(self._apply_show, text, color, hide_after, busy)
+
+    def _apply_show(self, text: str, color: str, hide_after: int | None,
+                    busy: bool) -> None:
+        # UI thread, in queue order: each message gets a newer id than the one before
+        self._show_id += 1
         if self.cfg.overlay:
-            self._ui(self.overlay.show, text, color, hide_after, busy)
-        self._ui(self.tray.set_accent, color)
-        self._ui(self.tray.set_tooltip, text)
-        self._ui(self.panel.set_status, text, color)
+            self.overlay.show(text, color, hide_after, busy)
+        self.tray.set_accent(color)
+        self.tray.set_tooltip(text)
+        self.panel.set_status(text, color)
+        if hide_after:
+            # the tray and panel must not keep the last text or colour after it
+            self.root.after(hide_after, partial(self._restore_idle, self._show_id))
+
+    def _restore_idle(self, show_id: int) -> None:
+        # a message shown since this timer was armed wins over it
+        if show_id != self._show_id:
+            return
+        # a timed message can appear while the microphone is on (F10, or the
+        # previous dictation finishing): never say "ready" during a recording
+        text, color = ("listening", T.LIVE) if self.recorder.active else ("ready", T.INK_DIM)
+        self.tray.set_accent(color)
+        self.tray.set_tooltip(text)
+        self.panel.set_status(text, color)
 
     def _hide(self) -> None:
         self._ui(self.overlay.hide)
@@ -538,7 +569,7 @@ class App:
 
     def _fail(self, message: str) -> None:
         # the overlay disappears after 2.5 s; keep the reason in the console
-        print(f"[error] {message}")
+        _log(f"[error] {message}")
         self._beep("fail")
         self._show(message, T.FAIL, 2500)
 
@@ -603,7 +634,7 @@ class App:
                 result.text = spoken_punctuation(result.text, result.language)
             result.text = apply_replacements(result.text, self.cfg.replacements)
             if not result.text:
-                print(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
+                _log(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
                 self._drop_failed()
                 self._show("no speech", T.FAIL, 1800)
                 continue
@@ -614,8 +645,8 @@ class App:
             self.last_text = result.text
             self.history.add(result.text)
             self._ui(self.tray.refresh)
-            print(f"[{result.language}] {result.text}   "
-                  f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
+            _log(f"[{result.language}] {result.text}   "
+                 f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
 
             try:
                 ok, label, foreground_pasted = output.deliver(
@@ -663,7 +694,7 @@ class App:
             return True, ("sent: " if send else "typed: ") + self._preview(text, 36)
         # no live session: keep the words, never type into whatever is in front
         ok = clip_only(text)
-        print(f"[voice] no session to type into (pid {pid}); copied instead")
+        _log(f"[voice] no session to type into (pid {pid}); copied instead")
         return ok, "no session - copied" if ok else "clipboard locked"
 
     @staticmethod
