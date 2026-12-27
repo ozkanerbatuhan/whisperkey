@@ -125,8 +125,11 @@ def _strip_quotes(text: str) -> str:
 
 def decode_text(data: bytes) -> str:
     """Decode text bytes using BOM detection, UTF-8, or the system code page."""
-    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+    if data.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        # Check UTF-32 before UTF-16: UTF-32 LE BOM begins with the UTF-16 LE BOM.
         # The file may be read while it is still being written: never raise.
+        return data.decode("utf-32", errors="replace")
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return data.decode("utf-16", errors="replace")
     if data.startswith(codecs.BOM_UTF8):
         return data.decode("utf-8-sig", errors="replace")
@@ -500,7 +503,7 @@ def _drop_setext_underlines(text: str) -> str:
     return "\n".join(kept)
 
 
-_HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+\S")
 _LABEL = re.compile(r"^\s*(?:[-*+]\s+)?\*\*([^*\n]{1,48}?)[:.]?\*\*[:.]?\s*")
 
 
@@ -528,7 +531,8 @@ def chapters(raw: str) -> list[tuple[str, str]]:
         )
         label = _LABEL.match(para)
         if head:
-            out.append([clean(head.group(1)), para.lstrip().partition("\n")[2]])
+            # Clean the full heading line so closing hashes follow the same CommonMark rule.
+            out.append([clean(first), para.lstrip().partition("\n")[2]])
             marked = True
         elif setext:
             out.append([clean(lines[0]), "\n".join(lines[2:])])
