@@ -716,6 +716,29 @@ def test_titles_and_reference_abbreviations_stay_with_their_text():
     ]
 
 
+@pytest.mark.parametrize("text", [
+    "She has a Ph.D. in physics.",
+    "Mt. Everest is high.",
+    "Lt. Lee met Capt. Jones.",
+    "Sra. Ruiz spoke to Mme. Martin.",
+    "It opened on Jan. 5 in Paris.",
+    "From Sept. 1 to Dec. 31.",
+    "Das ist d. h. gut.",
+    "Obst (z. B. Äpfel) usw. und mehr.",
+    "Z.\u00a0B. Berlin.",
+    "Das geht, d. h., es funktioniert.",
+])
+def test_read_aloud_keeps_common_abbreviations_together(text):
+    assert sentences(text + " Next.") == [text, "Next."]
+
+
+def test_months_and_single_letters_can_still_end_sentences():
+    assert sentences("I called Jan. She answered.") == ["I called Jan.", "She answered."]
+    assert sentences("We left in May. 5 stayed.") == ["We left in May.", "5 stayed."]
+    assert sentences("Plan d. Try again.") == ["Plan d.", "Try again."]
+    assert sentences("Ende d.\nh. weiter") == ["Ende d.", "h.", "weiter"]
+
+
 def test_no_is_an_abbreviation_only_before_a_number():
     assert sentences("No. 5 is here. Yes.") == ["No. 5 is here.", "Yes."]
     assert sentences("No. I won't.") == ["No.", "I won't."]
