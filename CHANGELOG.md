@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add opt-in spoken punctuation for English and Turkish dictation (#212)
 - Split exported subtitles using word timestamps (#210)
 - Write timed SRT and WebVTT subtitles from file transcriptions (#207)
+- Translate recorded audio to English with `--transcribe --translate` (#107)
 - Edit the initial prompt and word replacements in Settings (#202)
 - Show first-run Whisper model download progress in the overlay and console (#197)
 - Detect microphones connected after WhisperKey starts (#187)
