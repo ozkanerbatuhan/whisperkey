@@ -68,6 +68,11 @@ class Tray:
             ),
             MenuItem("Unload the model now", lambda _i, _it: self.app.unload_model()),
             Menu.SEPARATOR,
+            MenuItem(
+                "Try the last recording again",
+                lambda _icon, _item: self.app.retry_last(),
+                visible=lambda _item: self.app.has_retry(),
+            ),
             MenuItem("Recent", Menu(self._recent_items)),
             MenuItem("Show panel", lambda _i, _it: self.app.toggle_panel()),
             MenuItem("Settings", lambda _i, _it: self.app.open_settings()),
