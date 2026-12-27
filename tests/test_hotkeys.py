@@ -68,6 +68,25 @@ def test_one_main_key_with_modifiers_still_passes():
     assert check_hotkey("alt+f10") is None
 
 
+def test_talk_hotkey_rejects_typing_and_reserved_shortcuts():
+    for key in ("shift+a", "left shift+7", "shift+İ", "shift+space", "ctrl+c",
+                "ctrl+v", "ctrl+x", "ctrl+z", "alt+tab", "alt+f4"):
+        assert check_hotkey(key, paste_keys="shift+insert") is not None, key
+    assert check_hotkey("shift+a") is None
+    assert check_hotkey("ctrl+c") is None
+
+
+def test_talk_hotkey_rejects_the_configured_paste_shortcut():
+    assert check_hotkey("insert+left shift", paste_keys="Shift + Insert") is not None
+    assert check_hotkey("shift+insert", paste_keys="ctrl+v") is None
+    assert check_hotkey("ctrl+shift+v", paste_keys="shift+ctrl+v") is not None
+
+
+def test_talk_hotkey_keeps_unreserved_shortcuts():
+    for key in ("ctrl+a", "ctrl+space", "f4", "f9", "shift+f9", "ctrl+f4", "alt+f9", "ctrl+shift+a"):
+        assert check_hotkey(key, paste_keys="ctrl+v") is None, key
+
+
 def test_pretty_reads_like_a_shortcut():
     assert pretty("ctrl+shift+f9") == "Ctrl + Shift + F9"
     assert pretty("ctrl+alt+f9") == "Ctrl + Alt + F9"
