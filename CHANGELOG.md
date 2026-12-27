@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `app_rules` in `config.json`: other `paste_keys`, or copy-only, for single programs (#318)
 - Add a Start with Windows checkbox that uses the per-user Run key (#291)
 - Add Turkish spoken punctuation for colon ("iki nokta"), semicolon ("noktalı virgül") and ellipsis ("üç nokta"), matching longer phrases first (#309)
 - Stop a second copy of the tray app with a named mutex (#290)

@@ -576,3 +576,70 @@ def test_failed_replace_during_merge_preserves_external_edits_and_allows_retry(c
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["language"] == "en"
     assert saved["language_cycle"] == ["auto", "en", "tr"]
+
+
+def test_app_rules_round_trip(config_cls, tmp_path, capsys):
+    rules = {
+        "WindowsTerminal.exe": {"paste_keys": "shift+insert"},
+        "notepad.exe": {"copy_only": True},
+    }
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"app_rules": rules}), encoding="utf-8")
+
+    cfg = config_cls.load()
+    assert cfg.app_rules == rules
+    assert capsys.readouterr().out == ""
+
+    cfg.language = "de"
+    cfg.save()
+    assert json.loads(path.read_text(encoding="utf-8"))["app_rules"] == rules
+    assert config_cls.load().app_rules == rules
+
+
+@pytest.mark.parametrize("value", [[], "term.exe", None, 1, True])
+def test_non_dict_app_rules_warns_and_keeps_default(config_cls, tmp_path, capsys, value):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"app_rules": value, "beam_size": 3}), encoding="utf-8")
+
+    cfg = config_cls.load()
+    assert cfg.app_rules == {}
+    assert cfg.beam_size == 3
+    assert "[warning] app_rules must be dict" in capsys.readouterr().out
+
+
+def test_invalid_app_rules_drop_bad_entries_without_losing_valid_ones(config_cls, tmp_path, capsys):
+    rules = {
+        " ": {"paste_keys": "shift+insert"},
+        "not-a-dict.exe": "shift+insert",
+        "bad-key.exe": {"paste_keys": "ctrl+vv", "copy_only": True},
+        "blank-paste.exe": {"paste_keys": "   "},
+        "bad-paste-type.exe": {"paste_keys": 123},
+        "bad-copy.exe": {"copy_only": "yes"},
+        "int-copy.exe": {"copy_only": 1},
+        "unknown.exe": {"restore_clipboard": False, "paste_keys": "shift+insert"},
+        "only-unknown.exe": {"bogus": True},
+        "term.exe": {"paste_keys": "shift+insert", "copy_only": False},
+    }
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"app_rules": rules, "beam_size": 3}), encoding="utf-8")
+
+    cfg = config_cls.load()
+    assert cfg.app_rules == {
+        "bad-key.exe": {"copy_only": True},
+        "unknown.exe": {"paste_keys": "shift+insert"},
+        "term.exe": {"paste_keys": "shift+insert", "copy_only": False},
+    }
+    assert cfg.beam_size == 3
+    warnings = capsys.readouterr().out
+    for text in (
+        "program name",
+        "not-a-dict.exe",
+        "bad-key.exe",
+        "blank-paste.exe",
+        "bad-paste-type.exe",
+        "bad-copy.exe",
+        "int-copy.exe",
+        "restore_clipboard",
+        "bogus",
+    ):
+        assert text in warnings
