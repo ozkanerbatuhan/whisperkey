@@ -16,8 +16,9 @@ _BLOCK_TAGS = frozenset(
     "section summary table tbody td tfoot th thead tr ul".split()
 )
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_CODE_SPAN = r"(?<!`)(?P<ticks>`+)(?!`)(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))+?(?<!`)(?P=ticks)(?!`)"
 _ESCAPED_OR_CODE = re.compile(
-    r"(`[^`]*`)|\\([\n!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
+    rf"(?P<code>{_CODE_SPAN})|\\(?P<esc>[\n!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{{|}}~])"
 )
 
 
@@ -271,8 +272,19 @@ def _clean_markup(text: str) -> str:
         r"\1", text, flags=re.M,
     )
     # Before the arrow rule, which would turn the closing "-->" into ", ".
-    text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
-    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    # Skip inline code spans so literal HTML examples stay in spoken text.
+    text = re.sub(
+        rf"(?P<code>{_CODE_SPAN})|<!--.*?-->",
+        lambda m: m.group("code") or " ",
+        text,
+        flags=re.S,
+    )
+    text = re.sub(
+        rf"(?P<code>{_CODE_SPAN})|<br\s*/?>",
+        lambda m: m.group("code") or "\n",
+        text,
+        flags=re.I,
+    )
     # Match a whole break before list cleanup can turn "* * *" into "* *".
     text = re.sub(r"^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*(?:\n|$)", "", text, flags=re.M)
     # A reference definition can contain a URL or an angle-bracketed path.
@@ -293,8 +305,12 @@ def _clean_markup(text: str) -> str:
     # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
     # Block boundaries separate words, but inline markup can split a single word.
     text = re.sub(
-        r"</?([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?/?>",
-        lambda m: " " if m.group(1).lower() in _BLOCK_TAGS else "",
+        rf"(?P<code>{_CODE_SPAN})|</?(?P<tag>[A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?/?>",
+        lambda m: (
+            m.group("code")
+            if m.group("code") is not None
+            else (" " if m.group("tag").lower() in _BLOCK_TAGS else "")
+        ),
         text,
     )
     text = html.unescape(text).replace("\xa0", " ")
@@ -327,15 +343,27 @@ def _clean_markup(text: str) -> str:
     while close_tok in text:
         close_tok += "\ue001"
 
+    def _protect_literal(raw: str) -> str:
+        idx = len(escaped)
+        escaped.append(raw)
+        return f"{open_tok}{idx}{close_tok}"
+
     def _protect(match: re.Match[str]) -> str:
-        if match.group(1) is not None:
-            return match.group(1)
-        if match.group(2) == "\n":
+        if (code := match.group("code")) is not None:
+            if "<!--" not in code:
+                return code
+            # Keep literal HTML comment closers from turning into arrow pauses.
+            return re.sub(
+                r"(<!--.*?)(-->)",
+                lambda m: m.group(1) + _protect_literal(m.group(2)),
+                code,
+                flags=re.S,
+            )
+        esc = match.group("esc")
+        if esc == "\n":
             # A Markdown hard break keeps the newline, not the backslash.
             return "\n"
-        idx = len(escaped)
-        escaped.append(match.group(2))
-        return f"{open_tok}{idx}{close_tok}"
+        return _protect_literal(esc)
 
     text = _ESCAPED_OR_CODE.sub(_protect, text)
     # Drop math before identifier cleanup; code spans keep their literal dollars.
