@@ -1,0 +1,39 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
+  "version": "0.1.0",
+  "description": "Hold a key, talk, and the text lands in whatever window you are in. Local, offline, free.",
+  "homepage": "https://github.com/ozkanerbatuhan/whisperkey",
+  "license": "MIT",
+  "depends": "versions/python312",
+  "architecture": {
+    "64bit": {
+      "url": "https://files.pythonhosted.org/packages/fd/97/031bc2db077e67eb24b3b6773ad1d9293cc04c562ac0049e47bcc44c4921/whisperkey_win-0.1.0-py3-none-any.whl",
+      "hash": "a163482a0603aa6fd65087508652a8d457512dcb6767d52639c4e61a024084f9"
+    }
+  },
+  "installer": {
+    "script": [
+      "$python = foreach ($scope in @([bool]$global, (-not [bool]$global))) {",
+      "$candidate = Join-Path (currentdir 'python312' $scope) 'python.exe'",
+      "if (Test-Path -LiteralPath $candidate -PathType Leaf) { $candidate; break }",
+      "}",
+      "if (-not $python) { throw 'Scoop Python 3.12 is missing.' }",
+      "$venv = Join-Path $dir 'venv'",
+      "& $python -m venv $venv",
+      "if ($LASTEXITCODE -ne 0) { throw 'Could not create the WhisperKey virtual environment.' }",
+      "$wheel = Join-Path $dir \"whisperkey_win-${version}-py3-none-any.whl\"",
+      "& (Join-Path $venv 'Scripts\\python.exe') -m pip install --no-input --disable-pip-version-check $wheel 'av<19'",
+      "if ($LASTEXITCODE -ne 0) { throw 'Could not install the WhisperKey wheel.' }"
+    ]
+  },
+  "bin": [
+    "venv\\Scripts\\whisperkey.exe",
+    "venv\\Scripts\\whisperkey-silent.exe"
+  ],
+  "notes": [
+    "Run 'whisperkey --warmup' once to download the Whisper model (~1.6 GB), then 'whisperkey-silent' to start in the tray.",
+    "CPU only: set \"device\": \"cpu\" in Settings. NVIDIA GPU: install CUDA libraries into the private venv with:",
+    "  & \"$(scoop prefix whisperkey)\\venv\\Scripts\\python.exe\" -m pip install nvidia-cublas-cu12 \"nvidia-cudnn-cu12==9.*\"",
+    "Settings and models are stored in %LOCALAPPDATA%\\whisperkey (or WHISPERKEY_HOME)."
+  ]
+}
