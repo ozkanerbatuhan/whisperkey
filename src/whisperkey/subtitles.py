@@ -22,19 +22,26 @@ def _display_width(text):
     return sum(2 if _is_wide(char) else 1 for char in text)
 
 
-def _wrap_unspaced(text):
-    """Break a spaceless cue near its middle, preferring punctuation."""
-    total = _display_width(text)
-    if total <= MAX_LINE_CHARS:
-        return text
+def _prefix_widths(text):
     widths, running = [], 0
     for char in text:
         running += _display_width(char)
         widths.append(running)
+    return widths
+
+
+def _wrap_unspaced(text, widths=None):
+    """Break a wide-character cue near its middle, preferring punctuation."""
+    widths = _prefix_widths(text) if widths is None else widths
+    total = widths[-1] if widths else 0
+    if total <= MAX_LINE_CHARS:
+        return text
     # Only break next to a wide character: a Latin word or a URL stays whole.
     candidates = [
         index for index in range(1, len(text))
-        if text[index] not in CLOSING_MARKS
+        if text[index] != " "
+        and text[index - 1] != " "
+        and text[index] not in CLOSING_MARKS
         and (_is_wide(text[index - 1]) or _is_wide(text[index]))
     ]
     if not candidates:
@@ -48,6 +55,35 @@ def _wrap_unspaced(text):
     return text[:split] + "\n" + text[split:]
 
 
+def _has_overwide_token(text):
+    return any(
+        _display_width(token) > MAX_LINE_CHARS and any(_is_wide(char) for char in token)
+        for token in text.split(" ")
+    )
+
+
+def _wrap_cue(text):
+    """Wrap a cue into at most two lines using display width."""
+    widths = _prefix_widths(text)
+    total = widths[-1] if widths else 0
+    if total <= MAX_LINE_CHARS:
+        return text
+    spaces = [index for index in range(1, len(text) - 1) if text[index] == " "]
+    if spaces:
+        split = min(
+            spaces,
+            key=lambda index: abs(widths[index - 1] - (total - widths[index])),
+        )
+        space_max = max(widths[split - 1], total - widths[split])
+        if space_max <= MAX_LINE_CHARS or not _has_overwide_token(text):
+            return text[:split] + "\n" + text[split + 1:]
+        wrapped = _wrap_unspaced(text, widths)
+        if "\n" in wrapped and max(_display_width(line) for line in wrapped.split("\n")) < space_max:
+            return wrapped
+        return text[:split] + "\n" + text[split + 1:]
+    return _wrap_unspaced(text, widths)
+
+
 def _word_cues(words):
     start = end = 0.0
     text = ""
@@ -58,7 +94,7 @@ def _word_cues(words):
             text.rstrip().rstrip("”’\"')]").endswith(SENTENCE_END)
             or first - end >= PAUSE_SECONDS
             or last - start > MAX_CUE_SECONDS
-            or len((text + word).strip()) > MAX_CUE_CHARS
+            or _display_width((text + word).strip()) > MAX_CUE_CHARS
         ):
             yield start, end, text
             text = ""
@@ -112,13 +148,7 @@ def format_subtitles(segments, fmt: str) -> str:
         text = " ".join(text.split())
         if not text:
             continue
-        if len(text) > MAX_LINE_CHARS or (" " not in text and _display_width(text) > MAX_LINE_CHARS):
-            spaces = [index for index, char in enumerate(text) if char == " "]
-            if spaces:
-                split = min(spaces, key=lambda index: abs(index - (len(text) - 1) / 2))
-                text = text[:split] + "\n" + text[split + 1:]
-            else:
-                text = _wrap_unspaced(text)
+        text = _wrap_cue(text)
         first = max(0, round(start * 1000))
         last = max(first + 1, round(end * 1000))
         timing = f"{_timestamp(first, separator)} --> {_timestamp(last, separator)}"

@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Wrap spaced Korean and other wide-script subtitle cues by display width, and measure word-timed cue limits by display width
 - Seek to the middle of a sentence in read aloud, not only to its start (#6)
 - Return the tray tooltip, icon colour and panel status to "ready" after a timed message, also with the overlay off (#287)
 - Mark the current language in the tray's Language menu when it is not one of the short list (#316)
