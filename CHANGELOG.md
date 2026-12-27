@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read Markdown container labels and titles without speaking their colon markers (#315)
 - Keep titles, abbreviated dates and spaced German abbreviations together when reading aloud (#312)
 
+- Keep the caller's working directory and exit status when running `whisperkey.bat` with CLI arguments, and only pause when started without arguments
 - Drop more trailing multilingual Whisper outros and recognize Chinese/Japanese sentence boundaries (#289)
 - Keep a failed recording in memory so the tray can send it to the engine again (#288)
 - Keep day numbers with German and Turkish month names when splitting read-aloud sentences (#311)
