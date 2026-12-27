@@ -915,6 +915,20 @@ def test_replacements_are_literal_on_both_sides():
     assert apply_replacements("c++ a.b axb", table) == r"C++ \1 axb"
 
 
+def test_decode_text_utf32_le_and_be_boms():
+    text = "# Title\n\nMerhaba dünya."
+    le_data = b"\xff\xfe\x00\x00" + text.encode("utf-32-le")
+    be_data = b"\x00\x00\xfe\xff" + text.encode("utf-32-be")
+    assert decode_text(text.encode("utf-32")) == text
+    assert decode_text(le_data) == text
+    assert decode_text(be_data) == text
+    assert "\x00" not in decode_text(le_data)
+    assert decode_text(b"\xff\xfe\x00\x00") == ""
+    assert decode_text(b"\x00\x00\xfe\xff") == ""
+    assert chapters(decode_text(le_data)) == [("Title", "Merhaba dünya.")]
+    assert chapters(decode_text(be_data)) == [("Title", "Merhaba dünya.")]
+
+
 def test_decode_text_utf16_le_and_be_boms():
     text = "# Title\n\nMerhaba dünya."
     assert decode_text(text.encode("utf-16")) == text
@@ -945,6 +959,13 @@ def test_decode_text_falls_back_to_system_code_page_with_replace(monkeypatch):
 
 def test_decode_text_never_raises_on_a_file_that_is_still_being_written():
     assert decode_text("Merhaba".encode("utf-16")[:-1]) == "Merhab\ufffd"
+    for cut in (1, 2, 3):
+        assert decode_text((b"\xff\xfe\x00\x00" + "Merhaba".encode("utf-32-le"))[:-cut]) == (
+            "Merhab\ufffd"
+        )
+        assert decode_text((b"\x00\x00\xfe\xff" + "Merhaba".encode("utf-32-be"))[:-cut]) == (
+            "Merhab\ufffd"
+        )
     assert decode_text(b"\xef\xbb\xbfcaf\xe9") == "caf\ufffd"
 
 

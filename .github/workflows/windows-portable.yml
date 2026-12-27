@@ -1,0 +1,43 @@
+name: Windows portable release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Build and smoke-test the executable
+        run: |
+          python -m pip install ".[voice]" pyinstaller
+          python tools/build_windows.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whisperkey-windows-x64
+          path: dist/whisperkey-*-windows-x64.zip
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: whisperkey-windows-x64
+          path: dist
+      - name: Attach ZIP to the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" dist/*.zip
