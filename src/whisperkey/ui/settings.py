@@ -18,6 +18,7 @@ from ..config import (
     check_number,
 )
 from ..hotkeys import check_hotkey, conflicts, pretty
+from ..startup import enabled as starts_with_windows
 from . import theme as T
 from .keyfield import KeyField
 from .vocabulary import Vocabulary
@@ -244,6 +245,8 @@ class SettingsWindow:
                     cfg.overlay_offset, 10)
         self._check("beep", "Sound feedback", cfg.beep)
         self._slider("sound_volume", "Volume", cfg.sound_volume)
+        # Read from the registry each time Settings opens. config.json does not store this.
+        self._check("start_with_windows", "Start with Windows", starts_with_windows())
 
         self.body, self.row = self.right, 0
         self._section("Read aloud")
@@ -427,6 +430,18 @@ class SettingsWindow:
             rebind=(cfg.hotkey, cfg.lang_key, cfg.repaste_key,
                     cfg.tts_key, cfg.tts_prev_key, cfg.tts_next_key) != old_keys,
         )
+        # After validation. A rejected Save must not add or remove the startup entry.
+        try:
+            self.app.set_start_with_windows(bool(self.vars["start_with_windows"].get()))
+        except OSError as exc:
+            # A policy can block the Run key. The registry stays as it was, so the
+            # box goes back to what the registry says instead of the failed choice.
+            self.vars["start_with_windows"].set(starts_with_windows())
+            self.note.configure(
+                text=f"Saved, but Start with Windows could not be changed: {exc}",
+                fg=T.FAIL,
+            )
+            return
         self.note.configure(text="Saved", fg=T.DONE)
 
     def close(self) -> None:
