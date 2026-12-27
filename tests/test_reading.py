@@ -787,6 +787,21 @@ def test_clean_keeps_literal_alert_markers():
     assert clean("> `[!NOTE]`") == "[!NOTE]"
 
 
+def test_clean_reads_markdown_containers_as_labels_and_keeps_titles():
+    assert sentences(clean(":::tip\nUse it.\n:::")) == ["Tip:", "Use it."]
+    for label in ("Note", "Tip", "Info", "Warning", "Danger", "Caution", "Important"):
+        assert clean(f":::{label.lower()}\nRead this.\n:::") == f"{label}:\nRead this."
+    assert clean(":::tip Use *this*\nRead this.\n:::\nNext.") == "Tip: Use this\nRead this.\nNext."
+    assert clean(":::: warning Custom title\nRead this.\n::::") == "Warning: Custom title\nRead this."
+
+
+def test_clean_keeps_literal_colons_and_unknown_container_names():
+    assert clean("inline ::: marker") == "inline ::: marker"
+    assert clean("`:::`") == ":::"
+    assert clean(":::unknown") == ":::unknown"
+    assert clean(":::tipster") == ":::tipster"
+
+
 def test_clean_strips_nested_blockquotes():
     assert clean("> > quoted reply\n>> also nested") == "quoted reply\nalso nested"
     assert clean("  >\t>deep\n>\n> last") == "deep\n\nlast"

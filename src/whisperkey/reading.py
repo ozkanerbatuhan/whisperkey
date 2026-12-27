@@ -97,6 +97,12 @@ def _drop_indented_code(text: str) -> str:
 
 _QUOTE_PREFIX = re.compile(r"^[ \t]*(?:>[ \t]*)+")
 _ALERT = re.compile(r"\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*", re.I)
+_CONTAINER = re.compile(
+    r"^ {0,3}:{3,}[ \t]*(note|tip|info|warning|danger|caution|important)"
+    r"(?:[ \t]+([^\n]*?))?[ \t]*$",
+    re.I | re.M,
+)
+_CONTAINER_END = re.compile(r"^ {0,3}:{3,}[ \t]*(?:\n|$)", re.M)
 
 
 def _strip_quotes(text: str) -> str:
@@ -245,6 +251,10 @@ def _clean_markup(text: str) -> str:
     text = re.sub(r"(</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?)\n[ \t]*>", r"\1>", text)
     # Expose quoted table rows before table detection, while alert markers are literal.
     text = _strip_quotes(text)
+    text = _CONTAINER_END.sub("", text)
+    text = _CONTAINER.sub(
+        lambda match: match[1].capitalize() + ":" + (f" {match[2]}" if match[2] else ""), text,
+    )
     text = _read_tables(text)
     # Strip closing hashes before inline markup or entities can expose literal hashes.
     # Keep the opener until list cleanup so heading text cannot become another block.
