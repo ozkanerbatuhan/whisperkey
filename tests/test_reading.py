@@ -724,6 +724,37 @@ def test_clean_reads_links_whose_url_contains_parentheses():
     assert clean('[link](http://x "title") and [b](<http://y>)') == "link and b"
     assert clean("[a](unbalanced ( b") == "[a](unbalanced ( b"
     assert clean("[a]() b") == "[a]() b"
+
+
+def test_clean_reads_links_with_nested_parentheses():
+    # Two and three levels of unescaped balanced parentheses per CommonMark.
+    assert clean("See [guide](docs/chapter_(old_(v2)).md).") == "See guide."
+    assert clean("(See [guide](docs/chapter_(old_(v2)).md))") == "(See guide)"
+    assert clean("See [guide](docs/a_(b_(c_(d))).md).") == "See guide."
+    assert clean("See [a](https://example.com/a_(b_(c_(d)))_e_(f)) and [b](http://y)") == "See a and b"
+    assert clean('[a](http://x "title (v2 (final (rc1)))") b') == "a b"
+
+
+def test_clean_reads_images_with_nested_parentheses():
+    assert clean("See ![diagram](img_(old_(v2)).png) here") == "See diagram here"
+    assert clean("See ![diagram](img_(a_(b_(c))).png) here") == "See diagram here"
+    assert clean("Logo: ![](img_(old_(v2)).png) done") == "Logo: done"
+    assert clean("See ![diagram]() here") == "See diagram here"
+    assert clean("Build [![passing](badge_(v1_(rc1)).svg)](docs/ci_(old_(v2)).md) ok") == "Build passing ok"
+
+
+def test_clean_preserves_unbalanced_and_overly_nested_parentheses():
+    assert clean("[guide](docs/chapter_(old_(v2).md)") == "[guide](docs/chapter_(old_(v2).md)"
+    assert clean("![diagram](img_(old_(v2).png)") == "![diagram](img_(old_(v2).png)"
+    # Four levels exceed the three-level CommonMark minimum bound and stay untouched.
+    assert clean("See [guide](docs/a_(b_(c_(d_(e)))).md).") == "See [guide](docs/a_(b_(c_(d_(e)))).md)."
+    assert clean("See ![diagram](img_(a_(b_(c_(d)))).png) here") == "See ![diagram](img_(a_(b_(c_(d)))).png) here"
+    unclosed = "[a](" + "(((x)))" * 2_000
+    start = time.perf_counter()
+    assert clean(unclosed) == unclosed
+    assert time.perf_counter() - start < 1
+
+
 def test_titles_and_reference_abbreviations_stay_with_their_text():
     assert sentences("Prof. Smith came. Ok.") == ["Prof. Smith came.", "Ok."]
     assert sentences("Doç. Dr. Ali geldi. Tamam.") == ["Doç. Dr. Ali geldi.", "Tamam."]
