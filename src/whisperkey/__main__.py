@@ -183,6 +183,70 @@ def _warmup(cfg: Config) -> int:
     return 0
 
 
+def _speak(source: Path, output: Path, cfg: Config, *, force: bool) -> int:
+    """Render read-aloud sentences to a WAV without opening an audio device."""
+    import wave
+    from tempfile import NamedTemporaryFile
+
+    from .config import DATA_DIR, TTS_SPEED_MAX, TTS_SPEED_MIN
+    from .reading import chapters, decode_text, sentences
+
+    temp = None
+    try:
+        source = source.expanduser()
+        output = output.expanduser()
+        if not source.is_file():
+            raise FileNotFoundError(f"input file not found: {source}")
+        if output.is_symlink() or (output.exists() and output.samefile(source)):
+            raise ValueError(f"refusing to overwrite the input or a symlink: {output}")
+        if output.exists() and not force:
+            raise FileExistsError(f"{output} exists; use --force to replace it")
+        parts = [
+            sentence
+            for title, body in chapters(decode_text(source.read_bytes()))
+            for sentence in (sentences(body) or [title])
+        ]
+        if not parts:
+            raise ValueError(f"nothing to read in {source}")
+
+        voice_path = DATA_DIR / Path(cfg.tts_voice).expanduser()
+        if not voice_path.is_file():
+            raise FileNotFoundError(f"Piper voice not found: {voice_path}")
+        try:
+            from piper import PiperVoice, SynthesisConfig
+        except ImportError as exc:
+            raise RuntimeError("install the Piper text-to-speech dependency first") from exc
+
+        voice = PiperVoice.load(str(voice_path))
+        speed = round(max(TTS_SPEED_MIN, min(TTS_SPEED_MAX, cfg.tts_speed)), 2)
+        synthesis = SynthesisConfig(length_scale=1 / speed)
+        rate = voice.config.sample_rate
+        breath = bytes(2 * int(rate * 0.12 / speed))
+
+        with NamedTemporaryFile(dir=output.parent, delete=False) as stream:
+            temp = Path(stream.name)
+            with wave.open(stream, "wb") as wav:
+                wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+                for index, sentence in enumerate(parts):
+                    if index:
+                        wav.writeframesraw(breath)
+                    for chunk in voice.synthesize(sentence, syn_config=synthesis):
+                        wav.writeframesraw(chunk.audio_int16_array.tobytes())
+        if force:
+            temp.replace(output)
+        elif os.name == "nt":
+            temp.rename(output)  # Windows rename refuses an existing destination.
+        else:
+            os.link(temp, output)  # Publish without replacing a concurrent writer's file.
+    except Exception as exc:
+        print(f"Cannot render speech: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _fix_streams()
     parser = argparse.ArgumentParser(
@@ -197,11 +261,13 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_argument("--warmup", action="store_true", help="load the model and exit")
     commands.add_argument("--selftest", metavar="FILE", help="transcribe a test recording")
     commands.add_argument("--transcribe", action="store_true", help="write one JSON line per file")
+    commands.add_argument("--speak", type=Path, metavar="FILE", help="render text to speech")
     parser.add_argument("--language", type=str.lower, metavar="CODE", help="language for --transcribe")
     parser.add_argument("--raw", action="store_true",
                         help="print the engine text of --transcribe without cleanup")
     parser.add_argument("--format", choices=("srt", "vtt"), help="write subtitles beside each recording")
-    parser.add_argument("--force", action="store_true", help="replace existing subtitle files")
+    parser.add_argument("--output", type=Path, metavar="WAV", help="output file for --speak")
+    parser.add_argument("--force", action="store_true", help="replace an existing subtitle or WAV file")
     parser.add_argument("files", nargs="*", metavar="FILE", help="recordings for --transcribe")
 
     # Keep literal filenames out of both passes of parse_intermixed_args.
@@ -214,8 +280,12 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--transcribe requires at least one file")
         if args.format and not args.transcribe:
             parser.error("--format requires --transcribe")
-        if args.force and not args.format:
-            parser.error("--force requires --format")
+        if args.speak is not None and args.output is None:
+            parser.error("--speak requires --output")
+        if args.output is not None and args.speak is None:
+            parser.error("--output requires --speak")
+        if args.force and not args.format and args.speak is None:
+            parser.error("--force requires --format or --speak")
         if not args.transcribe and (args.files or args.raw or args.language is not None):
             parser.error("files, --language and --raw require --transcribe")
         if args.language is not None and args.language not in LANGUAGES:
@@ -234,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.transcribe:
         return _transcribe(args.files, args.language, cfg, raw=args.raw,
                            fmt=args.format, force=args.force)
+    if args.speak is not None:
+        return _speak(args.speak, args.output, cfg, force=args.force)
 
     # Commands above stay usable while a copy is already in the tray.
     # The engine child is a separate target and does not call this.
