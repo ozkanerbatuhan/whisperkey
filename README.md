@@ -60,6 +60,15 @@ from the microphone by an echo canceller.
 
 ## Install
 
+### Portable Windows x64
+
+When a [GitHub release](https://github.com/ozkanerbatuhan/whisperkey/releases)
+includes a `whisperkey-*-windows-x64.zip`, extract the entire folder and run
+`whisperkey.exe`. The bundle includes Python. The first dictation downloads
+the selected Whisper model.
+
+### With pip
+
 Requires Python 3.10+ on Windows. An NVIDIA GPU is optional but makes it
 roughly five times faster.
 
