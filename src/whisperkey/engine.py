@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import gc
 import os
+import re
 import subprocess
 import threading
 import time
@@ -85,6 +86,26 @@ def _cuda_error(exc: Exception) -> bool:
     return isinstance(exc, (RuntimeError, OSError)) and (
         _out_of_memory(exc)
         or any(name in str(exc).lower() for name in ("cuda", "cudnn", "cublas"))
+    )
+
+
+def is_turbo_model(model: str) -> bool:
+    """Return True when *model* names a known Whisper turbo model.
+
+    Whisper turbo models were not trained for translation and do not reliably
+    honour ``task="translate"``.
+    """
+    leaf = str(model or "").strip().replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
+    return "turbo" in re.split(r"[^a-z0-9]+", leaf)
+
+
+def translate_model_error(model: str) -> str | None:
+    """Return an error message if *model* should not be used for translation."""
+    if not is_turbo_model(model):
+        return None
+    return (
+        f"model {model!r} is a turbo model and does not reliably support "
+        f"translation; switch to 'medium' or 'large-v3'"
     )
 
 
@@ -200,7 +221,13 @@ class Engine:
     # -- transcription
 
     def transcribe(self, audio, language: str | None = None, *,
-                   word_timestamps: bool = False) -> Result:
+                   word_timestamps: bool = False, task: str = "transcribe") -> Result:
+        if task not in ("transcribe", "translate"):
+            raise ValueError(f"unsupported task {task!r}; expected 'transcribe' or 'translate'")
+        if task == "translate":
+            error = translate_model_error(self.cfg.model)
+            if error is not None:
+                raise ValueError(error)
         lang = language if language is not None else self.cfg.language
         lang = None if lang == "auto" else lang
         audio_sec = len(audio) / self.cfg.samplerate
@@ -209,7 +236,9 @@ class Engine:
             t0 = time.time()
             while True:
                 try:
-                    segments, info = self._decode(audio, lang, word_timestamps=word_timestamps)
+                    segments, info = self._decode(
+                        audio, lang, word_timestamps=word_timestamps, task=task,
+                    )
                 except Exception as exc:
                     if self._device != "cuda" or not _cuda_error(exc):
                         raise
@@ -227,10 +256,11 @@ class Engine:
                 self.unload()
                 self._load_backend(device, compute)
 
-    def _decode(self, audio, lang, *, word_timestamps):
+    def _decode(self, audio, lang, *, word_timestamps, task: str = "transcribe"):
         segments, info = self._model.transcribe(
             audio,
             language=lang,
+            task=task,
             beam_size=self.cfg.beam_size,
             vad_filter=self.cfg.vad,
             condition_on_previous_text=False,

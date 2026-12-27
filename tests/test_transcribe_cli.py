@@ -132,6 +132,45 @@ def test_help_does_not_start_app(monkeypatch, capsys):
     assert not err
 
 
+def test_translate_opts_in_only_for_the_selected_file(monkeypatch, capsys):
+    tasks = []
+
+    class RecordingEngine(FakeEngine):
+        def transcribe(self, audio, language=None, **kwargs):
+            tasks.append(kwargs.get("task", "transcribe"))
+            return super().transcribe(audio, language)
+
+    monkeypatch.setattr(engine_mod, "Engine", RecordingEngine)
+    monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls: cls(model="tiny")))
+    monkeypatch.setattr(cli, "_load_mono", lambda path, rate: path)
+
+    assert cli.main(["--transcribe", "--translate", "--language", "tr", "speech.wav"]) == 0
+    assert cli.main(["--transcribe", "speech.wav"]) == 0
+    assert tasks == ["translate", "transcribe"]
+    assert len(capsys.readouterr().out.splitlines()) == 2
+
+
+def test_translate_requires_file_transcription(capsys):
+    assert cli.main(["--translate"]) == 2
+    assert "--transcribe" in capsys.readouterr().err
+
+
+def test_translate_rejects_turbo_before_loading_audio(monkeypatch, capsys):
+    monkeypatch.setattr(cli.Config, "load", classmethod(
+        lambda cls: cls(model="large-v3-turbo")
+    ))
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("The engine and recording should not be opened.")
+
+    monkeypatch.setattr(engine_mod, "Engine", unexpected)
+    monkeypatch.setattr(cli, "_load_mono", unexpected)
+    assert cli.main(["--transcribe", "--translate", "speech.wav"]) == 1
+    out, err = capsys.readouterr()
+    assert not out
+    assert "turbo" in err and "medium" in err
+
+
 def test_version_prints_and_does_not_load_config_or_the_model(monkeypatch, capsys):
     monkeypatch.setattr(
         cli.Config, "load",

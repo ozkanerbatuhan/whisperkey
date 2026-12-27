@@ -229,3 +229,101 @@ def test_windows_protocol_check_can_be_disabled(monkeypatch, launch_ok):
     else:
         assert result == (True, "could not open Claude - pasted", True)
         paste.assert_called_once_with("hello", "ctrl+v", True)
+
+
+def test_app_rule_ignores_case_and_unknown_programs():
+    rules = {"WindowsTerminal.exe": {"paste_keys": "shift+insert"}}
+    assert output.app_rule(rules, "windowsterminal.EXE") == {"paste_keys": "shift+insert"}
+    assert output.app_rule(rules, "code.exe") == {}
+    assert output.app_rule(rules, None) == {}
+
+
+def test_deliver_uses_paste_keys_for_foreground_app(monkeypatch):
+    monkeypatch.setattr(output, "foreground_process", lambda: "WindowsTerminal.exe")
+    paste, copy = Mock(return_value=True), Mock()
+    cfg = Config(app_rules={"windowsterminal.exe": {"paste_keys": "shift+insert"}})
+
+    assert output.deliver("hello", cfg, paste, copy, Mock()) == (True, "", True)
+    paste.assert_called_once_with("hello", "shift+insert", True)
+    copy.assert_not_called()
+
+
+def test_deliver_uses_copy_only_for_foreground_app(monkeypatch):
+    monkeypatch.setattr(output, "foreground_process", lambda: "NOTEPAD.EXE")
+    paste, copy = Mock(), Mock(return_value=True)
+    cfg = Config(app_rules={"notepad.exe": {"copy_only": True}})
+
+    assert output.deliver("hello", cfg, paste, copy, Mock()) == (True, "copied", False)
+    copy.assert_called_once_with("hello")
+    paste.assert_not_called()
+
+
+def test_deliver_uses_defaults_when_foreground_app_is_unreadable(monkeypatch):
+    monkeypatch.setattr(output, "foreground_process", lambda: None)
+    paste, copy = Mock(return_value=True), Mock()
+    cfg = Config(
+        paste_keys="ctrl+v",
+        app_rules={"windowsterminal.exe": {"paste_keys": "shift+insert", "copy_only": True}},
+    )
+
+    assert output.deliver("hello", cfg, paste, copy, Mock()) == (True, "", True)
+    paste.assert_called_once_with("hello", "ctrl+v", True)
+    copy.assert_not_called()
+
+
+def test_deliver_claude_fallback_uses_app_rule_paste_keys(monkeypatch):
+    monkeypatch.setattr(output, "open_url", Mock(side_effect=OSError("no handler")))
+    monkeypatch.setattr(output, "foreground_process", lambda: "WindowsTerminal.exe")
+    paste = Mock(return_value=True)
+    cfg = Config(
+        output_target="claude",
+        app_rules={"windowsterminal.exe": {"paste_keys": "shift+insert"}},
+    )
+
+    assert output.deliver("hello", cfg, paste, Mock(), Mock()) == (
+        True, "could not open Claude - pasted", True)
+    paste.assert_called_once_with("hello", "shift+insert", True)
+
+
+def test_app_rules_leave_a_claude_draft_alone(monkeypatch):
+    monkeypatch.setattr(output, "open_url", Mock())
+    monkeypatch.setattr(output, "foreground_process", lambda: "notepad.exe")
+    copy = Mock()
+    cfg = Config(output_target="claude", app_rules={"notepad.exe": {"copy_only": True}})
+
+    assert output.deliver("hello", cfg, Mock(), copy, Mock()).label == "Claude draft opened"
+    copy.assert_not_called()
+
+
+def test_foreground_process_reads_basename_and_closes_handle(monkeypatch):
+    from whisperkey.ui import monitors
+
+    u32, k32 = Mock(), Mock()
+    u32.GetForegroundWindow.return_value = 0x100
+
+    def write_pid(_hwnd, pid_ref):
+        pid_ref._obj.value = 42
+        return 7
+
+    def write_path(_handle, _flags, buf, size_ref):
+        path = r"C:\Program Files\WindowsApps\WindowsTerminal.exe"
+        buf.value = path
+        size_ref._obj.value = len(path)
+        return 1
+
+    u32.GetWindowThreadProcessId.side_effect = write_pid
+    k32.OpenProcess.return_value = 0x200
+    k32.QueryFullProcessImageNameW.side_effect = write_path
+    monkeypatch.setattr(monitors, "_user32", u32)
+    monkeypatch.setattr(monitors, "_kernel32", k32)
+
+    assert monitors.foreground_process() == "WindowsTerminal.exe"
+    k32.OpenProcess.assert_called_once_with(monitors.PROCESS_QUERY_LIMITED_INFORMATION, False, 42)
+    k32.CloseHandle.assert_called_once_with(0x200)
+
+
+def test_foreground_process_is_none_when_the_program_cannot_be_opened(monkeypatch):
+    from whisperkey.ui import monitors
+
+    monkeypatch.setattr(monitors, "_kernel32", Mock(OpenProcess=Mock(return_value=None)))
+    assert monitors.foreground_process() is None

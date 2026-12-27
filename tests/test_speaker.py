@@ -3,6 +3,7 @@ import os
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -182,3 +183,150 @@ def test_configure_switches_source_and_forces_the_next_press_to_restart(speaker,
     assert sp.speed == 2.0
     sp.toggle()
     start.assert_called_once_with()
+
+
+def _voice(rate=100):
+    return type("V", (), {"config": type("C", (), {"sample_rate": rate})()})()
+
+
+def test_seek_uses_sample_offset_inside_rendered_sentence(speaker, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    sp = speaker.Speaker("voice.onnx", "x.txt")
+    sp._parts = ["first", "second sentence"]
+    sp._audio = [range(100), range(200)]  # 1s + 2s at 100 Hz
+    sp._voice = _voice(100)
+
+    sp.seek((1.0 + 1.0) / 3.0)  # 1s into 3s total = middle of second sentence
+
+    assert sp._idx == 1
+    assert sp._pos == 100
+    assert sp._pos_ratio is None
+
+
+def test_seek_into_unrendered_sentence_keeps_relative_position(speaker, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    sp = speaker.Speaker("voice.onnx", "x.txt")
+    sp._parts = ["aaaaa", "bbbbb"]  # equal length => equal estimated duration
+    sp._audio = [None, None]
+    sp._voice = _voice(100)
+
+    sp.seek(0.75)  # middle of second sentence
+
+    assert sp._idx == 1
+    assert sp._pos == 0
+    assert abs(sp._pos_ratio - 0.5) < 1e-6
+    # progress uses the estimated offset, not the sentence start
+    elapsed, total = sp.progress()
+    expected_total = (5 * speaker.SECONDS_PER_CHAR / 1.5) * 2
+    assert abs(total - expected_total) < 1e-6
+    assert abs(elapsed - total * 0.75) < 1e-6
+
+    # when the real audio arrives, the saved ratio becomes a sample offset
+    audio = list(range(200))
+    with sp._lock:
+        sp._audio[1] = audio
+        if sp._idx == 1 and sp._pos_ratio is not None:
+            sp._pos = int(sp._pos_ratio * len(audio))
+            sp._pos = min(sp._pos, max(0, len(audio) - 1))
+            sp._pos_ratio = None
+    assert sp._pos == 100
+    assert sp._pos_ratio is None
+
+
+def test_switching_voice_keeps_active_reading_rate(speaker, tmp_path, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    source = tmp_path / "answer.txt"
+    source.write_text("Hello there.", encoding="utf-8")
+    voices = {
+        name: SimpleNamespace(config=SimpleNamespace(sample_rate=rate), synthesize=lambda _: [])
+        for name, rate in [("old.onnx", 16_000), ("new.onnx", 22_050)]
+    }
+    sys.modules["piper"].PiperVoice.load.side_effect = voices.__getitem__
+    sp = speaker.Speaker("old.onnx", str(source))
+
+    sp.start()
+    sp.configure(str(source), sp.speed, "new.onnx")
+    assert sp._voice_ready() is voices["new.onnx"]
+    assert sp.rate == 16_000
+    sp.start()
+    assert sp.rate == 22_050
+    assert speaker.sd.OutputStream.call_args.kwargs["samplerate"] == 22_050
+
+
+def test_failed_voice_selection_rejects_path_and_keeps_loaded_voice(speaker, tmp_path):
+    old = SimpleNamespace(config=SimpleNamespace(sample_rate=16_000), synthesize=lambda _: [])
+
+    def load(path):
+        if path == "old.onnx":
+            return old
+        raise FileNotFoundError(path)
+
+    sys.modules["piper"].PiperVoice.load.side_effect = load
+    rejected = []
+    finished = threading.Event()
+    sp = speaker.Speaker(
+        "old.onnx", str(tmp_path / "answer.txt"),
+        on_voice_rejected=lambda *paths: (rejected.append(paths), finished.set()),
+    )
+    assert sp._voice_ready() is old
+    sp.configure(str(sp.source), sp.speed, "missing.onnx")
+    assert finished.wait(3)
+    assert rejected == [("missing.onnx", "old.onnx")]
+    assert sp._voice_ready() is old
+
+
+def test_slow_old_selection_cannot_replace_newer_voice(speaker, tmp_path, monkeypatch):
+    first = Mock()
+    last = Mock()
+    started, release, finished = (threading.Event() for _ in range(3))
+
+    def load(path):
+        if path == "slow.onnx":
+            started.set()
+            if not release.wait(3):
+                raise TimeoutError("test did not release the first selection")
+            return first
+        return last
+
+    first.synthesize.return_value = last.synthesize.return_value = []
+    sys.modules["piper"].PiperVoice.load.side_effect = load
+    sp = speaker.Speaker("initial.onnx", str(tmp_path / "answer.txt"))
+    worker = sp._load_voice_worker
+
+    def load_voice(seq, path, report_error):
+        try:
+            worker(seq, path, report_error)
+        finally:
+            if path == "slow.onnx":
+                finished.set()
+
+    monkeypatch.setattr(sp, "_load_voice_worker", load_voice)
+    sp.configure(str(sp.source), sp.speed, "slow.onnx")
+    try:
+        assert started.wait(3)
+        sp.configure(str(sp.source), sp.speed, "latest.onnx")
+        assert sp._voice_ready() is last
+    finally:
+        release.set()
+    assert finished.wait(3)
+    assert sp._voice_ready() is last
+
+
+def test_seek_during_a_speed_change_keeps_its_place(speaker, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    sp = speaker.Speaker("voice.onnx", "x.txt", speed=1.0)
+    sp._parts = ["first", "second"]
+    sp._audio = [range(1000), range(1000)]
+    sp._voice = _voice(100)
+
+    def render(*_args):
+        sp.seek(0.95)               # the bar is clicked while the new speed is rendered
+        return range(400)
+
+    monkeypatch.setattr(sp, "_render", render)
+    sp.set_speed(2.5)
+
+    # 900 of 1000 old samples must not become an offset into 400 new ones
+    assert sp._idx == 1
+    assert sp._pos == 0
+    assert abs(sp._pos_ratio - 0.9) < 1e-6

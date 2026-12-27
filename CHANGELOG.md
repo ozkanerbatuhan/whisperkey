@@ -10,10 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add a Scoop manifest (`scoop/whisperkey.json`) that installs the released Windows wheel into a private Python 3.12 virtual environment with `whisperkey` and `whisperkey-silent` shims (#110)
+- Add `app_rules` in `config.json`: other `paste_keys`, or copy-only, for single programs (#318)
 - Add a Start with Windows checkbox that uses the per-user Run key (#291)
 - Add Turkish spoken punctuation for colon ("iki nokta"), semicolon ("noktalı virgül") and ellipsis ("üç nokta"), matching longer phrases first (#309)
 - Stop a second copy of the tray app with a named mutex (#290)
 - Keep the last few transcripts in the tray, in memory only (#108)
+- Choose an installed Piper voice in Settings without restarting WhisperKey (#292)
 - Add German, Spanish, French and Portuguese voice commands (#273, #274, #275, #276)
 - Add an optional `max_duration` limit for key-started dictation; `0` keeps recordings unlimited (#240)
 - Test Windows clipboard text round trips on GitHub-hosted runners (#63)
@@ -26,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add opt-in spoken punctuation for English and Turkish dictation (#212)
 - Split exported subtitles using word timestamps (#210)
 - Write timed SRT and WebVTT subtitles from file transcriptions (#207)
+- Translate recorded audio to English with `--transcribe --translate` (#107)
 - Edit the initial prompt and word replacements in Settings (#202)
 - Show first-run Whisper model download progress in the overlay and console (#197)
 - Detect microphones connected after WhisperKey starts (#187)
@@ -49,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Seek to the middle of a sentence in read aloud, not only to its start (#6)
 - Return the tray tooltip, icon colour and panel status to "ready" after a timed message, also with the overlay off (#287)
 - Mark the current language in the tray's Language menu when it is not one of the short list (#316)
 - Read Markdown container labels and titles without speaking their colon markers (#315)
