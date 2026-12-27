@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Show the current language in the tray Language menu even when it is outside the 16-entry short list (#316)
 - Read Markdown container labels and titles without speaking their colon markers (#315)
 
 - Drop more trailing multilingual Whisper outros and recognize Chinese/Japanese sentence boundaries (#289)

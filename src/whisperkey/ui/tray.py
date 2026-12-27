@@ -51,16 +51,7 @@ class Tray:
                      default=True, visible=False),
             MenuItem(lambda _: self.app.status_line(), None, enabled=False),
             Menu.SEPARATOR,
-            MenuItem("Language", Menu(*[
-                MenuItem(
-                    label,
-                    # the code is bound by the outer lambda, not the loop
-                    (lambda c: lambda _i, _it: self.app.set_language(c))(code),  # noqa: B023
-                    checked=(lambda c: lambda _it: self.app.cfg.language == c)(code),  # noqa: B023
-                    radio=True,
-                )
-                for code, label in LANGS
-            ])),
+            MenuItem("Language", Menu(self._language_items)),
             MenuItem(
                 "Keep the model in memory",
                 lambda _i, _it: self.app.toggle_keep_warm(),
@@ -78,6 +69,22 @@ class Tray:
             MenuItem("Settings", lambda _i, _it: self.app.open_settings()),
             MenuItem("Quit", lambda _i, _it: self.app.quit()),
         )
+
+    def _language_items(self):
+        # Rebuilt whenever the menu opens so a language chosen in Settings
+        # outside the short list shows up and stays checked without a restart.
+        items = list(LANGS)
+        current = self.app.cfg.language
+        if current and current not in {code for code, _ in items}:
+            items.append((current, current.upper()))
+        for code, label in items:
+            yield MenuItem(
+                label,
+                # the code is bound by the outer lambda, not the loop
+                (lambda c: lambda _i, _it: self.app.set_language(c))(code),
+                checked=(lambda c: lambda _it: self.app.cfg.language == c)(code),
+                radio=True,
+            )
 
     def _recent_items(self):
         # Rebuilt whenever the menu opens. The callable is what pystray

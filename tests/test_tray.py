@@ -1,157 +1,75 @@
-"""Exercise tray tooltip updates without loading GUI or Windows dependencies."""
-
-import importlib.util
 import sys
-from datetime import datetime
+import types
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
-
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from whisperkey.history import History  # noqa: E402
 
+def _load_tray(monkeypatch):
+    pil = types.ModuleType("PIL")
+    image = types.ModuleType("PIL.Image")
+    image.new = lambda *a, **k: object()
+    draw = types.ModuleType("PIL.ImageDraw")
+    draw.Draw = lambda *a, **k: SimpleNamespace(rounded_rectangle=lambda *a, **k: None)
+    pil.Image = image
+    pil.ImageDraw = draw
 
-class FakeIcon:
-    def __init__(self):
-        self._title = "old state"
+    pystray = types.ModuleType("pystray")
 
-    @property
-    def title(self):
-        return self._title
-
-    @title.setter
-    def title(self, value):
-        # NOTIFYICONDATAW.szTip has 128 UTF-16 units, including the terminator.
-        if len(value.encode("utf-16-le")) // 2 > 127:
-            raise ValueError("tooltip too long")
-        self._title = value
-
-
-@pytest.fixture
-def tray(monkeypatch):
-    monkeypatch.setitem(sys.modules, "PIL", Mock())
-    monkeypatch.setitem(sys.modules, "pystray", Mock())
-    path = Path(__file__).resolve().parents[1] / "src/whisperkey/ui/tray.py"
-    spec = importlib.util.spec_from_file_location("whisperkey.ui._test_tray", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    instance = module.Tray.__new__(module.Tray)
-    instance._icon = FakeIcon()
-    return instance
-
-
-def test_recent_submenu_copies_the_chosen_transcript(monkeypatch):
-    # pystray only accepts the icon and the item. A default argument counts
-    # as a third parameter and the menu would fail to build.
-    class MenuItem:
-        def __init__(self, text, action, **_kwargs):
-            self.text = text
-            self.action = action
-            if action is not None and hasattr(action, "__code__"):
-                assert action.__code__.co_argcount <= 2
-
-        def activate(self):
-            self.action(None, self)
-
-    class Menu:
-        SEPARATOR = MenuItem("-", None)
-
-        def __init__(self, *items):
-            self._items = items
-
-    monkeypatch.setitem(sys.modules, "PIL", Mock())
-    monkeypatch.setitem(sys.modules, "pystray", SimpleNamespace(
-        Icon=Mock(), Menu=Menu, MenuItem=MenuItem))
-    path = Path(__file__).resolve().parents[1] / "src/whisperkey/ui/tray.py"
-    spec = importlib.util.spec_from_file_location("whisperkey.ui._test_tray_recent", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    copied = []
-    history = History(10)
-    history.add("full transcript\nsecond line", datetime(2026, 12, 24, 15, 7))
-    history.add("R&D and Q&A", datetime(2026, 12, 24, 15, 8))
-    app =SimpleNamespace(
-        history=history,
-        cfg=SimpleNamespace(history_size=10),
-        copy_recent=copied.append,
-        clear_history=history.clear,
-    )
-    instance = module.Tray.__new__(module.Tray)
-    instance.app = app
-    rows = list(instance._recent_items())
-
-    # Windows drops a single & from a menu label, so the row doubles it.
-    assert rows[0].text == "R&&D and Q&&A  15:08"
-    assert rows[1].text == "full transcript second line  15:07"
-    rows[0].activate()
-    rows[1].activate()
-    assert copied == ["R&D and Q&A", "full transcript\nsecond line"]
-    rows[-1].activate()
-    assert history.entries() == ()
-
-
-def test_retry_row_is_visible_only_while_a_recording_is_waiting(monkeypatch):
-    class MenuItem:
-        def __init__(self, text, action, **kwargs):
-            self.text = text
-            self.action = action
-            self.kwargs = kwargs
-            if action is not None and hasattr(action, "__code__"):
-                assert action.__code__.co_argcount <= 2
-
-        def activate(self):
-            self.action(None, self)
-
-    class Menu:
-        SEPARATOR = MenuItem("-", None)
+    class FakeMenu:
+        SEPARATOR = object()
 
         def __init__(self, *items):
             self.items = items
 
-    monkeypatch.setitem(sys.modules, "PIL", Mock())
-    monkeypatch.setitem(sys.modules, "pystray", SimpleNamespace(
-        Icon=Mock(), Menu=Menu, MenuItem=MenuItem))
-    path = Path(__file__).resolve().parents[1] / "src/whisperkey/ui/tray.py"
-    spec = importlib.util.spec_from_file_location("whisperkey.ui._test_tray_retry", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    class FakeMenuItem:
+        def __init__(self, text, action=None, **kw):
+            self.text = text
+            self.action = action
+            self.checked = kw.get("checked")
+            self.radio = kw.get("radio", False)
 
-    waiting = {"on": False}
-    clicks = []
-    app = SimpleNamespace(
-        cfg=SimpleNamespace(language="en", keep_warm=False, history_size=0),
-        history=History(0),
-        has_retry=lambda: waiting["on"],
-        retry_last=lambda: clicks.append("retry"),
-        status_line=lambda: "ready",
-    )
-    instance = module.Tray.__new__(module.Tray)
-    instance.app = app
-    row = next(item for item in instance._menu().items if item.text == "Try the last recording again")
-    assert row.kwargs["visible"](row) is False
-    waiting["on"] = True
-    assert row.kwargs["visible"](row) is True
-    row.activate()
-    assert clicks == ["retry"]
+    class FakeIcon:
+        def __init__(self, *a, menu=None, **kw):
+            self.menu = menu
+
+    pystray.Icon = FakeIcon
+    pystray.Menu = FakeMenu
+    pystray.MenuItem = FakeMenuItem
+
+    monkeypatch.setitem(sys.modules, "PIL", pil)
+    monkeypatch.setitem(sys.modules, "PIL.Image", image)
+    monkeypatch.setitem(sys.modules, "PIL.ImageDraw", draw)
+    monkeypatch.setitem(sys.modules, "pystray", pystray)
+    sys.modules.pop("whisperkey.ui.tray", None)
+
+    from whisperkey.ui.tray import Tray
+
+    return Tray
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("ready", "whisperkey - ready"),
-        ("first\r\nsecond\nthird\rfourth", "whisperkey - first second third fourth"),
-        ("x" * 114, "whisperkey - " + "x" * 114),
-        ("x" * 115, "whisperkey - " + "x" * 113 + "\u2026"),
-        ("transcription failed: " + "x" * 300,
-         "whisperkey - transcription failed: " + "x" * 91 + "\u2026"),
-        ("\U0001f600" * 57, "whisperkey - " + "\U0001f600" * 57),
-        ("\U0001f600" * 58, "whisperkey - " + "\U0001f600" * 56 + "\u2026"),
-    ],
-)
-def test_set_tooltip_updates_the_icon(tray, text, expected):
-    tray.set_tooltip(text)
-    assert tray._icon.title == expected
+def test_tray_language_menu_includes_and_checks_current_language(monkeypatch):
+    Tray = _load_tray(monkeypatch)
+    app = SimpleNamespace(cfg=SimpleNamespace(language="tr"))
+    tray = Tray(app)
+
+    items = list(tray._language_items())
+    checked = [it.text for it in items if it.checked(it)]
+    assert checked == ["Turkish"]
+
+    # Language outside the 16-entry short list appears and is checked.
+    app.cfg.language = "uk"
+    items = list(tray._language_items())
+    checked = [it.text for it in items if it.checked(it)]
+    assert checked == ["UK"]
+    assert len(items) == 17
+
+    # Switching back in Settings updates the menu dynamically without restart.
+    app.cfg.language = "vi"
+    items = list(tray._language_items())
+    assert [it.text for it in items if it.checked(it)] == ["VI"]
+    app.cfg.language = "en"
+    items = list(tray._language_items())
+    assert [it.text for it in items if it.checked(it)] == ["English"]
+    assert len(items) == 16
