@@ -497,7 +497,7 @@ def _drop_setext_underlines(text: str) -> str:
     return "\n".join(kept)
 
 
-_HEADING = re.compile(r"^\s*#{1,6}\s+(.+?)\s*#*\s*$")
+_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+\S")
 _LABEL = re.compile(r"^\s*(?:[-*+]\s+)?\*\*([^*\n]{1,48}?)[:.]?\*\*[:.]?\s*")
 
 
@@ -525,7 +525,8 @@ def chapters(raw: str) -> list[tuple[str, str]]:
         )
         label = _LABEL.match(para)
         if head:
-            out.append([clean(head.group(1)), para.lstrip().partition("\n")[2]])
+            # Clean the full heading line so closing hashes follow the same CommonMark rule.
+            out.append([clean(first), para.lstrip().partition("\n")[2]])
             marked = True
         elif setext:
             out.append([clean(lines[0]), "\n".join(lines[2:])])
