@@ -13,6 +13,86 @@ from whisperkey import __main__ as cli
 from whisperkey import engine as engine_mod
 
 
+def test_speak_writes_cleaned_sentences_with_configured_voice(monkeypatch, tmp_path):
+    source = tmp_path / "notes.md"
+    source.write_text("Hello **there**. Next sentence!", encoding="utf-8")
+    voice_path = tmp_path / "voice.onnx"
+    voice_path.touch()
+    output = tmp_path / "notes.wav"
+    calls = []
+    pcm = struct.pack("=h", 140)
+
+    def synthesize(part, *, syn_config):
+        calls.append((part, syn_config.length_scale))
+        yield SimpleNamespace(audio_int16_array=SimpleNamespace(tobytes=lambda: pcm))
+
+    def load(path):
+        assert Path(path) == voice_path
+        return SimpleNamespace(config=SimpleNamespace(sample_rate=16_000), synthesize=synthesize)
+
+    monkeypatch.setitem(sys.modules, "piper", SimpleNamespace(
+        PiperVoice=SimpleNamespace(load=load), SynthesisConfig=SimpleNamespace
+    ))
+    monkeypatch.setattr(cli.Config, "load", classmethod(
+        lambda cls: cls(tts_voice=str(voice_path), tts_speed=2.0)
+    ))
+
+    args = ["--speak", str(source), "--output", str(output)]
+    assert cli.main(args) == 0
+    assert calls == [("Hello there.", 0.5), ("Next sentence!", 0.5)]
+    with wave.open(str(output), "rb") as wav:
+        assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, 16_000)
+        samples = wav.readframes(wav.getnframes())
+    sample = struct.pack("<h", 140)
+    assert samples == sample + bytes(960 * 2) + sample
+    before = output.read_bytes()
+    assert cli.main(args) == 1
+    assert output.read_bytes() == before
+
+
+def test_speak_keeps_previous_file_when_synthesis_fails(monkeypatch, tmp_path):
+    source = tmp_path / "notes.md"
+    source.write_text("Hello there.", encoding="utf-8")
+    output = tmp_path / "notes.wav"
+    output.write_bytes(b"previous")
+    voice_path = tmp_path / "voice.onnx"
+    voice_path.touch()
+
+    def fail(text, *, syn_config):
+        raise RuntimeError("synthesis failed")
+
+    voice = SimpleNamespace(config=SimpleNamespace(sample_rate=16_000), synthesize=fail)
+    monkeypatch.setitem(sys.modules, "piper", SimpleNamespace(
+        PiperVoice=SimpleNamespace(load=lambda path: voice), SynthesisConfig=SimpleNamespace
+    ))
+    monkeypatch.setattr(cli.Config, "load", classmethod(
+        lambda cls: cls(tts_voice=str(voice_path))
+    ))
+
+    assert cli.main(["--speak", str(source), "--output", str(output), "--force"]) == 1
+    assert output.read_bytes() == b"previous"
+    assert set(tmp_path.iterdir()) == {source, output, voice_path}
+
+
+@pytest.mark.parametrize(("content", "message"), [
+    (None, "input file not found"),
+    ("\n", "nothing to read"),
+    ("Hello.", "Piper voice not found"),
+])
+def test_speak_reports_invalid_inputs(monkeypatch, tmp_path, capsys, content, message):
+    source = tmp_path / "notes.md"
+    output = tmp_path / "notes.wav"
+    if content is not None:
+        source.write_text(content, encoding="utf-8")
+    monkeypatch.setattr(cli.Config, "load", classmethod(
+        lambda cls: cls(tts_voice=str(tmp_path / "missing.onnx"))
+    ))
+
+    assert cli.main(["--speak", str(source), "--output", str(output)]) == 1
+    assert message in capsys.readouterr().err
+    assert not output.exists()
+
+
 class FakeEngine:
     def __init__(self, cfg):
         print("[whisperkey] model ready: fake")

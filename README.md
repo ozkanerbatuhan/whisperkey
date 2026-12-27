@@ -369,6 +369,8 @@ whisperkey.bat --warmup           download and load the model
 whisperkey.bat --selftest a.wav   transcribe a file (no GUI, no microphone)
 transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
                                   line per file, the model loads once
+whisperkey.bat --speak notes.md --output notes.wav
+                                  render text or markdown to a WAV file
 ```
 
 `transcribe.bat` (or `whisperkey --transcribe`) takes `--language xx` and prints
@@ -385,6 +387,21 @@ cleanup, splitting at sentence endings, pauses, and length limits. Segments
 without word timestamps keep their original boundaries. An existing subtitle
 file produces an error for that recording unless you pass `--force`. The rest
 of the batch continues.
+
+To render a text or Markdown file straight to a WAV file without starting the
+tray app or opening an audio device, run:
+
+```bash
+python -m whisperkey --speak notes.md --output notes.wav
+```
+
+It uses `tts_voice` (relative to the data folder, or absolute with `~`
+expanded) and `tts_speed` (clamped to 0.8–2.5) from `config.json`, applies the
+same Markdown cleanup and sentence splitting as read-aloud, and writes a mono
+16-bit PCM WAV file using the voice's sample rate. It requires `piper-tts` and
+a local voice file (nothing is downloaded automatically). An existing output
+file is left untouched unless you pass `--force`, and `--output` cannot
+overwrite the input file.
 
 Installed as a package (`pip install -e .`), the same commands are available as
 `whisperkey`, `whisperkey --devices`, and so on.
