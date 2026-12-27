@@ -525,10 +525,14 @@ class App:
         self._show(label, T.LIVE)
 
     def _start(self, voice: bool = False) -> None:
+        reading = self.speaker is not None and self.speaker.state != "idle"
         if self.speaker is not None and self.speaker.state == "playing":
             self.speaker.pause()          # do not talk over the dictation
         try:
-            self.recorder.start()
+            if reading:
+                self.recorder.start(allow_refresh=False)
+            else:
+                self.recorder.start()
         except MicError as exc:
             self._mic_failed_at = time.monotonic()
             self.machine.cancel()

@@ -86,8 +86,9 @@ class Listener:
         self._mic: queue.Queue = queue.Queue(maxsize=500)
         self._far: deque = deque()              # 16 kHz int16 samples from the speaker
         self._far_lock = threading.Lock()
-        self._stream = None
         self._running = False
+        self._generation = 0
+        self._lifecycle_lock = threading.Lock()
         self._recent: deque = deque(maxlen=6)   # (time, free final text)
         self._peak_rms = 0.0
         self._level_at = 0.0
@@ -118,13 +119,22 @@ class Listener:
     # ------------------------------------------------------------ run
 
     def start(self) -> None:
-        if self._running:
-            return
-        self._running = True
-        threading.Thread(target=self._run, daemon=True).start()
+        with self._lifecycle_lock:
+            if self._running:
+                return
+            self._generation += 1
+            gen = self._generation
+            self._running = True
+        threading.Thread(target=self._run, args=(gen,), daemon=True).start()
 
     def stop(self) -> None:
-        self._running = False
+        with self._lifecycle_lock:
+            self._generation += 1
+            self._running = False
+        try:
+            self._mic.put_nowait(None)
+        except queue.Full:
+            pass
 
     def _callback(self, indata, frames, _time, _status) -> None:
         try:
@@ -132,22 +142,34 @@ class Listener:
         except queue.Full:
             pass                                # recognizer fell behind; drop
 
-    def _fail(self, message: str, exc: BaseException) -> None:
+    def _fail(self, message: str, exc: BaseException, *, gen: int | None = None) -> None:
         # the thread ends here; the app is told, so it can show it and let the
         # user switch voice commands off and on again. A listener that was
         # stopped on purpose has nothing to report.
-        if not self._running:
-            return
+        with self._lifecycle_lock:
+            if not self._running or (gen is not None and self._generation != gen):
+                return
+            self._generation += 1
+            self._running = False
+        try:
+            self._mic.put_nowait(None)
+        except queue.Full:
+            pass
         print(f"[warning] voice commands off - {message}: {exc}")
-        self._running = False
         self.on_command("voice_error", message)
 
-    def _run(self) -> None:
+    def _run(self, gen: int | None = None) -> None:
+        if gen is None:
+            gen = self._generation
+
+        def still_running() -> bool:
+            return self._running and self._generation == gen
+
         try:
             from livekit import rtc
             from vosk import KaldiRecognizer, Model, SetLogLevel
         except ImportError as exc:
-            self._fail("voice packages not installed", exc)
+            self._fail("voice packages not installed", exc, gen=gen)
             return
 
         SetLogLevel(-1)
@@ -155,7 +177,10 @@ class Listener:
             model = Model(self.model_path)
         except Exception as exc:
             missing = not os.path.isdir(self.model_path)
-            self._fail("voice model not found" if missing else "voice model failed to load", exc)
+            self._fail("voice model not found" if missing else "voice model failed to load",
+                       exc, gen=gen)
+            return
+        if not still_running():
             return
         free = KaldiRecognizer(model, RATE)
         active_grammar = None
@@ -163,98 +188,113 @@ class Listener:
         # quieter than one said into the microphone
         apm = rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True,
                                         noise_suppression=True, auto_gain_control=True)
+        owner = object()
         try:
-            self._stream = streams.start(
-                sd.InputStream, samplerate=RATE, channels=1, dtype="int16",
-                blocksize=FRAME, device=self.device, callback=self._callback,
+            stream = streams.start_pausable(
+                owner,
+                sd.InputStream,
+                is_running=still_running,
+                on_reopen_error=lambda exc: self._fail("microphone did not open", exc, gen=gen),
+                samplerate=RATE,
+                channels=1,
+                dtype="int16",
+                blocksize=FRAME,
+                device=self.device,
+                callback=self._callback,
             )
         except Exception as exc:
-            self._fail("microphone did not open", exc)
+            self._fail("microphone did not open", exc, gen=gen)
+            return
+        if stream is None:
             return
         print("[whisperkey] voice commands on")
 
-        batch: list[bytes] = []
-        while self._running:
-            try:
-                captured_at, mic = self._mic.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            if len(mic) != FRAME:
-                continue
-            far = rtc.AudioFrame(self._far_frame().tobytes(), RATE, 1, FRAME)
-            apm.process_reverse_stream(far)
-            frame = rtc.AudioFrame(mic.tobytes(), RATE, 1, FRAME)
-            apm.process_stream(frame)
-            clean = bytes(frame.data.cast("B"))
-            pcm = np.frombuffer(clean, np.int16)
-            rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
-            self._peak_rms = max(self._peak_rms, rms)
-            self._track_speech(rms, captured_at)
-            self._ring.append(pcm)
-            if self._capture is not None:
-                self._capture.append(pcm)
-                self._capture_tick()
-            batch.append(clean)
-            if len(batch) < CHUNK:
-                continue
-            chunk, batch = b"".join(batch), []
-
-            # Settings can change the phrases without a state transition.
-            grammar = commands.grammar(self.state)
-            if grammar != active_grammar:
-                gram = KaldiRecognizer(model, RATE, json.dumps(grammar, ensure_ascii=False))
-                gram.SetWords(True)
-                active_grammar = grammar
-
-            free_final = free.AcceptWaveform(chunk)
-            if free_final:
-                text = json.loads(free.Result()).get("text", "")
-                if text:
-                    self._recent.append((time.monotonic(), text))
-                    if DEBUG:
-                        print(f"[voice] heard: {text!r}")
-                    if commands.sounds_like_wake(text):
-                        self._log("heard", text)
-                    self._transcribe(text)
-                self._partial = ""
-            else:
-                # words still coming = still talking, even if quietly
-                partial = json.loads(free.PartialResult()).get("partial", "")
-                if partial != self._partial:
-                    self._partial = partial
-                    if partial:
-                        self.last_speech = time.monotonic()
-            if gram.AcceptWaveform(chunk):
-                result = json.loads(gram.Result())
-                text = result.get("text", "")
-                if self._capture is not None:
-                    pass                        # the second stage is already listening
-                elif (self.command_model and self.state != "dictating"
-                        and commands.addresses_me(text)):
-                    # "<name> ...": hand the sentence to Whisper (second stage)
-                    self._start_capture(result)
-                elif (text in commands.phrases(self.state)
-                      and (commands.phrases(self.state)[text] != "dictate"
-                           or not self._blocked(text, self.state))):
-                    # the grammar recognizer finishes first; give the free one a
-                    # moment to finish the same words before judging
-                    self._pending = (time.monotonic(), result)
-                    self._attention(result)
-            if self._capture_done is not None:
-                self._second_stage(*self._capture_done, free)
-                self._capture_done = None
-            if self._pending and (free_final or time.monotonic() - self._pending[0] > 0.8):
-                result, self._pending = self._pending[1], None
-                self._decide(result, free)
-            if DEBUG and time.monotonic() - self._level_at > 5:
-                self._level_at = time.monotonic()
-                print(f"[voice] mic peak rms={self._peak_rms:.0f} noise={self._noise_estimator.noise:.0f}")
-                self._peak_rms = 0.0
-
         try:
-            streams.close(self._stream)
-        except Exception:
-            pass
+            batch: list[bytes] = []
+            while still_running():
+                try:
+                    item = self._mic.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                if item is None:
+                    continue
+                captured_at, mic = item
+                if len(mic) != FRAME:
+                    continue
+                far = rtc.AudioFrame(self._far_frame().tobytes(), RATE, 1, FRAME)
+                apm.process_reverse_stream(far)
+                frame = rtc.AudioFrame(mic.tobytes(), RATE, 1, FRAME)
+                apm.process_stream(frame)
+                clean = bytes(frame.data.cast("B"))
+                pcm = np.frombuffer(clean, np.int16)
+                rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2)))
+                self._peak_rms = max(self._peak_rms, rms)
+                self._track_speech(rms, captured_at)
+                self._ring.append(pcm)
+                if self._capture is not None:
+                    self._capture.append(pcm)
+                    self._capture_tick()
+                batch.append(clean)
+                if len(batch) < CHUNK:
+                    continue
+                chunk, batch = b"".join(batch), []
+
+                # Settings can change the phrases without a state transition.
+                grammar = commands.grammar(self.state)
+                if grammar != active_grammar:
+                    gram = KaldiRecognizer(model, RATE, json.dumps(grammar, ensure_ascii=False))
+                    gram.SetWords(True)
+                    active_grammar = grammar
+
+                free_final = free.AcceptWaveform(chunk)
+                if free_final:
+                    text = json.loads(free.Result()).get("text", "")
+                    if text:
+                        self._recent.append((time.monotonic(), text))
+                        if DEBUG:
+                            print(f"[voice] heard: {text!r}")
+                        if commands.sounds_like_wake(text):
+                            self._log("heard", text)
+                        self._transcribe(text)
+                    self._partial = ""
+                else:
+                    # words still coming = still talking, even if quietly
+                    partial = json.loads(free.PartialResult()).get("partial", "")
+                    if partial != self._partial:
+                        self._partial = partial
+                        if partial:
+                            self.last_speech = time.monotonic()
+                if gram.AcceptWaveform(chunk):
+                    result = json.loads(gram.Result())
+                    text = result.get("text", "")
+                    if self._capture is not None:
+                        pass                        # the second stage is already listening
+                    elif (self.command_model and self.state != "dictating"
+                            and commands.addresses_me(text)):
+                        # "<name> ...": hand the sentence to Whisper (second stage)
+                        self._start_capture(result)
+                    elif (text in commands.phrases(self.state)
+                          and (commands.phrases(self.state)[text] != "dictate"
+                               or not self._blocked(text, self.state))):
+                        # the grammar recognizer finishes first; give the free one a
+                        # moment to finish the same words before judging
+                        self._pending = (time.monotonic(), result)
+                        self._attention(result)
+                if self._capture_done is not None:
+                    self._second_stage(*self._capture_done, free)
+                    self._capture_done = None
+                if self._pending and (free_final or time.monotonic() - self._pending[0] > 0.8):
+                    result, self._pending = self._pending[1], None
+                    self._decide(result, free)
+                if DEBUG and time.monotonic() - self._level_at > 5:
+                    self._level_at = time.monotonic()
+                    print(f"[voice] mic peak rms={self._peak_rms:.0f} noise={self._noise_estimator.noise:.0f}")
+                    self._peak_rms = 0.0
+        finally:
+            try:
+                streams.close_pausable(owner)
+            except Exception:
+                pass
 
     def begin_dictation(self, started_at: float) -> None:
         with self._speech_lock:
