@@ -235,12 +235,24 @@ def main(argv: list[str] | None = None) -> int:
         return _transcribe(args.files, args.language, cfg, raw=args.raw,
                            fmt=args.format, force=args.force)
 
+    # Commands above stay usable while a copy is already in the tray.
+    # The engine child is a separate target and does not call this.
+    from .single_instance import acquire
+
+    holder = acquire()
+    if holder is None:
+        print("whisperkey is already running in the tray.", file=sys.stderr)
+        return 1
+
     from .app import App
     from .hotkeys import conflicts
 
     for message in conflicts(cfg):
         print(f"Warning: {message}", file=sys.stderr)
-    App(cfg).run()
+    app = App(cfg)
+    # Keep the mutex handle reachable until the process exits.
+    app._instance_lock = holder
+    app.run()
     return 0
 
 

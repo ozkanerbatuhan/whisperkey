@@ -56,7 +56,7 @@ from the microphone by an echo canceller.
   few dictations again. That list is never written to disk and is lost on
   exit. Set `history_size` to 0 to turn it off.
 - **Everything is rebindable.** Click a shortcut field, press the key you want.
-- **Small enough to read.** ~3,400 lines of Python, no framework.
+- **Small enough to read.** about 7,000 lines of Python, no framework.
 
 ## Install
 
@@ -172,8 +172,10 @@ Off by default. Give it a key and a file, and that key reads the file aloud:
   (`**Result:** ...`) become chapters, drawn as separate segments like the
   chapters of a video; the current one's title is on the bar. Text without
   either is split per paragraph.
-- **What is read.** Code blocks, tables, links and markup are dropped; the
-  rest is read sentence by sentence.
+- **What is read.** Code blocks, links and markup are dropped. Short tables
+  (up to 4 columns and 1–6 rows, with a header and a delimiter row) are read
+  aloud row by row as "column value" pairs; larger tables and lines that only
+  resemble one are dropped. The rest is read sentence by sentence.
 - **Fresh text wins.** If the file changed since the last reading, the next
   tap starts the new text from the top. Starting a dictation pauses the
   reading.
@@ -403,7 +405,7 @@ Worth knowing:
 | `language` | `auto` or any Whisper language code. |
 | `language_cycle` | what the language key steps through, e.g. `["auto", "en", "de"]`. |
 | `initial_prompt` | shows the model the speaking style to expect. It measurably improves how English technical terms are spelled inside another language. Put your own vocabulary here. |
-| `spoken_punctuation` | Set to `true` in `config.json` to convert commands at a pause (punctuation) or the end of dictation, before vocabulary replacements. Off by default. English: “comma”, “period” or “full stop”, “question mark”, “new line”, “new paragraph”. Turkish: “virgül”, “nokta”, “soru işareti”, “yeni satır”, “yeni paragraf”. Vietnamese: “dấu phẩy”, “dấu chấm”, “dấu chấm hỏi”, “xuống dòng”, “xuống đoạn”. For example, “Hello, comma. Next” becomes “Hello, Next”. Direct console delivery flattens line breaks to spaces. For terminal windows that execute pasted newlines, use copy-only mode and review before pasting. |
+| `spoken_punctuation` | Set to `true` in `config.json` to convert commands at a pause (punctuation) or the end of dictation, before vocabulary replacements. Off by default. English: “comma”, “period” or “full stop”, “question mark”, “exclamation mark” or “exclamation point”, “colon”, “semicolon”, “new line”, “new paragraph”. Turkish: “virgül”, “nokta”, “iki nokta”, “noktalı virgül”, “üç nokta”, “soru işareti”, “yeni satır”, “yeni paragraf”. Vietnamese: “dấu phẩy”, “dấu chấm”, “dấu chấm hỏi”, “xuống dòng”, “xuống đoạn”. For example, “Hello, comma. Next” becomes “Hello, Next”. Direct console delivery flattens line breaks to spaces. For terminal windows that execute pasted newlines, use copy-only mode and review before pasting. |
 | `replacements` | In Settings → Vocabulary, map heard phrases to their preferred spelling, e.g. `get hub` → `GitHub`. Matches whole words without regard to case before copying or pasting. The longest match wins and replacements are applied once. Default `{}` leaves dictation unchanged. |
 | `idle_unload_sec` | how long the engine may sit idle before it is killed. `0` = never. |
 | `max_duration` | Maximum recording time in seconds for key-started dictation (hold or tap), even with voice commands off. Set it in `config.json`, e.g. `300` for five minutes. Default `0` means unlimited. At the limit, recording stops and nonempty audio is sent for transcription, even below `min_duration`; release a held key before starting again. Voice-started dictation uses `voice_max_duration` instead. |
@@ -484,7 +486,7 @@ many need no microphone or GPU. Larger open items are in
 | area | examples | needs |
 |---|---|---|
 | **Your language** | voice commands in [German](https://github.com/ozkanerbatuhan/whisperkey/issues/70), [Spanish](https://github.com/ozkanerbatuhan/whisperkey/issues/71), [French](https://github.com/ozkanerbatuhan/whisperkey/issues/72) and [more](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+label%3Alanguage) | a native speaker, no GPU |
-| **Dictation features** | [spoken punctuation](https://github.com/ozkanerbatuhan/whisperkey/issues/106), [translate mode](https://github.com/ozkanerbatuhan/whisperkey/issues/107), [history](https://github.com/ozkanerbatuhan/whisperkey/issues/108), [transcribing while you speak](https://github.com/ozkanerbatuhan/whisperkey/issues/196) | Python |
+| **Dictation features** | [translate mode](https://github.com/ozkanerbatuhan/whisperkey/issues/107), [transcribing while you speak](https://github.com/ozkanerbatuhan/whisperkey/issues/196) | Python |
 | **Packaging** | [a standalone .exe](https://github.com/ozkanerbatuhan/whisperkey/issues/109), [Scoop and winget](https://github.com/ozkanerbatuhan/whisperkey/issues/110) | Windows |
 | **Other platforms** | [macOS](https://github.com/ozkanerbatuhan/whisperkey/issues/81), [Linux](https://github.com/ozkanerbatuhan/whisperkey/issues/82), [the platform layer first](https://github.com/ozkanerbatuhan/whisperkey/issues/80) | a Mac or a Linux desktop |
 | **Read aloud** | [Kokoro voices](https://github.com/ozkanerbatuhan/whisperkey/issues/111), Markdown cleanup [bugs](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+%22Read+aloud%22) | Python, no GPU |

@@ -97,6 +97,12 @@ def _drop_indented_code(text: str) -> str:
 
 _QUOTE_PREFIX = re.compile(r"^[ \t]*(?:>[ \t]*)+")
 _ALERT = re.compile(r"\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*", re.I)
+_CONTAINER = re.compile(
+    r"^ {0,3}:{3,}[ \t]*(note|tip|info|warning|danger|caution|important)"
+    r"(?:[ \t]+([^\n]*?))?[ \t]*$",
+    re.I | re.M,
+)
+_CONTAINER_END = re.compile(r"^ {0,3}:{3,}[ \t]*(?:\n|$)", re.M)
 
 
 def _strip_quotes(text: str) -> str:
@@ -228,8 +234,16 @@ _FRONT_MATTER = re.compile(
 )
 
 
+# +++ is not a horizontal rule, so multiline values need no TOML parsing or key check.
+_TOML_FRONT_MATTER = re.compile(
+    r"\A\+\+\+[ \t]*\r?\n(?:[^\r\n]*\r?\n)*?\+\+\+[ \t]*(?:\r?\n|\Z)"
+)
+
+
 def _drop_front_matter(text: str) -> str:
-    """Remove a leading YAML front matter block, leaving other --- lines untouched."""
+    """Remove leading YAML or TOML front matter, leaving other fences untouched."""
+    if text.startswith("+++"):
+        return _TOML_FRONT_MATTER.sub("", text, count=1)
     return _FRONT_MATTER.sub("", text, count=1)
 
 
@@ -245,6 +259,10 @@ def _clean_markup(text: str) -> str:
     text = re.sub(r"(</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?)\n[ \t]*>", r"\1>", text)
     # Expose quoted table rows before table detection, while alert markers are literal.
     text = _strip_quotes(text)
+    text = _CONTAINER_END.sub("", text)
+    text = _CONTAINER.sub(
+        lambda match: match[1].capitalize() + ":" + (f" {match[2]}" if match[2] else ""), text,
+    )
     text = _read_tables(text)
     # Strip closing hashes before inline markup or entities can expose literal hashes.
     # Keep the opener until list cleanup so heading text cannot become another block.
@@ -280,12 +298,16 @@ def _clean_markup(text: str) -> str:
         text,
     )
     text = html.unescape(text).replace("\xa0", " ")
+    # Obsidian comments (may span lines; an unmatched "%%" like "100%% sure" stays).
+    text = re.sub(r"%%.*?%%", "", text, flags=re.S)
     # Images before links: the link rule would leave the leading "!" behind.
     # The destination may hold one level of balanced parentheses, as in Wikipedia URLs.
     destination = r"(?:[^()]|\([^()]*\))"
     text = re.sub(r"!\[([^\]]*)\]\(" + destination + r"*\)", r"\1", text)
     # A link needs a destination; an image may have an empty one, as before.
     text = re.sub(r"\[([^\]]+)\]\(" + destination + r"+\)", r"\1", text)
+    # Obsidian embeds before wikilinks: the wikilink rule would leave the leading "!".
+    text = re.sub(r"!\[\[[^\]]+\]\]", "", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     # Leave trailing punctuation, and a closing bracket the address did not open.
@@ -372,12 +394,37 @@ def _clean_markup(text: str) -> str:
 _ABBREVIATIONS = {
     "e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn.",
     "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
-    "doç.", "bkz.", "yy.", "sn.",
+    "doç.", "bkz.", "yy.", "sn.", "usw.",
+    "ph.d.", "mt.", "lt.", "capt.", "sra.", "mme.",
 }
 # Like "no.", these also end ordinary sentences, so they only count before a number.
-_NUMBER_ABBREVIATIONS = {"p.", "pp.", "vol.", "ch.", "sec."}
+_NUMBER_ABBREVIATIONS = {
+    "p.", "pp.", "vol.", "ch.", "sec.",
+    "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
+}
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
+_OPENERS = "([\"'“‘"
+# Treat each German pair as one token without making a lone "d." or "h." an abbreviation.
+_SENTENCE_TOKEN = re.compile(
+    rf"(?P<spaced>[{re.escape(_OPENERS)}]*(?:z\.\s+b\.|d\.\s+h\.))(?!\w)\S*|\S+", re.I
+)
 _CLOSERS = "\"'”’)]}"
+_DAY_NUMBER = re.compile(r"(?:0?[1-9]|[12][0-9]|3[01])\.")
+_NEXT_WORD = re.compile(r"[^\W\d_]+(?!\w)")
+_MONTHS = frozenset(
+    "januar jänner februar märz april mai juni "
+    "juli august september oktober november dezember "
+    "ocak şubat mart nisan mayıs haziran "
+    "temmuz ağustos eylül ekim kasım aralık".split()
+)
+
+
+def _before_month(text: str) -> bool:
+    if not (match := _NEXT_WORD.match(text)):
+        return False
+    month = match.group().replace("İ", "i")
+    # Fold I both ways so German "MAI" and Turkish "MAYIS" both match.
+    return month.lower() in _MONTHS or month.replace("I", "ı").lower() in _MONTHS
 
 
 def sentences(text: str) -> list[str]:
@@ -388,7 +435,7 @@ def sentences(text: str) -> list[str]:
     # A line break still ends a sentence, even after an abbreviation.
     for line in text.splitlines():
         start = 0
-        for token in re.finditer(r"\S+", line):
+        for token in _SENTENCE_TOKEN.finditer(line):
             word = token.group().rstrip(_CLOSERS)
             if not word or word[-1] not in ".!?:;…":
                 continue
@@ -396,11 +443,13 @@ def sentences(text: str) -> list[str]:
                 if line[token.end():].lstrip()[:1].islower():
                     continue
             elif word.endswith("."):
-                word = word.lstrip("([\"'“‘")
+                word = word.lstrip(_OPENERS)
                 lower = word.lower()
-                before_number = re.match(r"\d", line[token.end():].lstrip())
+                after = line[token.end():].lstrip()
+                before_number = re.match(r"\d", after)
                 if (
-                    lower in _ABBREVIATIONS
+                    token["spaced"]
+                    or lower in _ABBREVIATIONS
                     or (lower == "no." and before_number)
                     # A closing quote or bracket after the full stop ends the reference.
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
@@ -408,7 +457,13 @@ def sentences(text: str) -> list[str]:
                     or (
                         word[:-1].isdigit()
                         and token.group().endswith(".")
-                        and line[token.end():].lstrip()[:1].islower()
+                        and after[:1].islower()
+                    )
+                    # Dates like "3. Oktober" and "29. Ekim'de" keep day and month together.
+                    or (
+                        _DAY_NUMBER.fullmatch(word)
+                        and token.group().endswith(".")
+                        and _before_month(after)
                     )
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
@@ -499,12 +554,31 @@ def chapters(raw: str) -> list[tuple[str, str]]:
 # video outros. Only dropped when they are the whole text or its last sentence.
 _SENTENCE_OUTROS = (
     "untertitel der amara.org-community",
+    "vielen dank fürs zuschauen",
     "sous-titres réalisés par la communauté d'amara.org",
+    "merci d'avoir regardé cette vidéo",
     "gracias por ver el video",
     "subtítulos realizados por la comunidad de amara.org",
+    "sottotitoli creati dalla comunità amara.org",
+    "grazie per la visione",
+    "napisy stworzone przez społeczność amara.org",
+    "dziękuję za oglądanie",
+    "ondertiteld door de amara.org gemeenschap",
     "продолжение следует",
+    "спасибо за просмотр",
+    "ご視聴ありがとうございました",
+    "시청해주셔서 감사합니다",
+    "谢谢观看",
+    "cảm ơn các bạn đã theo dõi",
     "please subscribe", "like and subscribe",
     "don't forget to subscribe", "please subscribe to my channel",
+    # Portuguese. Both Amara lines are in openai/whisper discussion 928
+    # (a Portuguese newscast credit, and the collected "pt" list).
+    # "Obrigado por assistir" is the outro issue 289 checked, the Portuguese
+    # "thanks for watching".
+    "legendas pela comunidade amara.org",
+    "legendas pela comunidade de amara.org",
+    "obrigado por assistir",
 )
 # These markers can also be literal Markdown or parenthetical text.
 _SENTENCE_TAG = re.compile(
@@ -522,7 +596,7 @@ _AUDIO_TAG = re.compile(rf"(?:\[(?:{_SOUND}|blank_audio)\]|\((?:{_SOUND})\))\Z",
 
 
 def _sentence_boundary(prefix: str) -> bool:
-    return not prefix.strip() or prefix.rstrip()[-1] in ".!?…"
+    return not prefix.strip() or prefix.rstrip()[-1] in ".!?…。！？"
 
 
 def drop_hallucinations(text: str) -> str:
@@ -542,10 +616,10 @@ def drop_hallucinations(text: str) -> str:
             changed = True
             continue
         # Length-preserving foldings keep match offsets aligned with the original.
-        turkish = out.replace("İ", "i").replace("I", "ı").lower().rstrip(" .!")
-        english = out.replace("İ", "i").lower().rstrip(" .!")
+        turkish = out.replace("İ", "i").replace("I", "ı").lower().rstrip(" .!。！？")
+        english = out.replace("İ", "i").lower().rstrip(" .!。！？")
         for h in HALLUCINATIONS:
-            h = h.rstrip(" .!")
+            h = h.rstrip(" .!。！？")
             if any(
                 low.endswith(h) and (len(low) == len(h) or not low[-len(h) - 1].isalnum())
                 for low in (turkish, english)

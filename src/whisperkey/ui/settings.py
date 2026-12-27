@@ -216,7 +216,7 @@ class SettingsWindow:
         self._combo("language", "Language", list(LANGUAGE_CHOICES), cfg.language)
         self._check(
             "spoken_punctuation",
-            'Say "comma" or "new line" and the mark is written (English and Turkish for now)',
+            'Say "comma" or "new line" and the mark is written (English, Turkish and Vietnamese)',
             cfg.spoken_punctuation,
         )
 
@@ -301,6 +301,11 @@ class SettingsWindow:
     def _capture_cancel(self) -> None:
         self.app.cancel_key_capture()
 
+    def _validate_hotkey(self, name: str, value: str) -> str | None:
+        if name == "hotkey":
+            return check_hotkey(value, paste_keys=self.vars["paste_keys"].get())
+        return check_hotkey(value)
+
     def _captured(self, field: KeyField, value: str | None) -> None:
         """Arrives through the app's UI queue, not from the hook thread."""
         self._capturing = None
@@ -313,7 +318,8 @@ class SettingsWindow:
             field.apply(None)
             self.note.configure(text="Cancelled", fg=T.INK_DIM)
             return
-        problem = check_hotkey(value)
+        name = "hotkey" if self.keyfields.get("hotkey") is field else ""
+        problem = self._validate_hotkey(name, value)
         if problem:
             field.apply(None)
             self.note.configure(text=problem, fg=T.FAIL)
@@ -344,7 +350,7 @@ class SettingsWindow:
         for name, value in keys.items():
             if not value and self.keyfields[name].optional:
                 continue
-            problem = check_hotkey(value)
+            problem = self._validate_hotkey(name, value)
             if problem:
                 self.note.configure(text=f"{problem}", fg=T.FAIL)
                 return
