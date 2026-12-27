@@ -127,6 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(reading): strip nested blockquote markers (#88)
 - Keep combining marks attached to words in voice commands (#87)
 - Use default settings when config.json contains a non-object value (#84)
+- Drop leading TOML front matter between +++ lines before reading aloud (#313)
 
 ## [0.1.0] - 2026-12-20
 

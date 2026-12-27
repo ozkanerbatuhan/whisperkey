@@ -228,8 +228,16 @@ _FRONT_MATTER = re.compile(
 )
 
 
+# +++ is not a horizontal rule, so multiline values need no TOML parsing or key check.
+_TOML_FRONT_MATTER = re.compile(
+    r"\A\+\+\+[ \t]*\r?\n(?:[^\r\n]*\r?\n)*?\+\+\+[ \t]*(?:\r?\n|\Z)"
+)
+
+
 def _drop_front_matter(text: str) -> str:
-    """Remove a leading YAML front matter block, leaving other --- lines untouched."""
+    """Remove leading YAML or TOML front matter, leaving other fences untouched."""
+    if text.startswith("+++"):
+        return _TOML_FRONT_MATTER.sub("", text, count=1)
     return _FRONT_MATTER.sub("", text, count=1)
 
 

@@ -959,3 +959,35 @@ def test_leading_horizontal_rule_and_non_leading_dashes_keep_text():
     # A later chapter starting with --- must not be stripped as front matter.
     later_chapter = "# One\n\nBody.\n\n---\nkey: val\n---\n\nEnd."
     assert "key:" in " ".join(body for _title, body in chapters(later_chapter))
+
+
+def test_clean_and_chapters_drop_toml_front_matter():
+    raw = '+++\ntitle = "Post"\ndate = 2026-01-01\n+++\n\n# Body\n\nHello.'
+    assert sentences(clean(raw)) == ["Body", "Hello."]
+    assert chapters(raw) == [("Body", "Hello.")]
+    multi = (
+        '+++ \t\r\nsummary = """\r\na\r\nb\r\n"""\r\n'
+        "note = '''\r\nc\r\n'''\r\n+++  \r\n\r\n# Body\r\n\r\nHello."
+    )
+    assert sentences(clean(multi)) == ["Body", "Hello."]
+    assert chapters(multi) == [("Body", "Hello.")]
+    assert clean("+++\n+++\n\n# Body") == "Body"
+    assert clean('+++\ntitle = "x"\n+++') == ""
+    assert chapters('+++\ntitle = "x"\n+++') == []
+
+
+def test_toml_front_matter_edge_cases_keep_text():
+    unclosed = '+++\ntitle = "x"\n\nHello.'
+    assert sentences(clean(unclosed)) == ['title = "x"', "Hello."]
+    assert chapters(unclosed) == [('+++ title = "x"', '+++\ntitle = "x"'), ("Hello.", "Hello.")]
+    mid = 'Intro.\n\n+++\ntitle = "x"\n+++\n\nAfter.'
+    assert sentences(clean(mid)) == ["Intro.", 'title = "x"', "After."]
+    assert chapters(mid)[1] == ('+++ title = "x" +++', '+++\ntitle = "x"\n+++')
+    assert 'title = "x"' in clean('\n+++\ntitle = "x"\n+++\n\nAfter.')
+    assert 'title = "x"' in clean('+++\ntitle = "x"\n+++ not a close\n\nAfter.')
+    for mixed in ('+++\ntitle = "x"\n---\n\nAfter.', '+++\ntitle = "x"\n...\n\nAfter.'):
+        assert 'title = "x"' in clean(mixed)
+        assert 'title = "x"' in " ".join(body for _, body in chapters(mixed))
+    assert "title:" in clean("---\ntitle: x\n+++\n\nAfter.")
+    assert chapters('+++\ntitle = "x"\n---\na = "y"\n+++\n\n# Body\n\nHello.') == [("Body", "Hello.")]
+    assert 'title = "x"' in clean('---\ntitle: a\n---\n+++\ntitle = "x"\n+++\n\nAfter.')
