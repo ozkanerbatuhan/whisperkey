@@ -67,17 +67,18 @@ def split_hotkey(hotkey: str) -> tuple[list[str], str]:
     return mods, (rest[-1] if rest else "")
 
 
-def check_hotkey(hotkey: str) -> str | None:
+def check_hotkey(hotkey: str, *, paste_keys: str | None = None) -> str | None:
     """Is the shortcut safe? If not, return the reason.
 
     The talk key is suppressed globally, so a bare typing or editing key
-    would stop working in every other application.
+    would stop working in every other application. Pass the configured paste
+    shortcut to apply the additional checks for the talk key.
     """
     # split_hotkey drops empty parts, so "+f9" would look like "f9" here
     raw = [p.strip().lower() for p in (hotkey or "").split("+")]
     if hotkey and any(not p for p in raw):
         return "empty key in the shortcut"
-    parts = [p for p in raw if p]
+    parts = [ALIASES.get(p, p) if paste_keys is not None else p for p in raw if p]
     main_keys = [p for p in parts if p not in MODIFIERS]
     if not main_keys:
         return "no main key"
@@ -91,6 +92,21 @@ def check_hotkey(hotkey: str) -> str | None:
     printable = len(original) == 1 and original.isprintable()
     if not mods and (printable or main in {"space", "enter", "tab", "backspace"}):
         return f"'{main}' alone will not do - it gets swallowed while typing, add a modifier"
+    if paste_keys is not None:
+        paste = format_hotkey(part.strip() for part in paste_keys.lower().split("+"))
+        if format_hotkey(parts) == paste:
+            return f"'{pretty(hotkey)}' matches the paste shortcut - choose another talk key"
+        original_parts = (part.strip() for part in hotkey.split("+"))
+        printable = any(len(part) == 1 and part.isprintable() for part in original_parts)
+        modifiers = set(mods)
+        if modifiers == {"shift"} and (
+            printable or main in {"space", "enter", "tab", "backspace", "delete"}
+        ):
+            return f"'{pretty(hotkey)}' interferes with typing - choose another talk key"
+        if modifiers == {"ctrl"} and main in {"c", "v", "x", "z"}:
+            return f"'{pretty(hotkey)}' is a standard editing shortcut - choose another talk key"
+        if modifiers == {"alt"} and main in {"tab", "f4"}:
+            return f"'{pretty(hotkey)}' is a system window shortcut - choose another talk key"
     return None
 
 
@@ -203,6 +219,10 @@ class Hotkeys:
         # empty keys are skipped
         self._extra = extra or dict
         self._bound = False
+        # How the current press of the main key was handled: "swallowed" (the
+        # talk key took it) or "passed" (it reached the focused window). None
+        # when no press is in progress.
+        self._press: str | None = None
 
     @staticmethod
     def modifier_held(name: str) -> bool:
@@ -244,7 +264,7 @@ class Hotkeys:
         # of them. So the main key gets a hook and modifiers are checked by hand.
         _, main = split_hotkey(self.cfg.hotkey)
         keyboard.on_press_key(main, self._down_guard, suppress=True)
-        keyboard.on_release_key(main, lambda e: self._on_up(), suppress=True)
+        keyboard.on_release_key(main, self._up_guard, suppress=True)
         keyboard.add_hotkey(self.cfg.lang_key, self._on_lang, suppress=True)
         keyboard.add_hotkey(self.cfg.repaste_key, self._on_repaste, suppress=True)
         for key, callback in self._extra().items():
@@ -255,9 +275,28 @@ class Hotkeys:
         keyboard.on_press_key("esc", lambda e: self._on_cancel(), suppress=False)
         self._bound = True
 
-    def _down_guard(self, _event) -> None:
-        if self.mods_held():
-            self._on_down()
+    # The keyboard library delivers a suppressed key only when the callback
+    # returns a true value, so the guards return True to let the key through.
+    # Whether a press is swallowed is decided once, on its first event, and the
+    # release follows that decision. Auto-repeat, or a modifier pressed or
+    # released during the hold, then cannot split a press from its release.
+
+    def _down_guard(self, _event) -> bool | None:
+        if self._press is None:
+            self._press = "swallowed" if self.mods_held() else "passed"
+        if self._press == "passed":
+            return True
+        self._on_down()
+        return None
+
+    def _up_guard(self, _event) -> bool | None:
+        press, self._press = self._press, None
+        if press == "swallowed":
+            self._on_up()
+            return None
+        # "passed", or a release whose press we never saw: let it through and
+        # do not report a release the talk key never started
+        return True
 
     def unbind(self) -> None:
         if not self._bound:
@@ -267,3 +306,4 @@ class Hotkeys:
         except Exception:
             pass
         self._bound = False
+        self._press = None

@@ -8,12 +8,19 @@ MARKS = {
         "period": ".",
         "full stop": ".",
         "question mark": "?",
+        "exclamation mark": "!",
+        "exclamation point": "!",
+        "colon": ":",
+        "semicolon": ";",
         "new line": "\n",
         "new paragraph": "\n\n",
     },
     "tr": {
         "virgül": ",",
         "nokta": ".",
+        "iki nokta": ":",
+        "noktalı virgül": ";",
+        "üç nokta": "...",
         "soru işareti": "?",
         "yeni satır": "\n",
         "yeni paragraf": "\n\n",
@@ -35,13 +42,14 @@ def spoken_punctuation(text: str, language: str) -> str:
         return text
 
     # Use group indices instead of lowercasing Turkish dotted and dotless I.
-    marks = list(table.values())
-    choices = "|".join(f"({re.escape(word)})" for word in table)
+    # Sort longest first so multi-word phrases win regardless of table order.
+    words = sorted(table, key=len, reverse=True)
+    choices = "|".join(f"({re.escape(word)})" for word in words)
     pattern = re.compile(rf"(?<!\w)(?:{choices})(?:[.,!?:;]+|(?=\s*$))", re.IGNORECASE)
     parts = []
     start = 0
     for match in pattern.finditer(text):
-        mark = marks[match.lastindex - 1]
+        mark = table[words[match.lastindex - 1]]
         before = text[start:match.start()].rstrip(" \t")
         start = match.end()
         if mark.startswith("\n"):
@@ -50,6 +58,6 @@ def spoken_punctuation(text: str, language: str) -> str:
                 start += 1
         else:
             # The spoken mark wins over the one Whisper chose: "Really? Question mark." has one "?".
-            before = before.rstrip(".,!?")
+            before = before.rstrip(".,!?:;")
         parts.extend((before, mark))
     return "".join(parts) + text[start:]
