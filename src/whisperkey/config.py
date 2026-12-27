@@ -158,6 +158,49 @@ def _preserve_broken(path: Path) -> Path | None:
     return None
 
 
+def _valid_paste_keys(value: object, name: str, action: str) -> bool:
+    if type(value) is not str:
+        print(f"[warning] {name} must be str; {action}")
+        return False
+    if not value.strip():
+        print(f"[warning] {name} must not be blank; {action}")
+        return False
+    from keyboard import parse_hotkey
+
+    try:
+        parse_hotkey(value)
+    except ValueError:
+        print(f"[warning] {name} is invalid ({value!r}); {action}")
+        return False
+    return True
+
+
+def _app_rules(mapping: dict) -> dict[str, dict]:
+    rules: dict[str, dict] = {}
+    for app, rule in mapping.items():
+        if not isinstance(app, str) or not app.strip():
+            print("[warning] app_rules: program name must not be blank; ignoring")
+            continue
+        if not isinstance(rule, dict):
+            print(f"[warning] app_rules: rule for {app!r} must be dict; ignoring")
+            continue
+        cleaned: dict[str, object] = {}
+        for key, value in rule.items():
+            if key == "paste_keys":
+                if _valid_paste_keys(value, f"app_rules: paste_keys for {app!r}", "ignoring"):
+                    cleaned[key] = value
+            elif key == "copy_only":
+                if type(value) is not bool:
+                    print(f"[warning] app_rules: copy_only for {app!r} must be bool; ignoring")
+                    continue
+                cleaned[key] = value
+            else:
+                print(f"[warning] app_rules: unknown setting {key!r} for {app!r}; ignoring")
+        if cleaned:
+            rules[app.strip()] = cleaned
+    return rules
+
+
 def _voice_phrases(mapping: dict) -> dict[str, list[str]]:
     from .commands import DICTATING_ACTIONS, READING_ACTIONS, WAKE_ACTIONS
 
@@ -218,6 +261,7 @@ class Config:
     claude_folder: str = ""        # optional project folder for a new Code draft
     paste_keys: str = "ctrl+v"      # if the terminal swallows it: shift+insert
     restore_clipboard: bool = True
+    app_rules: dict[str, dict] = field(default_factory=dict)
 
     # interface
     overlay: bool = True
@@ -303,17 +347,8 @@ class Config:
                         options = ", ".join(_CHOICES[key])
                         print(f"[warning] {key} must be one of {options}; using default")
                         continue
-                if key == "paste_keys":
-                    if not value.strip():
-                        print("[warning] paste_keys must not be blank; using default")
-                        continue
-                    from keyboard import parse_hotkey
-
-                    try:
-                        parse_hotkey(value)
-                    except ValueError:
-                        print(f"[warning] paste_keys is invalid ({value!r}); using default")
-                        continue
+                if key == "paste_keys" and not _valid_paste_keys(value, "paste_keys", "using default"):
+                    continue
                 if key == "language" and value not in LANGUAGES:
                     print(f"[warning] language is invalid ({value!r}); using default")
                     continue
@@ -324,6 +359,8 @@ class Config:
                     continue
                 if key == "voice_phrases":
                     value = _voice_phrases(value)
+                if key == "app_rules":
+                    value = _app_rules(value)
                 if key == "replacements" and any(
                     not heard.strip() or not isinstance(written, str)
                     for heard, written in value.items()
