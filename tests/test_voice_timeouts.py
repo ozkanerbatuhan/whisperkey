@@ -48,6 +48,7 @@ def dictation(monkeypatch):
     monkeypatch.setattr(listener_module, "time", module.time)
     app.listener = listener_module.Listener("", app._on_voice)
     app.listener.last_speech = 99.0
+    app._tts_engine = app.cfg.tts_engine
     app.speaker = SimpleNamespace(state="idle", configure=Mock())
     app.engine = Mock()
     app.jobs = queue.Queue()

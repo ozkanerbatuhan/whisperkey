@@ -199,6 +199,7 @@ def _warmup(cfg: Config) -> int:
 def _speak(source: Path, output: Path, cfg: Config, *, force: bool) -> int:
     """Render read-aloud sentences to a WAV without opening an audio device."""
     import wave
+    from functools import partial
     from tempfile import NamedTemporaryFile
 
     from .config import DATA_DIR, TTS_SPEED_MAX, TTS_SPEED_MIN
@@ -222,17 +223,29 @@ def _speak(source: Path, output: Path, cfg: Config, *, force: bool) -> int:
         if not parts:
             raise ValueError(f"nothing to read in {source}")
 
-        voice_path = DATA_DIR / Path(cfg.tts_voice).expanduser()
-        if not voice_path.is_file():
-            raise FileNotFoundError(f"Piper voice not found: {voice_path}")
-        try:
-            from piper import PiperVoice, SynthesisConfig
-        except ImportError as exc:
-            raise RuntimeError("install the Piper text-to-speech dependency first") from exc
-
-        voice = PiperVoice.load(str(voice_path))
         speed = round(max(TTS_SPEED_MIN, min(TTS_SPEED_MAX, cfg.tts_speed)), 2)
-        synthesis = SynthesisConfig(length_scale=1 / speed)
+        if cfg.tts_engine == "kokoro":
+            from .kokoro import load_kokoro_voice
+
+            voice = load_kokoro_voice(
+                DATA_DIR / Path(cfg.tts_kokoro_model).expanduser(),
+                DATA_DIR / Path(cfg.tts_kokoro_voices).expanduser(),
+                cfg.tts_kokoro_voice,
+                cfg.tts_kokoro_lang,
+            )
+            render = partial(voice.synthesize, speed=speed)
+        else:
+            voice_path = DATA_DIR / Path(cfg.tts_voice).expanduser()
+            if not voice_path.is_file():
+                raise FileNotFoundError(f"Piper voice not found: {voice_path}")
+            try:
+                from piper import PiperVoice, SynthesisConfig
+            except ImportError as exc:
+                raise RuntimeError("install the Piper text-to-speech dependency first") from exc
+
+            voice = PiperVoice.load(str(voice_path))
+            render = partial(voice.synthesize, syn_config=SynthesisConfig(length_scale=1 / speed))
+
         rate = voice.config.sample_rate
         breath = bytes(2 * int(rate * 0.12 / speed))
 
@@ -243,7 +256,7 @@ def _speak(source: Path, output: Path, cfg: Config, *, force: bool) -> int:
                 for index, sentence in enumerate(parts):
                     if index:
                         wav.writeframesraw(breath)
-                    for chunk in voice.synthesize(sentence, syn_config=synthesis):
+                    for chunk in render(sentence):
                         wav.writeframesraw(chunk.audio_int16_array.tobytes())
         if force:
             temp.replace(output)

@@ -87,10 +87,13 @@ class App:
                                   is_recording=lambda: self.recorder.receiving)
         self.tray = Tray(self)
         # the voice itself loads lazily (warm()), so an unused speaker costs nothing
-        self.speaker = Speaker(str(_data_path(cfg.tts_voice)), cfg.tts_source, cfg.tts_speed,
+        self._tts_engine = cfg.tts_engine
+        voice_path, loader = self._tts_loader(cfg)
+        self.speaker = Speaker(voice_path, cfg.tts_source, cfg.tts_speed,
                                on_error=lambda msg: self._ui(self._show, msg, T.FAIL, 3000),
                                on_voice_rejected=lambda failed, previous: self._ui(
-                                   self._restore_voice, failed, previous))
+                                   self._restore_voice, failed, previous),
+                               loader=loader)
         self.listener: Listener | None = None
         self.voice_failure = ""         # why the listener stopped by itself; cfg.voice is kept
         self._voice_dictation = False   # the running dictation was started by voice
@@ -877,6 +880,19 @@ class App:
 
         set_enabled(bool(on))
 
+    @staticmethod
+    def _tts_loader(cfg: Config):
+        if cfg.tts_engine == "kokoro":
+            from .kokoro import load_kokoro_voice
+
+            return str(_data_path(cfg.tts_kokoro_model)), partial(
+                load_kokoro_voice,
+                voices_path=str(_data_path(cfg.tts_kokoro_voices)),
+                voice=cfg.tts_kokoro_voice,
+                lang=cfg.tts_kokoro_lang,
+            )
+        return str(_data_path(cfg.tts_voice)), None
+
     def _restore_voice(self, failed: str, previous: str) -> None:
         if str(_data_path(self.cfg.tts_voice)) != failed:
             return
@@ -895,8 +911,8 @@ class App:
         self.sounds.enabled = self.cfg.beep
         self.sounds.set_volume(self.cfg.sound_volume)
         self._sync_recorder()
-        self.speaker.configure(self.cfg.tts_source, self.cfg.tts_speed,
-                               str(_data_path(self.cfg.tts_voice)))
+        voice_path = str(_data_path(self.cfg.tts_voice)) if self._tts_engine == "piper" else None
+        self.speaker.configure(self.cfg.tts_source, self.cfg.tts_speed, voice_path)
         if reload_model:
             threading.Thread(target=self.engine.unload, daemon=True).start()
         if rebind:
