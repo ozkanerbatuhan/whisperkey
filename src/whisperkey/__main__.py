@@ -4,7 +4,7 @@
   python -m whisperkey --devices    list microphones
   python -m whisperkey --selftest X transcribe a file (no GUI, no microphone)
   python -m whisperkey --warmup     download/load the model and exit
-  python -m whisperkey --transcribe [--language xx] [--translate] A.wav B.wav ...
+  python -m whisperkey --transcribe [--raw] [--language xx] [--translate] [--format srt|vtt] [--force] A.wav B.wav ...
                                     one JSON line per file, one model load
 """
 
