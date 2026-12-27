@@ -4,7 +4,7 @@
   python -m whisperkey --devices    list microphones
   python -m whisperkey --selftest X transcribe a file (no GUI, no microphone)
   python -m whisperkey --warmup     download/load the model and exit
-  python -m whisperkey --transcribe [--raw] [--language xx] [--format srt|vtt] [--force] A.wav B.wav ...
+  python -m whisperkey --transcribe [--language xx] [--translate] A.wav B.wav ...
                                     one JSON line per file, one model load
 """
 
@@ -113,7 +113,8 @@ def _write_subtitles(output: Path, text: str, force: bool) -> None:
 
 
 def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
-                raw: bool = False, fmt: str | None = None, force: bool = False) -> int:
+                raw: bool = False, fmt: str | None = None, force: bool = False,
+                translate: bool = False) -> int:
     """Transcribe files with one model load; one JSON line per file on stdout.
 
     For other programs (for example a meeting recorder) that want text only:
@@ -125,9 +126,15 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
     import glob
     import json
 
-    from .engine import Engine
+    from .engine import Engine, translate_model_error
     from .reading import apply_replacements, drop_hallucinations
     from .subtitles import build_cues, format_subtitles
+
+    if translate:
+        error = translate_model_error(cfg.model)
+        if error is not None:
+            print(error, file=sys.stderr)
+            return 1
 
     out = sys.stdout
     succeeded = False
@@ -151,9 +158,15 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
                                 f"subtitle output already written in this run: {candidate}"
                             )
                         output = _subtitle_path(Path(path), fmt, force) if fmt else None
-                        result = engine.transcribe(
-                            _load_mono(path, cfg.samplerate), language, word_timestamps=fmt is not None,
-                        )
+                        audio = _load_mono(path, cfg.samplerate)
+                        if translate:
+                            result = engine.transcribe(
+                                audio, language, word_timestamps=fmt is not None, task="translate",
+                            )
+                        else:
+                            result = engine.transcribe(
+                                audio, language, word_timestamps=fmt is not None,
+                            )
                         text = result.text
                         if not raw:
                             text = apply_replacements(drop_hallucinations(text), cfg.replacements)
@@ -263,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_argument("--transcribe", action="store_true", help="write one JSON line per file")
     commands.add_argument("--speak", type=Path, metavar="FILE", help="render text to speech")
     parser.add_argument("--language", type=str.lower, metavar="CODE", help="language for --transcribe")
+    parser.add_argument("--translate", action="store_true",
+                        help="translate speech to English for --transcribe")
     parser.add_argument("--raw", action="store_true",
                         help="print the engine text of --transcribe without cleanup")
     parser.add_argument("--format", choices=("srt", "vtt"), help="write subtitles beside each recording")
@@ -280,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--transcribe requires at least one file")
         if args.format and not args.transcribe:
             parser.error("--format requires --transcribe")
+        if args.translate and not args.transcribe:
+            parser.error("--translate requires --transcribe")
         if args.speak is not None and args.output is None:
             parser.error("--speak requires --output")
         if args.output is not None and args.speak is None:
@@ -303,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         return _selftest(args.selftest, cfg)
     if args.transcribe:
         return _transcribe(args.files, args.language, cfg, raw=args.raw,
-                           fmt=args.format, force=args.force)
+                           fmt=args.format, force=args.force, translate=args.translate)
     if args.speak is not None:
         return _speak(args.speak, args.output, cfg, force=args.force)
 

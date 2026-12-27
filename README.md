@@ -381,6 +381,11 @@ replacements, just like dictation. Pass `--raw` for unchanged engine text.
 [quietscribe](https://github.com/ozkanerbatuhan/quietscribe), a background
 meeting recorder, uses it as its Whisper backend.
 
+To translate a recording into English, use
+`whisperkey --transcribe --translate --language tr talk.wav`.
+Set `model` to a multilingual translation-capable Whisper model such as
+`medium` or `large-v3`. Turbo models are rejected in translation mode.
+
 For subtitles, run `whisperkey --transcribe --format srt talk.wav` or use
 `--format vtt`. This writes `talk.srt` or `talk.vtt` beside the recording and
 adds an `output` path to the JSON line. Cues use word timestamps before text
