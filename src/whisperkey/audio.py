@@ -54,11 +54,18 @@ class Recorder:
         self._level = 0.0
         self._lock = threading.Lock()
         self._active = False
+        self._last_block = 0.0
         self.started_at = 0.0
 
     @property
     def active(self) -> bool:
         return self._active
+
+    @property
+    def receiving(self) -> bool:
+        """True while audio blocks keep arriving. A cancelled recording or a lost
+        microphone stops the blocks, so this turns false within a second."""
+        return self._active and time.monotonic() - self._last_block < 1.0
 
     @property
     def level(self) -> float:
@@ -69,6 +76,7 @@ class Recorder:
         # an xrun status is not worth aborting the recording over; the audio
         # is copied either way
         block = indata.copy()
+        self._last_block = time.monotonic()
         with self._lock:
             self._frames.append(block)
         rms = float(np.sqrt(np.mean(np.square(block))))
@@ -80,6 +88,7 @@ class Recorder:
             return
         with self._lock:
             self._frames = []
+        self._last_block = 0.0
         try:
             self._stream, self.using_default = streams.record(
                 sd, resolve_device, self.device,
