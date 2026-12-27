@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wrap long subtitle cues into two lines (#242)
 - Wrap long Chinese and Japanese subtitle cues without spaces (#261)
 - Turn spoken punctuation on in Settings (#221)
+- Recognize spoken exclamation marks, colons and semicolons in English (#310)
 - Add opt-in spoken punctuation for English and Turkish dictation (#212)
 - Split exported subtitles using word timestamps (#210)
 - Write timed SRT and WebVTT subtitles from file transcriptions (#207)
