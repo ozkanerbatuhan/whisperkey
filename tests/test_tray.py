@@ -94,6 +94,51 @@ def test_recent_submenu_copies_the_chosen_transcript(monkeypatch):
     assert history.entries() == ()
 
 
+def test_retry_row_is_visible_only_while_a_recording_is_waiting(monkeypatch):
+    class MenuItem:
+        def __init__(self, text, action, **kwargs):
+            self.text = text
+            self.action = action
+            self.kwargs = kwargs
+            if action is not None and hasattr(action, "__code__"):
+                assert action.__code__.co_argcount <= 2
+
+        def activate(self):
+            self.action(None, self)
+
+    class Menu:
+        SEPARATOR = MenuItem("-", None)
+
+        def __init__(self, *items):
+            self.items = items
+
+    monkeypatch.setitem(sys.modules, "PIL", Mock())
+    monkeypatch.setitem(sys.modules, "pystray", SimpleNamespace(
+        Icon=Mock(), Menu=Menu, MenuItem=MenuItem))
+    path = Path(__file__).resolve().parents[1] / "src/whisperkey/ui/tray.py"
+    spec = importlib.util.spec_from_file_location("whisperkey.ui._test_tray_retry", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    waiting = {"on": False}
+    clicks = []
+    app = SimpleNamespace(
+        cfg=SimpleNamespace(language="en", keep_warm=False, history_size=0),
+        history=History(0),
+        has_retry=lambda: waiting["on"],
+        retry_last=lambda: clicks.append("retry"),
+        status_line=lambda: "ready",
+    )
+    instance = module.Tray.__new__(module.Tray)
+    instance.app = app
+    row = next(item for item in instance._menu().items if item.text == "Try the last recording again")
+    assert row.kwargs["visible"](row) is False
+    waiting["on"] = True
+    assert row.kwargs["visible"](row) is True
+    row.activate()
+    assert clicks == ["retry"]
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
