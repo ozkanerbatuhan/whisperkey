@@ -400,6 +400,22 @@ _ABBREVIATIONS = {
 _NUMBER_ABBREVIATIONS = {"p.", "pp.", "vol.", "ch.", "sec."}
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
 _CLOSERS = "\"'”’)]}"
+_DAY_NUMBER = re.compile(r"(?:0?[1-9]|[12][0-9]|3[01])\.")
+_NEXT_WORD = re.compile(r"[^\W\d_]+(?!\w)")
+_MONTHS = frozenset(
+    "januar jänner februar märz april mai juni "
+    "juli august september oktober november dezember "
+    "ocak şubat mart nisan mayıs haziran "
+    "temmuz ağustos eylül ekim kasım aralık".split()
+)
+
+
+def _before_month(text: str) -> bool:
+    if not (match := _NEXT_WORD.match(text)):
+        return False
+    month = match.group().replace("İ", "i")
+    # Fold I both ways so German "MAI" and Turkish "MAYIS" both match.
+    return month.lower() in _MONTHS or month.replace("I", "ı").lower() in _MONTHS
 
 
 def sentences(text: str) -> list[str]:
@@ -420,7 +436,8 @@ def sentences(text: str) -> list[str]:
             elif word.endswith("."):
                 word = word.lstrip("([\"'“‘")
                 lower = word.lower()
-                before_number = re.match(r"\d", line[token.end():].lstrip())
+                after = line[token.end():].lstrip()
+                before_number = re.match(r"\d", after)
                 if (
                     lower in _ABBREVIATIONS
                     or (lower == "no." and before_number)
@@ -430,7 +447,13 @@ def sentences(text: str) -> list[str]:
                     or (
                         word[:-1].isdigit()
                         and token.group().endswith(".")
-                        and line[token.end():].lstrip()[:1].islower()
+                        and after[:1].islower()
+                    )
+                    # Dates like "3. Oktober" and "29. Ekim'de" keep day and month together.
+                    or (
+                        _DAY_NUMBER.fullmatch(word)
+                        and token.group().endswith(".")
+                        and _before_month(after)
                     )
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())

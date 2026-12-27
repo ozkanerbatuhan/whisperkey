@@ -80,6 +80,38 @@ def test_ordinal_rule_preserves_other_sentence_boundaries(text, expected):
     assert sentences(text) == expected
 
 
+@pytest.mark.parametrize("text", [
+    "Am 3. Oktober ist frei.",
+    "Am 1. Jänner beginnt das Jahr.",
+    "Am 03. März, morgens.",
+    "(3. Oktober) ist frei.",
+    "Am 3.\tOktober ist frei.",
+    "29. Ekim 1923 günü.",
+    "29. Ekim'de kutlanır.",
+    "10. Kasım’da andık.",
+    "1. MAYIS'TA buluşuruz.",
+    "23. NİSAN'DA.",
+    "3. MAI war schön.",
+])
+def test_day_before_german_or_turkish_month_stays_in_its_sentence(text):
+    assert sentences(text + " Next sentence.") == [text, "Next sentence."]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("3. Maiglöckchen blühen.", ["3.", "Maiglöckchen blühen."]),
+    ("3. Martı uçtu.", ["3.", "Martı uçtu."]),
+    ("29. Ekimde kutlanır.", ["29.", "Ekimde kutlanır."]),
+    ("It is 3. That is all.", ["It is 3.", "That is all."]),
+    ("2023. Mai war warm.", ["2023.", "Mai war warm."]),
+    ("0. Mai war warm.", ["0.", "Mai war warm."]),
+    ("32. Mai war warm.", ["32.", "Mai war warm."]),
+    ("3.\nOktober", ["3.", "Oktober"]),
+    ('He said "3." Oktober.', ['He said "3."', "Oktober."]),
+])
+def test_date_rule_preserves_other_sentence_boundaries(text, expected):
+    assert sentences(text) == expected
+
+
 def test_clean_strips_markdown():
     assert clean("**bold** `code` [link](http://x)") == "bold code link"
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
