@@ -313,7 +313,8 @@ class SettingsWindow:
             field.apply(None)
             self.note.configure(text="Cancelled", fg=T.INK_DIM)
             return
-        problem = check_hotkey(value)
+        paste_keys = self.vars["paste_keys"].get() if "paste_keys" in self.vars else None
+        problem = check_hotkey(value, paste_keys if field is self.keyfields.get("hotkey") else None)
         if problem:
             field.apply(None)
             self.note.configure(text=problem, fg=T.FAIL)
@@ -344,7 +345,8 @@ class SettingsWindow:
         for name, value in keys.items():
             if not value and self.keyfields[name].optional:
                 continue
-            problem = check_hotkey(value)
+            problem = check_hotkey(value, self.vars["paste_keys"].get()
+                                  if name == "hotkey" else None)
             if problem:
                 self.note.configure(text=f"{problem}", fg=T.FAIL)
                 return

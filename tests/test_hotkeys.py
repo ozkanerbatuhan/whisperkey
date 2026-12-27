@@ -52,6 +52,19 @@ def test_modified_typing_keys_and_standalone_controls_are_allowed():
         assert check_hotkey(key) is None, key
 
 
+def test_shift_printable_key_and_common_shortcuts_are_rejected():
+    for key in ("shift+a", "shift+.", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z",
+                "alt+tab", "alt+f4"):
+        assert check_hotkey(key) is not None, key
+    assert check_hotkey("shift+f9") is None
+    assert check_hotkey("ctrl+space") is None
+
+
+def test_talk_key_cannot_match_configured_paste_shortcut():
+    assert check_hotkey("ctrl+shift+v", "shift+ctrl+v") is not None
+    assert check_hotkey("ctrl+v", "shift+insert") is not None
+
+
 def test_two_main_keys_are_rejected():
     # split_hotkey keeps only the last one, so the first key would be lost
     assert check_hotkey("ctrl+f9+f10") is not None

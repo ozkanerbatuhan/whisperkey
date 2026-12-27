@@ -67,7 +67,24 @@ def split_hotkey(hotkey: str) -> tuple[list[str], str]:
     return mods, (rest[-1] if rest else "")
 
 
-def check_hotkey(hotkey: str) -> str | None:
+_UNSAFE_SHORTCUTS = {
+    "ctrl+c": "copy",
+    "ctrl+v": "paste",
+    "ctrl+x": "cut",
+    "ctrl+z": "undo",
+    "alt+tab": "switch windows",
+    "alt+f4": "close window",
+}
+
+
+def _normalized_hotkey(hotkey: str | None) -> str:
+    """Normalize a configured shortcut for equality checks."""
+    if not isinstance(hotkey, str):
+        return ""
+    return format_hotkey(part.strip().lower() for part in hotkey.split("+"))
+
+
+def check_hotkey(hotkey: str, paste_keys: str | None = None) -> str | None:
     """Is the shortcut safe? If not, return the reason.
 
     The talk key is suppressed globally, so a bare typing or editing key
@@ -86,6 +103,15 @@ def check_hotkey(hotkey: str) -> str | None:
         return "one main key only (f9 or f10)"
     mods = [p for p in parts if p in MODIFIERS]
     main = main_keys[0]
+    normalized = _normalized_hotkey(hotkey)
+    if normalized in _UNSAFE_SHORTCUTS:
+        return f"{_UNSAFE_SHORTCUTS[normalized]} shortcut is reserved; choose another key"
+    if paste_keys and normalized == _normalized_hotkey(paste_keys):
+        return "the talk key cannot be the paste shortcut"
+    # Shift plus one printable key still steals ordinary typing, even though
+    # the shortcut parser considers it a modified key.
+    if "shift" in mods and len(main) == 1 and main.isprintable():
+        return f"shift+{main} is used while typing; choose a function key or another modifier"
     # Lowercasing can expand a single printable character (e.g. Turkish İ).
     original = hotkey.strip()
     printable = len(original) == 1 and original.isprintable()
