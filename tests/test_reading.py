@@ -886,6 +886,30 @@ def test_clean_and_chapters_drop_yaml_front_matter():
     assert chapters("---\ntitle: x\n---\n") == []
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_clean_and_chapters_drop_toml_front_matter(newline):
+    raw = '+++\ntitle = "Plan"\ndate = 2026-01-01\n+++\n\n# Body\n\nHello.'
+    raw = raw.replace("\n", newline)
+    assert clean(raw) == "Body\n\nHello."
+    assert chapters(raw) == [("Body", "Hello.")]
+
+
+def test_toml_front_matter_can_end_at_eof():
+    raw = '+++\ntitle = "Plan"\n+++'
+    assert clean(raw) == ""
+    assert chapters(raw) == []
+
+
+@pytest.mark.parametrize("raw", [
+    "Intro.\n+++\nKeep me.\n+++",
+    "+++\nKeep me.",
+    "+++\nKeep me.\n+++ extra",
+])
+def test_non_leading_or_unclosed_toml_markers_are_kept(raw):
+    assert clean(raw) == raw
+    assert [body for _, body in chapters(raw)] == [raw]
+
+
 def test_front_matter_accepts_the_usual_yaml_lines():
     raw = (
         "---\n# made by a tool\n\"title\": x\ndate created: 2026-12-22\ntags:\n- a\n  - b\n"

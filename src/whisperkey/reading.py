@@ -219,18 +219,22 @@ def _drop_url(match: re.Match[str]) -> str:
 # starting with a "key:". Otherwise the text up to the next rule would be lost.
 # The alternatives never match the same line, which keeps an unclosed block fast.
 _YAML_KEY = r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|\w[\w .-]*):(?=[ \t\r\n])[^\r\n]*"""
-_FRONT_MATTER = re.compile(
+_YAML_FRONT_MATTER = re.compile(
     r"\A---[ \t]*\r?\n"
     r"(?:(?:#[^\r\n]*\r?\n)*" + _YAML_KEY + r"\r?\n"
     # Blank, indented, comment, closing bracket, list item or another key.
     r"(?:(?:[ \t#\]}][^\r\n]*|-(?:[ \t][^\r\n]*)?|" + _YAML_KEY + r")?\r?\n)*?)?"
     r"(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)"
 )
+_TOML_FRONT_MATTER = re.compile(
+    r"\A\+{3}[ \t]*\r?\n.*?^\+{3}[ \t]*(?:\r?\n|\Z)", re.M | re.S
+)
 
 
 def _drop_front_matter(text: str) -> str:
-    """Remove a leading YAML front matter block, leaving other --- lines untouched."""
-    return _FRONT_MATTER.sub("", text, count=1)
+    """Remove only the first complete YAML or TOML block at the start of the file."""
+    match = _YAML_FRONT_MATTER.match(text) or _TOML_FRONT_MATTER.match(text)
+    return text[match.end():] if match else text
 
 
 def clean(text: str) -> str:

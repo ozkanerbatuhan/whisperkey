@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Skip leading TOML front matter when reading aloud and listing chapters (#313)
 - Drop more trailing multilingual Whisper outros and recognize Chinese/Japanese sentence boundaries (#289)
 - Keep a failed recording in memory so the tray can send it to the engine again (#288)
 - Drop Portuguese Whisper credit and "obrigado por assistir" outros at the end of a dictation (#289)
