@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from whisperkey.punctuation import spoken_punctuation  # noqa: E402
+from whisperkey.punctuation import MARKS, spoken_punctuation  # noqa: E402
 
 
 def test_marks_replace_automatic_punctuation():
@@ -41,3 +41,31 @@ def test_english_exclamation_colon_and_semicolon():
     assert spoken_punctuation("Items: period. Next; comma. Done colon", "en") == "Items. Next, Done:"
     assert spoken_punctuation("Note: new line. First; new paragraph. Done", "en") == "Note:\nFirst;\n\nDone"
     assert spoken_punctuation("The colon is part of the body.", "en") == "The colon is part of the body."
+
+
+def test_turkish_colon_semicolon_and_ellipsis():
+    assert spoken_punctuation("Alacaklar iki nokta. Süt", "tr") == "Alacaklar: Süt"
+    assert spoken_punctuation("Alacaklar, iki nokta? süt", "tr") == "Alacaklar: süt"
+    assert spoken_punctuation("Alacaklar! İki nokta.", "tr") == "Alacaklar:"
+    assert spoken_punctuation("Bir noktalı virgül. iki", "tr") == "Bir; iki"
+    assert spoken_punctuation("Bir, noktalı virgül! İki", "tr") == "Bir; İki"
+    assert spoken_punctuation("Bir noktalı virgül", "tr") == "Bir;"
+    assert spoken_punctuation("Bekle üç nokta. Sonra", "tr") == "Bekle... Sonra"
+    assert spoken_punctuation("Bekle? Üç nokta.", "tr") == "Bekle..."
+    assert spoken_punctuation("Bekle üç nokta", "tr") == "Bekle..."
+    assert spoken_punctuation("İki nokta önemli.", "tr") == "İki nokta önemli."
+
+
+def test_longer_phrase_wins_regardless_of_table_order(monkeypatch):
+    tr = MARKS["tr"]
+    for ordered in (
+        dict(sorted(tr.items(), key=lambda item: len(item[0]))),
+        dict(reversed(tr.items())),
+    ):
+        monkeypatch.setitem(MARKS, "tr", ordered)
+        assert spoken_punctuation("Alacaklar iki nokta. Süt", "tr") == "Alacaklar: Süt"
+        assert spoken_punctuation("Bir noktalı virgül. iki", "tr") == "Bir; iki"
+        assert spoken_punctuation("Bekle üç nokta. Sonra", "tr") == "Bekle... Sonra"
+    # A shorter key sharing a start position must not preempt a longer one.
+    monkeypatch.setitem(MARKS, "xx", {"a": ".", "a.b": "!"})
+    assert spoken_punctuation("x a.b.", "xx") == "x!"

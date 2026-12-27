@@ -234,8 +234,16 @@ _FRONT_MATTER = re.compile(
 )
 
 
+# +++ is not a horizontal rule, so multiline values need no TOML parsing or key check.
+_TOML_FRONT_MATTER = re.compile(
+    r"\A\+\+\+[ \t]*\r?\n(?:[^\r\n]*\r?\n)*?\+\+\+[ \t]*(?:\r?\n|\Z)"
+)
+
+
 def _drop_front_matter(text: str) -> str:
-    """Remove a leading YAML front matter block, leaving other --- lines untouched."""
+    """Remove leading YAML or TOML front matter, leaving other fences untouched."""
+    if text.startswith("+++"):
+        return _TOML_FRONT_MATTER.sub("", text, count=1)
     return _FRONT_MATTER.sub("", text, count=1)
 
 
@@ -386,12 +394,37 @@ def _clean_markup(text: str) -> str:
 _ABBREVIATIONS = {
     "e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn.",
     "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
-    "doç.", "bkz.", "yy.", "sn.",
+    "doç.", "bkz.", "yy.", "sn.", "usw.",
+    "ph.d.", "mt.", "lt.", "capt.", "sra.", "mme.",
 }
 # Like "no.", these also end ordinary sentences, so they only count before a number.
-_NUMBER_ABBREVIATIONS = {"p.", "pp.", "vol.", "ch.", "sec."}
+_NUMBER_ABBREVIATIONS = {
+    "p.", "pp.", "vol.", "ch.", "sec.",
+    "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
+}
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
+_OPENERS = "([\"'“‘"
+# Treat each German pair as one token without making a lone "d." or "h." an abbreviation.
+_SENTENCE_TOKEN = re.compile(
+    rf"(?P<spaced>[{re.escape(_OPENERS)}]*(?:z\.\s+b\.|d\.\s+h\.))(?!\w)\S*|\S+", re.I
+)
 _CLOSERS = "\"'”’)]}"
+_DAY_NUMBER = re.compile(r"(?:0?[1-9]|[12][0-9]|3[01])\.")
+_NEXT_WORD = re.compile(r"[^\W\d_]+(?!\w)")
+_MONTHS = frozenset(
+    "januar jänner februar märz april mai juni "
+    "juli august september oktober november dezember "
+    "ocak şubat mart nisan mayıs haziran "
+    "temmuz ağustos eylül ekim kasım aralık".split()
+)
+
+
+def _before_month(text: str) -> bool:
+    if not (match := _NEXT_WORD.match(text)):
+        return False
+    month = match.group().replace("İ", "i")
+    # Fold I both ways so German "MAI" and Turkish "MAYIS" both match.
+    return month.lower() in _MONTHS or month.replace("I", "ı").lower() in _MONTHS
 
 
 def sentences(text: str) -> list[str]:
@@ -402,7 +435,7 @@ def sentences(text: str) -> list[str]:
     # A line break still ends a sentence, even after an abbreviation.
     for line in text.splitlines():
         start = 0
-        for token in re.finditer(r"\S+", line):
+        for token in _SENTENCE_TOKEN.finditer(line):
             word = token.group().rstrip(_CLOSERS)
             if not word or word[-1] not in ".!?:;…":
                 continue
@@ -410,11 +443,13 @@ def sentences(text: str) -> list[str]:
                 if line[token.end():].lstrip()[:1].islower():
                     continue
             elif word.endswith("."):
-                word = word.lstrip("([\"'“‘")
+                word = word.lstrip(_OPENERS)
                 lower = word.lower()
-                before_number = re.match(r"\d", line[token.end():].lstrip())
+                after = line[token.end():].lstrip()
+                before_number = re.match(r"\d", after)
                 if (
-                    lower in _ABBREVIATIONS
+                    token["spaced"]
+                    or lower in _ABBREVIATIONS
                     or (lower == "no." and before_number)
                     # A closing quote or bracket after the full stop ends the reference.
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
@@ -422,7 +457,13 @@ def sentences(text: str) -> list[str]:
                     or (
                         word[:-1].isdigit()
                         and token.group().endswith(".")
-                        and line[token.end():].lstrip()[:1].islower()
+                        and after[:1].islower()
+                    )
+                    # Dates like "3. Oktober" and "29. Ekim'de" keep day and month together.
+                    or (
+                        _DAY_NUMBER.fullmatch(word)
+                        and token.group().endswith(".")
+                        and _before_month(after)
                     )
                     or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())

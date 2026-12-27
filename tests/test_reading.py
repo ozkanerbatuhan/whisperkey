@@ -80,6 +80,38 @@ def test_ordinal_rule_preserves_other_sentence_boundaries(text, expected):
     assert sentences(text) == expected
 
 
+@pytest.mark.parametrize("text", [
+    "Am 3. Oktober ist frei.",
+    "Am 1. Jänner beginnt das Jahr.",
+    "Am 03. März, morgens.",
+    "(3. Oktober) ist frei.",
+    "Am 3.\tOktober ist frei.",
+    "29. Ekim 1923 günü.",
+    "29. Ekim'de kutlanır.",
+    "10. Kasım’da andık.",
+    "1. MAYIS'TA buluşuruz.",
+    "23. NİSAN'DA.",
+    "3. MAI war schön.",
+])
+def test_day_before_german_or_turkish_month_stays_in_its_sentence(text):
+    assert sentences(text + " Next sentence.") == [text, "Next sentence."]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("3. Maiglöckchen blühen.", ["3.", "Maiglöckchen blühen."]),
+    ("3. Martı uçtu.", ["3.", "Martı uçtu."]),
+    ("29. Ekimde kutlanır.", ["29.", "Ekimde kutlanır."]),
+    ("It is 3. That is all.", ["It is 3.", "That is all."]),
+    ("2023. Mai war warm.", ["2023.", "Mai war warm."]),
+    ("0. Mai war warm.", ["0.", "Mai war warm."]),
+    ("32. Mai war warm.", ["32.", "Mai war warm."]),
+    ("3.\nOktober", ["3.", "Oktober"]),
+    ('He said "3." Oktober.', ['He said "3."', "Oktober."]),
+])
+def test_date_rule_preserves_other_sentence_boundaries(text, expected):
+    assert sentences(text) == expected
+
+
 def test_clean_strips_markdown():
     assert clean("**bold** `code` [link](http://x)") == "bold code link"
     assert sentences("A b. C d? E") == ["A b.", "C d?", "E"]
@@ -684,6 +716,29 @@ def test_titles_and_reference_abbreviations_stay_with_their_text():
     ]
 
 
+@pytest.mark.parametrize("text", [
+    "She has a Ph.D. in physics.",
+    "Mt. Everest is high.",
+    "Lt. Lee met Capt. Jones.",
+    "Sra. Ruiz spoke to Mme. Martin.",
+    "It opened on Jan. 5 in Paris.",
+    "From Sept. 1 to Dec. 31.",
+    "Das ist d. h. gut.",
+    "Obst (z. B. Äpfel) usw. und mehr.",
+    "Z.\u00a0B. Berlin.",
+    "Das geht, d. h., es funktioniert.",
+])
+def test_read_aloud_keeps_common_abbreviations_together(text):
+    assert sentences(text + " Next.") == [text, "Next."]
+
+
+def test_months_and_single_letters_can_still_end_sentences():
+    assert sentences("I called Jan. She answered.") == ["I called Jan.", "She answered."]
+    assert sentences("We left in May. 5 stayed.") == ["We left in May.", "5 stayed."]
+    assert sentences("Plan d. Try again.") == ["Plan d.", "Try again."]
+    assert sentences("Ende d.\nh. weiter") == ["Ende d.", "h.", "weiter"]
+
+
 def test_no_is_an_abbreviation_only_before_a_number():
     assert sentences("No. 5 is here. Yes.") == ["No. 5 is here.", "Yes."]
     assert sentences("No. I won't.") == ["No.", "I won't."]
@@ -984,3 +1039,35 @@ def test_leading_horizontal_rule_and_non_leading_dashes_keep_text():
     # A later chapter starting with --- must not be stripped as front matter.
     later_chapter = "# One\n\nBody.\n\n---\nkey: val\n---\n\nEnd."
     assert "key:" in " ".join(body for _title, body in chapters(later_chapter))
+
+
+def test_clean_and_chapters_drop_toml_front_matter():
+    raw = '+++\ntitle = "Post"\ndate = 2026-01-01\n+++\n\n# Body\n\nHello.'
+    assert sentences(clean(raw)) == ["Body", "Hello."]
+    assert chapters(raw) == [("Body", "Hello.")]
+    multi = (
+        '+++ \t\r\nsummary = """\r\na\r\nb\r\n"""\r\n'
+        "note = '''\r\nc\r\n'''\r\n+++  \r\n\r\n# Body\r\n\r\nHello."
+    )
+    assert sentences(clean(multi)) == ["Body", "Hello."]
+    assert chapters(multi) == [("Body", "Hello.")]
+    assert clean("+++\n+++\n\n# Body") == "Body"
+    assert clean('+++\ntitle = "x"\n+++') == ""
+    assert chapters('+++\ntitle = "x"\n+++') == []
+
+
+def test_toml_front_matter_edge_cases_keep_text():
+    unclosed = '+++\ntitle = "x"\n\nHello.'
+    assert sentences(clean(unclosed)) == ['title = "x"', "Hello."]
+    assert chapters(unclosed) == [('+++ title = "x"', '+++\ntitle = "x"'), ("Hello.", "Hello.")]
+    mid = 'Intro.\n\n+++\ntitle = "x"\n+++\n\nAfter.'
+    assert sentences(clean(mid)) == ["Intro.", 'title = "x"', "After."]
+    assert chapters(mid)[1] == ('+++ title = "x" +++', '+++\ntitle = "x"\n+++')
+    assert 'title = "x"' in clean('\n+++\ntitle = "x"\n+++\n\nAfter.')
+    assert 'title = "x"' in clean('+++\ntitle = "x"\n+++ not a close\n\nAfter.')
+    for mixed in ('+++\ntitle = "x"\n---\n\nAfter.', '+++\ntitle = "x"\n...\n\nAfter.'):
+        assert 'title = "x"' in clean(mixed)
+        assert 'title = "x"' in " ".join(body for _, body in chapters(mixed))
+    assert "title:" in clean("---\ntitle: x\n+++\n\nAfter.")
+    assert chapters('+++\ntitle = "x"\n---\na = "y"\n+++\n\n# Body\n\nHello.') == [("Body", "Hello.")]
+    assert 'title = "x"' in clean('---\ntitle: a\n---\n+++\ntitle = "x"\n+++\n\nAfter.')
