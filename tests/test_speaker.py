@@ -182,3 +182,51 @@ def test_configure_switches_source_and_forces_the_next_press_to_restart(speaker,
     assert sp.speed == 2.0
     sp.toggle()
     start.assert_called_once_with()
+
+def _voice(rate=100):
+    return type("V", (), {"config": type("C", (), {"sample_rate": rate})()})()
+
+
+def test_seek_uses_sample_offset_inside_rendered_sentence(speaker, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    sp = speaker.Speaker("voice.onnx", "x.txt")
+    sp._parts = ["first", "second sentence"]
+    sp._audio = [range(100), range(200)]  # 1s + 2s at 100 Hz
+    sp._voice = _voice(100)
+
+    sp.seek((1.0 + 1.0) / 3.0)  # 1s into 3s total = middle of second sentence
+
+    assert sp._idx == 1
+    assert sp._pos == 100
+    assert sp._pos_ratio is None
+
+
+def test_seek_into_unrendered_sentence_keeps_relative_position(speaker, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    sp = speaker.Speaker("voice.onnx", "x.txt")
+    sp._parts = ["aaaaa", "bbbbb"]  # equal length => equal estimated duration
+    sp._audio = [None, None]
+    sp._voice = _voice(100)
+
+    sp.seek(0.75)  # middle of second sentence
+
+    assert sp._idx == 1
+    assert sp._pos == 0
+    assert abs(sp._pos_ratio - 0.5) < 1e-6
+    # progress uses the estimated offset, not the sentence start
+    elapsed, total = sp.progress()
+    expected_total = (5 * speaker.SECONDS_PER_CHAR / 1.5) * 2
+    assert abs(total - expected_total) < 1e-6
+    assert abs(elapsed - total * 0.75) < 1e-6
+
+    # when the real audio arrives, the saved ratio becomes a sample offset
+    audio = list(range(200))
+    with sp._lock:
+        sp._audio[1] = audio
+        if sp._idx == 1 and sp._pos_ratio is not None:
+            sp._pos = int(sp._pos_ratio * len(audio))
+            sp._pos = min(sp._pos, max(0, len(audio) - 1))
+            sp._pos_ratio = None
+    assert sp._pos == 100
+    assert sp._pos_ratio is None
+
