@@ -399,6 +399,16 @@ def test_invalid_paste_shortcut_uses_default(config_cls, tmp_path, capsys):
     assert "[warning] paste_keys" in capsys.readouterr().out
 
 
+def test_discover_only_paired_piper_voices(config_module, tmp_path):
+    assert config_module.list_voices(tmp_path) == []
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    assert config_module.list_voices(tmp_path) == []
+    for name in ("b.onnx", "b.onnx.json", "a.onnx", "a.onnx.json", "unpaired.onnx"):
+        (voices / name).touch()
+    assert config_module.list_voices(tmp_path) == ["voices/a.onnx", "voices/b.onnx"]
+
+
 def test_single_voice_phrase_round_trips_as_one_item(config_cls, tmp_path, capsys):
     phrases = {"dictate": "hey there", "pause": ["wait", "hold on"], "send": []}
     path = tmp_path / "config.json"
