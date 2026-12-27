@@ -572,6 +572,63 @@ def test_uppercase_whisper_outros_match_english_and_turkish_foldings():
     assert drop_hallucinations("OK. SUBTITLES BY THE AMARA.ORG COMMUNITY") == "OK."
     assert drop_hallucinations("Bunu yarın yaparız. ALTYAZI M.K.") == "Bunu yarın yaparız."
     assert drop_hallucinations("Tamam. İZLEDİĞİNİZ İÇİN TEŞEKKÜRLER") == "Tamam."
+
+
+@pytest.mark.parametrize(
+    "phrase,in_sentence",
+    (
+        pytest.param("Sottotitoli creati dalla comunità Amara.org", "Ho visto sottotitoli creati dalla comunità Amara.org", id="it-credit"),
+        pytest.param("Grazie per la visione", "Ha detto grazie per la visione", id="it-outro"),
+        pytest.param("Napisy stworzone przez społeczność Amara.org", "To są napisy stworzone przez społeczność Amara.org", id="pl-credit"),
+        pytest.param("Dziękuję za oglądanie", "Powiedział dziękuję za oglądanie", id="pl-outro"),
+        pytest.param("Ondertiteld door de Amara.org gemeenschap", "Dit is ondertiteld door de Amara.org gemeenschap", id="nl-credit"),
+        pytest.param("Vielen Dank fürs Zuschauen", "Er sagte vielen Dank fürs Zuschauen", id="de-outro"),
+        pytest.param("Merci d'avoir regardé cette vidéo", "Il a dit merci d'avoir regardé cette vidéo", id="fr-outro"),
+        pytest.param("Спасибо за просмотр", "Он сказал спасибо за просмотр", id="ru-outro"),
+        pytest.param("Cảm ơn các bạn đã theo dõi", "Tôi muốn nói cảm ơn các bạn đã theo dõi", id="vi-outro"),
+    ),
+)
+def test_multilingual_outros_only_drop_final_sentence(phrase, in_sentence):
+    from whisperkey.reading import drop_hallucinations
+
+    assert drop_hallucinations(phrase) == ""
+    assert drop_hallucinations(f"Hello. {phrase}.") == "Hello."
+    assert drop_hallucinations(in_sentence) == in_sentence
+    nonfinal = f"{phrase}. Next sentence."
+    assert drop_hallucinations(nonfinal) == nonfinal
+
+
+@pytest.mark.parametrize(
+    "full,expected_prefix,standalone,in_sentence",
+    (
+        pytest.param("こんにちは。ご視聴ありがとうございました。", "こんにちは。", "ご視聴ありがとうございました", "今日はご視聴ありがとうございました", id="ja-outro"),
+        pytest.param("안녕하세요. 시청해주셔서 감사합니다!", "안녕하세요.", "시청해주셔서 감사합니다", "오늘 시청해주셔서 감사합니다", id="ko-outro"),
+        pytest.param("你好。谢谢观看。", "你好。", "谢谢观看", "今天谢谢观看", id="zh-outro"),
+    ),
+)
+def test_multilingual_cjk_outros_only_drop_final_sentence(full, expected_prefix, standalone, in_sentence):
+    from whisperkey.reading import drop_hallucinations
+
+    assert drop_hallucinations(full) == expected_prefix
+    assert drop_hallucinations(standalone) == ""
+    assert drop_hallucinations(in_sentence) == in_sentence
+    nonfinal = f"{standalone}。Next sentence."
+    assert drop_hallucinations(nonfinal) == nonfinal
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    (
+        ("こんにちは！ご視聴ありがとうございました！", "こんにちは！"),
+        ("你好？谢谢观看", "你好？"),
+    ),
+)
+def test_multilingual_cjk_fullwidth_sentence_boundaries(text, expected):
+    from whisperkey.reading import drop_hallucinations
+
+    assert drop_hallucinations(text) == expected
+
+
 def test_leading_newline_does_not_repeat_heading_in_body():
     raw = "\n## Title\nbody text.\n\n## Two\nmore."
     assert chapters(raw) == [("Title", "body text."), ("Two", "more.")]
