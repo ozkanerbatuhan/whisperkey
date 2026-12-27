@@ -158,6 +158,16 @@ def test_clean_reads_escaped_pipes_inside_table_cells():
     assert clean(table) == "Name pipe, Note a | b."
 
 
+def test_clean_drops_obsidian_embeds_and_comments():
+    assert clean("![[image.png]] after") == "after"
+    assert clean("![[image.png|300]] after") == "after"
+    assert clean("before ![[note#Heading|Alias]] after") == "before after"
+    assert clean("%%hidden%% shown") == "shown"
+    assert clean("first %%multi\nline\ncomment%% second") == "first second"
+    assert clean("100%% sure") == "100%% sure"
+    assert clean("keep `%%code%%`") == "keep"
+
+
 def test_clean_keeps_text_directly_below_a_table():
     for table in ("| a | b |\n|---|---|\n| 1 | 2 |", "a | b\n--- | ---\n1 | 2"):
         assert clean(f"{table}\nText right after.") == "a 1, b 2.\nText right after."

@@ -280,12 +280,16 @@ def _clean_markup(text: str) -> str:
         text,
     )
     text = html.unescape(text).replace("\xa0", " ")
+    # Obsidian comments (may span lines; an unmatched "%%" like "100%% sure" stays).
+    text = re.sub(r"%%.*?%%", "", text, flags=re.S)
     # Images before links: the link rule would leave the leading "!" behind.
     # The destination may hold one level of balanced parentheses, as in Wikipedia URLs.
     destination = r"(?:[^()]|\([^()]*\))"
     text = re.sub(r"!\[([^\]]*)\]\(" + destination + r"*\)", r"\1", text)
     # A link needs a destination; an image may have an empty one, as before.
     text = re.sub(r"\[([^\]]+)\]\(" + destination + r"+\)", r"\1", text)
+    # Obsidian embeds before wikilinks: the wikilink rule would leave the leading "!".
+    text = re.sub(r"!\[\[[^\]]+\]\]", "", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     # Leave trailing punctuation, and a closing bracket the address did not open.
