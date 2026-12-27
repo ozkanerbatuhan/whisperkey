@@ -139,6 +139,66 @@ def test_retry_row_is_visible_only_while_a_recording_is_waiting(monkeypatch):
     assert clicks == ["retry"]
 
 
+def test_language_menu_always_marks_the_current_language(monkeypatch):
+    class MenuItem:
+        def __init__(self, text, action, checked=None, **_kwargs):
+            self.text = text
+            self.action = action
+            self.checked = checked
+            if action is not None and hasattr(action, "__code__"):
+                assert action.__code__.co_argcount <= 2
+
+        def activate(self):
+            self.action(None, self)
+
+    class Menu:
+        SEPARATOR = MenuItem("-", None)
+
+        def __init__(self, *items):
+            self._items = items
+
+        @property
+        def items(self):
+            # Like pystray: a single callable is asked again on every read.
+            if len(self._items) == 1 and callable(self._items[0]):
+                return tuple(self._items[0]())
+            return self._items
+
+    monkeypatch.setitem(sys.modules, "PIL", Mock())
+    monkeypatch.setitem(sys.modules, "pystray", SimpleNamespace(
+        Icon=Mock(), Menu=Menu, MenuItem=MenuItem))
+    path = Path(__file__).resolve().parents[1] / "src/whisperkey/ui/tray.py"
+    spec = importlib.util.spec_from_file_location("whisperkey.ui._test_tray_language", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    cfg = SimpleNamespace(language="tr", keep_warm=False, history_size=0)
+    instance = module.Tray.__new__(module.Tray)
+    instance.app = SimpleNamespace(
+        cfg=cfg, set_language=lambda code: setattr(cfg, "language", code))
+    submenu = next(item for item in instance._menu().items if item.text == "Language").action
+
+    def marked():
+        return [item.text for item in submenu.items if item.checked(item)]
+
+    short = [label for _code, label in module.LANGS]
+    assert marked() == ["Turkish"]
+    assert [item.text for item in submenu.items] == short
+
+    # The same menu object has to follow Settings, which writes to cfg.
+    for code in ("uk", "vi"):
+        cfg.language = code
+        assert marked() == [code]
+        assert [item.text for item in submenu.items] == [*short, code]
+
+    submenu.items[-1].activate()
+    assert cfg.language == "vi"
+    submenu.items[1].activate()
+    assert cfg.language == "en"
+    assert marked() == ["English"]
+    assert [item.text for item in submenu.items] == short
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
