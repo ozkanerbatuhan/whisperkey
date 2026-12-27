@@ -247,6 +247,14 @@ def _drop_front_matter(text: str) -> str:
     return _FRONT_MATTER.sub("", text, count=1)
 
 
+# CommonMark requires at least three levels of balanced parentheses in destinations.
+_PAREN_1 = r"(?:[^()]|\([^()]*\))"
+_PAREN_2 = rf"(?:[^()]|\({_PAREN_1}*\))"
+_LINK_DEST_TOKEN = rf"(?:[^()]|\({_PAREN_2}*\))"
+_INLINE_IMAGE = re.compile(rf"!\[([^\]]*)\]\({_LINK_DEST_TOKEN}*\)")
+_INLINE_LINK = re.compile(rf"\[([^\]]+)\]\({_LINK_DEST_TOKEN}+\)")
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, links and markup; read short tables."""
     return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
@@ -301,11 +309,9 @@ def _clean_markup(text: str) -> str:
     # Obsidian comments (may span lines; an unmatched "%%" like "100%% sure" stays).
     text = re.sub(r"%%.*?%%", "", text, flags=re.S)
     # Images before links: the link rule would leave the leading "!" behind.
-    # The destination may hold one level of balanced parentheses, as in Wikipedia URLs.
-    destination = r"(?:[^()]|\([^()]*\))"
-    text = re.sub(r"!\[([^\]]*)\]\(" + destination + r"*\)", r"\1", text)
+    text = _INLINE_IMAGE.sub(r"\1", text)
     # A link needs a destination; an image may have an empty one, as before.
-    text = re.sub(r"\[([^\]]+)\]\(" + destination + r"+\)", r"\1", text)
+    text = _INLINE_LINK.sub(r"\1", text)
     # Obsidian embeds before wikilinks: the wikilink rule would leave the leading "!".
     text = re.sub(r"!\[\[[^\]]+\]\]", "", text)
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
