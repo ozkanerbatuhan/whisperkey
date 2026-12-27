@@ -8,6 +8,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 from .config import Config
+from .ui.monitors import foreground_process
 
 # Bound the encoded URI, since protocol handlers may impose their own limits.
 MAX_CLAUDE_URL_LENGTH = 2000
@@ -40,6 +41,12 @@ def open_url(url: str, protocol_check: bool = True) -> None:
         os.startfile(url)
     elif not webbrowser.open(url):
         raise OSError("no URL handler")
+
+
+def app_rule(rules: dict[str, dict], app: str | None) -> dict:
+    """The settings that `rules` changes for the program `app`, whatever its case."""
+    wanted = (app or "").lower()
+    return next((rule for name, rule in rules.items() if name.lower() == wanted), {})
 
 
 def deliver(
@@ -77,8 +84,14 @@ def deliver(
         # handle that without typing into the focused window.
         ok, label = session(text, send)
     else:
-        ok = paste(text, cfg.paste_keys, cfg.restore_clipboard)
-        label = "" if ok else "clipboard locked"
+        # The window in front now gets the text, not the one the recording started in.
+        rule = app_rule(cfg.app_rules, foreground_process()) if cfg.app_rules else {}
+        copy_only = rule.get("copy_only", False)
+        if copy_only:
+            ok = copy(text)
+        else:
+            ok = paste(text, rule.get("paste_keys", cfg.paste_keys), cfg.restore_clipboard)
+        label = ("copied" if copy_only else "") if ok else "clipboard locked"
     if warning:
         label = f"{warning} - {label or 'pasted'}"
-    return Delivery(ok, label, foreground_pasted=bool(ok and not voice_session))
+    return Delivery(ok, label, foreground_pasted=bool(ok and not voice_session and not copy_only))

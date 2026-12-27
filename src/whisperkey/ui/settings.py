@@ -16,6 +16,7 @@ from ..config import (
     TTS_SPEED_MAX,
     TTS_SPEED_MIN,
     check_number,
+    list_voices,
 )
 from ..hotkeys import check_hotkey, conflicts, pretty
 from ..startup import enabled as starts_with_windows
@@ -253,6 +254,10 @@ class SettingsWindow:
         self._keyfield("tts_key", "Read / pause (Backspace = off)", cfg.tts_key, True)
         self._keyfield("tts_prev_key", "Previous chapter", cfg.tts_prev_key, True)
         self._keyfield("tts_next_key", "Next chapter", cfg.tts_next_key, True)
+        voices = list_voices()
+        if cfg.tts_voice and cfg.tts_voice not in voices:
+            voices.append(cfg.tts_voice)
+        self._combo("tts_voice", "Voice", voices, cfg.tts_voice)
         self._entry("tts_speed", f"Speed ({TTS_SPEED_MIN:g}-{TTS_SPEED_MAX:g})",
                     cfg.tts_speed, 10)
         self._entry("tts_source", "File to read", cfg.tts_source)
@@ -415,6 +420,9 @@ class SettingsWindow:
         for key in ("keep_warm", "restore_clipboard", "overlay", "beep", "voice",
                     "spoken_punctuation"):
             setattr(cfg, key, bool(self.vars[key].get()))
+        tts_voice = self.vars["tts_voice"].get()
+        if tts_voice:
+            cfg.tts_voice = tts_voice
         cfg.tts_source = self.vars["tts_source"].get().strip() or cfg.tts_source
         cfg.voice_target = self.vars["voice_target"].get().strip()
         cfg.voice_name = voice_name
