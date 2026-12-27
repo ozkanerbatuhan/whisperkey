@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add a Start with Windows checkbox that uses the per-user Run key (#291)
+- Add Turkish spoken punctuation for colon ("iki nokta"), semicolon ("noktalı virgül") and ellipsis ("üç nokta"), matching longer phrases first (#309)
 - Stop a second copy of the tray app with a named mutex (#290)
 - Keep the last few transcripts in the tray, in memory only (#108)
 - Add German, Spanish, French and Portuguese voice commands (#273, #274, #275, #276)
@@ -47,13 +48,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Mark the current language in the tray's Language menu when it is not one of the short list (#316)
+- Read Markdown container labels and titles without speaking their colon markers (#315)
+- Keep titles, abbreviated dates and spaced German abbreviations together when reading aloud (#312)
+
+- Drop more trailing multilingual Whisper outros and recognize Chinese/Japanese sentence boundaries (#289)
+- Keep a failed recording in memory so the tray can send it to the engine again (#288)
+- Keep day numbers with German and Turkish month names when splitting read-aloud sentences (#311)
 - Drop Portuguese Whisper credit and "obrigado por assistir" outros at the end of a dictation (#289)
+- Quit and Unload end an engine that is still loading, instead of waiting for it (#282)
 - Preserve external edits to `config.json` when saving settings while WhisperKey is running (#284)
 - Clear the last dictation, tray tooltip, and panel status on "Clear history", and report when `F8` has nothing to paste (#286)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
 - Keep pasted dictation out of Windows clipboard history and the cloud clipboard (#241)
+- Keep the engine loaded while a recording runs longer than `idle_unload_sec` (#283)
 - Say "file not found" instead of continuing the old text after a switch to a missing read-aloud file (#260)
 - Print one line instead of a traceback when `--selftest` cannot read the file (#263)
+- Let the main key of a modified talk key (such as `ctrl+space`) through while its modifiers are not held, so Space and other keys still type (#279)
 - Keep ordinal numbers with the following lowercase word when splitting read-aloud sentences (#224)
 - Read short Markdown tables inside blockquotes, including nested quotes, and drop oversized quoted tables (#259)
 - Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
@@ -125,6 +136,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - fix(reading): strip nested blockquote markers (#88)
 - Keep combining marks attached to words in voice commands (#87)
 - Use default settings when config.json contains a non-object value (#84)
+- Drop leading TOML front matter between +++ lines before reading aloud (#313)
 
 ## [0.1.0] - 2026-12-20
 

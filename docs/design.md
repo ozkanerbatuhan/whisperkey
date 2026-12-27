@@ -84,6 +84,12 @@ tap without the key also reaching the focused window. That has a consequence:
 a bare letter with no modifier is rejected as a shortcut, because it could
 never be typed anywhere again.
 
+Only the combination is swallowed. With `ctrl+space` the main key is passed on
+to other programs while Ctrl is not held, so Space still types. Each press is
+decided once, on its first event, and its release follows that decision: a
+swallowed press has its release swallowed too, even when Ctrl is let go first,
+and a passed press has its release passed with no talk-key release reported.
+
 Esc is the opposite case and is deliberately *not* suppressed — swallowing it
 globally would lock up terminals and editors.
 

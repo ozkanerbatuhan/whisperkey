@@ -75,9 +75,12 @@ def _join_worker(proc) -> None:
 class EngineProxy:
     """Manages the child process: starts it on demand, ends it when idle."""
 
-    def __init__(self, cfg: Config, on_state=None):
+    def __init__(self, cfg: Config, on_state=None, is_recording=None):
         self.cfg = cfg
         self.on_state = on_state or (lambda *a: None)
+        # True while a recording is really receiving audio. A long recording is
+        # use, so the idle timer must not unload the engine under the speaker.
+        self.is_recording = is_recording or (lambda: False)
         self._proc: mp.Process | None = None
         self._conn = None
         self._backend = "idle"
@@ -85,6 +88,11 @@ class EngineProxy:
         self._lock = threading.RLock()
         self._last_use = 0.0
         self._stop = threading.Event()
+        # Bumped when quit or unload abandons a child that is still loading.
+        # start() compares it so a cancelled load does not become an error or
+        # a CPU fallback.
+        self._generation = 0
+        self._starting = None
         threading.Thread(target=self._idle_watch, daemon=True).start()
 
     # -- state
@@ -102,9 +110,13 @@ class EngineProxy:
     def start(self) -> None:
         """Start the process and wait for the model. No-op if it is already up."""
         with self._lock:
+            if self._stop.is_set():
+                return
             if self.loaded:
                 self._last_use = time.time()
                 return
+            generation = self._generation
+            fallback_before = self._cpu_fallback
             self._teardown()
             parent, child = mp.Pipe()
             cfg_dict = asdict(self.cfg)
@@ -116,14 +128,37 @@ class EngineProxy:
             )
             proc.start()
             child.close()
+            # Published before the wait so quit can end this child without
+            # taking the lock start() holds until the model answers.
+            self._starting = proc
+            if self._abandoned(generation):
+                # Quit or unload landed after the child started but before it
+                # was published, so _abandon_start() could not see it to end it.
+                self._finish_starting(proc)
+                parent.close()
+                if proc.is_alive():
+                    proc.terminate()
+                _join_worker(proc)
+                self._cpu_fallback = fallback_before
+                return
             try:
                 reply = self._receive(parent, starting_proc=proc)
             except (EOFError, OSError) as exc:
+                self._finish_starting(proc)
                 parent.close()
                 _join_worker(proc)
+                if self._abandoned(generation):
+                    self._cpu_fallback = fallback_before
+                    return
                 raise RuntimeError(
                     f"the engine process died while loading the model (exit code {proc.exitcode})"
                 ) from exc
+            self._finish_starting(proc)
+            if self._abandoned(generation):
+                self._cpu_fallback = fallback_before
+                parent.close()
+                _join_worker(proc)
+                return
             kind, payload = reply[:2]
             if kind != "ready":
                 parent.close()
@@ -194,7 +229,23 @@ class EngineProxy:
             self._proc = None
         self._backend = "idle"
 
+    def _abandoned(self, generation: int) -> bool:
+        return generation != self._generation or self._stop.is_set()
+
+    def _finish_starting(self, proc) -> None:
+        if self._starting is proc:
+            self._starting = None
+
+    def _abandon_start(self) -> None:
+        # start() holds _lock until the child answers. Waiting for that lock
+        # would wait out the download, which is what quit has to avoid.
+        self._generation += 1
+        proc = self._starting
+        if proc is not None and proc.is_alive():
+            proc.terminate()
+
     def unload(self) -> None:
+        self._abandon_start()
         with self._lock:
             if self._proc is None:
                 return
@@ -203,14 +254,23 @@ class EngineProxy:
 
     def _idle_watch(self) -> None:
         while not self._stop.wait(5.0):
-            if self.cfg.keep_warm or self.cfg.idle_unload_sec <= 0:
-                continue
-            with self._lock:
-                idle = self.loaded and (
-                    time.time() - self._last_use > self.cfg.idle_unload_sec
-                )
-            if idle:
-                self.unload()
+            self._check_idle()
+
+    def _check_idle(self, now: float | None = None) -> None:
+        if self.cfg.keep_warm or self.cfg.idle_unload_sec <= 0:
+            return
+        now = time.time() if now is None else now
+        with self._lock:
+            if not self.loaded:
+                return
+            # While audio is arriving, the engine is in use: refresh the timer.
+            # When the recording is cancelled or the microphone goes quiet,
+            # is_recording() turns false and the normal idle limit applies.
+            if self.is_recording():
+                self._last_use = now
+            idle = now - self._last_use > self.cfg.idle_unload_sec
+        if idle:
+            self.unload()
 
     def close(self) -> None:
         self._stop.set()
@@ -222,7 +282,17 @@ class EngineProxy:
         lang = language if language is not None else self.cfg.language
         audio_sec = len(audio) / self.cfg.samplerate
         with self._lock:
-            self.start()
+            while True:
+                self.start()
+                if self._conn is not None:
+                    break
+                # start() returns quietly when quit or unload abandoned the
+                # load. Quitting ends the dictation; unloading only drops the
+                # model, so load it again instead of losing the dictation.
+                if self._stop.is_set():
+                    raise RuntimeError(
+                        "WhisperKey closed while the engine was loading the model"
+                    )
             try:
                 self._conn.send(("job", audio, lang))
                 reply = self._receive(self._conn)
