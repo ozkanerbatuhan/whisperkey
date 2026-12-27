@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reject `Shift` + printable keys, everyday editing/window shortcuts (`Ctrl+C`, `Ctrl+V`, `Ctrl+X`, `Ctrl+Z`, `Alt+Tab`, `Alt+F4`), and the configured `paste_keys` shortcut in `check_hotkey()` (#317)
 - Read Markdown container labels and titles without speaking their colon markers (#315)
 
 - Drop more trailing multilingual Whisper outros and recognize Chinese/Japanese sentence boundaries (#289)

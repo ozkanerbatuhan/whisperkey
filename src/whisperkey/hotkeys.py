@@ -67,7 +67,17 @@ def split_hotkey(hotkey: str) -> tuple[list[str], str]:
     return mods, (rest[-1] if rest else "")
 
 
-def check_hotkey(hotkey: str) -> str | None:
+_RESERVED_SHORTCUTS = {
+    "ctrl+c": "copy",
+    "ctrl+v": "paste",
+    "ctrl+x": "cut",
+    "ctrl+z": "undo",
+    "alt+tab": "switching windows",
+    "alt+f4": "closing windows",
+}
+
+
+def check_hotkey(hotkey: str, paste_keys: str = "ctrl+v") -> str | None:
     """Is the shortcut safe? If not, return the reason.
 
     The talk key is suppressed globally, so a bare typing or editing key
@@ -91,6 +101,15 @@ def check_hotkey(hotkey: str) -> str | None:
     printable = len(original) == 1 and original.isprintable()
     if not mods and (printable or main in {"space", "enter", "tab", "backspace"}):
         return f"'{main}' alone will not do - it gets swallowed while typing, add a modifier"
+    combo = format_hotkey(parts)
+    if mods == ["shift"] and len(main) == 1 and main.isprintable():
+        return f"'{combo}' would block typing shifted '{main}' - add Ctrl or Alt, or use a function key"
+    paste_combo = format_hotkey(part.strip().lower() for part in (paste_keys or "").split("+"))
+    if paste_combo and combo == paste_combo:
+        return f"'{combo}' is your paste shortcut - pick another talk key"
+    reason = _RESERVED_SHORTCUTS.get(combo)
+    if reason:
+        return f"'{combo}' is a standard shortcut for {reason} - pick another talk key"
     return None
 
 
