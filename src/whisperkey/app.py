@@ -88,7 +88,9 @@ class App:
         self.tray = Tray(self)
         # the voice itself loads lazily (warm()), so an unused speaker costs nothing
         self.speaker = Speaker(str(_data_path(cfg.tts_voice)), cfg.tts_source, cfg.tts_speed,
-                               on_error=lambda msg: self._ui(self._show, msg, T.FAIL, 3000))
+                               on_error=lambda msg: self._ui(self._show, msg, T.FAIL, 3000),
+                               on_voice_rejected=lambda failed, previous: self._ui(
+                                   self._restore_voice, failed, previous))
         self.listener: Listener | None = None
         self.voice_failure = ""         # why the listener stopped by itself; cfg.voice is kept
         self._voice_dictation = False   # the running dictation was started by voice
@@ -875,6 +877,17 @@ class App:
 
         set_enabled(bool(on))
 
+    def _restore_voice(self, failed: str, previous: str) -> None:
+        if str(_data_path(self.cfg.tts_voice)) != failed:
+            return
+        path = Path(previous)
+        self.cfg.tts_voice = path.relative_to(DATA_DIR).as_posix() if path.is_relative_to(
+            DATA_DIR
+        ) else str(path)
+        self.cfg.save()
+        if self._settings is not None:
+            self._settings.vars["tts_voice"].set(self.cfg.tts_voice)
+
     def apply_settings(self, reload_model: bool, rebind: bool) -> None:
         self.machine.tap_threshold = self.cfg.tap_threshold
         self.overlay.offset = self.cfg.overlay_offset
@@ -882,7 +895,8 @@ class App:
         self.sounds.enabled = self.cfg.beep
         self.sounds.set_volume(self.cfg.sound_volume)
         self._sync_recorder()
-        self.speaker.configure(self.cfg.tts_source, self.cfg.tts_speed)
+        self.speaker.configure(self.cfg.tts_source, self.cfg.tts_speed,
+                               str(_data_path(self.cfg.tts_voice)))
         if reload_model:
             threading.Thread(target=self.engine.unload, daemon=True).start()
         if rebind:

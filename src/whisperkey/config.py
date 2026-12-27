@@ -35,6 +35,21 @@ DATA_DIR = _data_dir()
 CONFIG_PATH = DATA_DIR / "config.json"
 MODEL_DIR = DATA_DIR / "models"
 
+
+def list_voices(data_dir: Path | None = None) -> list[str]:
+    """Discover paired Piper voice files (.onnx + .onnx.json) under DATA_DIR/voices.
+
+    Returns paths relative to `data_dir` using forward slashes (matching
+    `Config.tts_voice`), sorted lexicographically.
+    """
+    base = DATA_DIR if data_dir is None else Path(data_dir)
+    return sorted(
+        path.relative_to(base).as_posix()
+        for path in (base / "voices").glob("*.onnx")
+        if path.is_file() and path.with_suffix(".onnx.json").is_file()
+    )
+
+
 DEVICES = ["auto", "cuda", "cpu"]
 COMPUTE = ["auto", "int8_float16", "float16", "int8"]
 OUTPUT_TARGETS = ["paste", "claude"]

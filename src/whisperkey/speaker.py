@@ -38,16 +38,25 @@ SECONDS_PER_CHAR = 0.065        # rough estimate at 1x until a sentence is rende
 class Speaker:
     def __init__(self, voice_path: str, source: str, speed: float = 1.5,
                  device: str | None = None,
-                 on_error: Callable[[str], None] | None = None):
+                 on_error: Callable[[str], None] | None = None,
+                 on_voice_rejected: Callable[[str, str], None] | None = None):
         self.voice_path = voice_path
         self.on_error = on_error        # short message for the overlay, from any thread
+        self.on_voice_rejected = on_voice_rejected
         self.source = Path(source).expanduser()
         # Clamp here too, not only in set_speed(): a hand-edited config value
         # must not read outside the range until the first speed key press.
         self.speed = round(max(SPEED_MIN, min(SPEED_MAX, speed)), 2)
         self.device = device
         self._voice = None
-        self._load_lock = threading.Lock()
+        self._loaded_path = voice_path
+        self._desired_path = voice_path
+        self._voice_seq = 0
+        self._loading_seq: int | None = None
+        self._last_error: Exception | None = None
+        self._last_error_seq: int | None = None
+        self._voice_cond = threading.Condition()
+        self._reading_voice = None
         self._lock = threading.RLock()
         self._wake = threading.Condition(self._lock)
 
@@ -68,30 +77,135 @@ class Speaker:
 
     def warm(self) -> None:
         """Load the voice and render one word; the first real call is then fast."""
-        threading.Thread(target=self._voice_ready, daemon=True).start()
+        with self._voice_cond:
+            if self._loading_seq is not None:
+                return
+            if self._voice is not None and self._loaded_path == self._desired_path:
+                return
+            if self._last_error is not None and self._last_error_seq == self._voice_seq:
+                return
+            self._start_load_locked(self._desired_path, report_error=False)
+
+    def _select_voice(self, voice_path: str) -> None:
+        with self._voice_cond:
+            if voice_path == self._desired_path:
+                if self._loading_seq is not None:
+                    return
+                if self._voice is not None and self._loaded_path == voice_path:
+                    return
+                if self._last_error is None:
+                    # Never loaded and unchanged: stay lazy until warm() or start().
+                    return
+            if self._voice is not None and voice_path == self._loaded_path:
+                # Reverted to the already-loaded voice while another load was in flight.
+                self._desired_path = voice_path
+                self._voice_seq += 1
+                self._loading_seq = None
+                self.voice_path = voice_path
+                self._voice_cond.notify_all()
+                return
+            self._desired_path = voice_path
+            self._start_load_locked(voice_path, report_error=True)
+
+    def _start_load_locked(self, path: str, *, report_error: bool) -> int:
+        self._voice_seq += 1
+        seq = self._voice_seq
+        self._loading_seq = seq
+        self._last_error = None
+        self._last_error_seq = None
+        threading.Thread(
+            target=self._load_voice_worker,
+            args=(seq, path, report_error),
+            daemon=True,
+        ).start()
+        return seq
+
+    def _load_voice_worker(self, seq: int, path: str, report_error: bool) -> None:
+        try:
+            from piper import PiperVoice
+
+            voice = PiperVoice.load(path)
+            with self._voice_cond:
+                if seq != self._voice_seq:
+                    return
+            for _ in voice.synthesize("hazır"):
+                pass
+        except Exception as exc:
+            with self._voice_cond:
+                stale = seq != self._voice_seq
+                if not stale:
+                    self._loading_seq = None
+                    self._last_error = exc
+                    self._last_error_seq = seq
+                    if report_error or self._voice is not None:
+                        self._desired_path = self._loaded_path
+                    self._voice_cond.notify_all()
+            if not stale:
+                if report_error and self.on_voice_rejected is not None:
+                    self.on_voice_rejected(path, self._loaded_path)
+                self._report_voice_error(path, exc, notify=report_error)
+            return
+
+        with self._voice_cond:
+            if seq != self._voice_seq:
+                return
+            self._voice = voice
+            self._loaded_path = path
+            self.voice_path = path
+            self._loading_seq = None
+            self._last_error = None
+            self._last_error_seq = None
+            self._voice_cond.notify_all()
+
+    def _report_voice_error(self, path: str, exc: Exception, *, notify: bool) -> None:
+        log.error("read aloud: cannot use voice %s: %s", path, exc)
+        if notify and self.on_error is not None:
+            self.on_error("voice not found" if isinstance(exc, FileNotFoundError)
+                          else "read aloud failed")
 
     def _voice_ready(self):
-        with self._load_lock:
-            if self._voice is None:
-                from piper import PiperVoice
-
-                self._voice = PiperVoice.load(self.voice_path)
-                for _ in self._voice.synthesize("hazır"):
-                    pass
-        return self._voice
+        while True:
+            with self._voice_cond:
+                waited_seq = self._loading_seq
+                if waited_seq is not None:
+                    while self._loading_seq == waited_seq:
+                        self._voice_cond.wait()
+                    if self._loading_seq is not None:
+                        continue
+                    if self._voice is not None:
+                        return self._voice
+                    if self._last_error is not None and self._last_error_seq == self._voice_seq:
+                        raise self._last_error
+                    continue
+                if self._voice is not None and self._loaded_path == self._desired_path:
+                    return self._voice
+                seq = self._start_load_locked(self._desired_path, report_error=False)
+                while self._loading_seq == seq:
+                    self._voice_cond.wait()
+                if self._loading_seq is not None:
+                    continue
+                if self._voice is not None:
+                    return self._voice
+                if self._last_error is not None:
+                    raise self._last_error
 
     @property
     def rate(self) -> int:
+        if self._reading_voice is not None:
+            return self._reading_voice.config.sample_rate
         return self._voice_ready().config.sample_rate
 
-    def _render(self, text: str, speed: float) -> np.ndarray:
+    def _render(self, text: str, speed: float, voice=None) -> np.ndarray:
         from piper import SynthesisConfig
 
+        if voice is None:
+            voice = self._voice_ready()
         cfg = SynthesisConfig(length_scale=1.0 / speed)
-        chunks = [c.audio_int16_array for c in self._voice_ready().synthesize(text, syn_config=cfg)]
+        chunks = [c.audio_int16_array for c in voice.synthesize(text, syn_config=cfg)]
         audio = np.concatenate(chunks) if chunks else np.zeros(0, np.int16)
+        rate = voice.config.sample_rate
         # a short breath between sentences
-        return np.concatenate([audio, np.zeros(int(self.rate * 0.12 / speed), np.int16)])
+        return np.concatenate([audio, np.zeros(int(rate * 0.12 / speed), np.int16)])
 
     def _synth_loop(self) -> None:
         while True:
@@ -99,8 +213,9 @@ class Speaker:
                 while (todo := self._next_missing()) is None:
                     self._wake.wait()
                 gen, speed, text = self._gen, self.speed, self._parts[todo]
+                voice = self._reading_voice
             try:
-                audio = self._render(text, speed)
+                audio = self._render(text, speed, voice)
             except Exception as exc:
                 # Drop this reading, so the loop does not retry the same
                 # sentence forever; the thread itself must stay alive.
@@ -110,6 +225,7 @@ class Speaker:
                         self._gen += 1
                         self._parts, self._starts, self._titles = [], [], []
                         self._audio = []
+                        self._reading_voice = None
                         self._idx = self._pos = 0
                 if not stale:
                     self._fail(exc)
@@ -120,7 +236,7 @@ class Speaker:
 
     def _fail(self, exc: Exception) -> None:
         """Stop reading after a voice error and tell the user (the path goes to the log)."""
-        log.error("read aloud: cannot use voice %s: %s", self.voice_path, exc)
+        log.error("read aloud: cannot use voice %s: %s", self._desired_path, exc)
         self.stop()
         if self.on_error is not None:
             self.on_error("voice not found" if isinstance(exc, FileNotFoundError)
@@ -151,8 +267,9 @@ class Speaker:
                     self._pos = 0
                     self._wake.notify()
             done = self._idx >= len(self._parts)
+            rate = self._rate_or_default()
         if self.tap is not None and filled:
-            self.tap(out[:filled, 0], self._rate_or_default())
+            self.tap(out[:filled, 0], rate)
         if done:
             self.state = "idle"
             raise sd.CallbackStop
@@ -180,7 +297,7 @@ class Speaker:
         except OSError:
             return 0.0
 
-    def configure(self, source: str, speed: float) -> None:
+    def configure(self, source: str, speed: float, voice_path: str | None = None) -> None:
         """Apply Settings without a restart. A new source file resets the
         mtime mark, so its next press starts it from the top even when it is
         older than the text that was read last."""
@@ -189,6 +306,8 @@ class Speaker:
             self.source = path
             # A missing file also reports 0.0, so keep a path change distinct.
             self._mtime = None
+        if voice_path:
+            self._select_voice(str(voice_path))
         self.set_speed(speed)
 
     def toggle(self) -> str:
@@ -229,9 +348,15 @@ class Speaker:
         if not parts:
             self._tell("nothing to read")
             return
+        try:
+            voice = self._voice_ready()
+        except Exception as exc:
+            self._fail(exc)
+            return
         with self._wake:
             self._mtime = self._source_mtime()
             self._gen += 1
+            self._reading_voice = voice
             self._parts = parts
             self._starts, self._titles = starts, titles
             self._audio = [None] * len(parts)
@@ -240,6 +365,9 @@ class Speaker:
         self._play_stream(parts)
 
     def _play_stream(self, parts: list[str]) -> None:
+        with self._lock:
+            if self._parts is not parts:
+                return
         try:
             self._open_stream()
         except Exception as exc:
@@ -282,13 +410,17 @@ class Speaker:
             frac = self._pos / len(cur) if cur is not None and len(cur) else 0.0
             self.speed = speed
             self._gen += 1
+            gen = self._gen
             busy = idx < len(self._parts)
             text = self._parts[idx] if busy else ""
+            voice = self._reading_voice
         if not busy:
             return speed
         # render the current sentence right here so the change is heard at once
-        audio = self._render(text, speed)
+        audio = self._render(text, speed, voice)
         with self._wake:
+            if self._gen != gen:
+                return speed
             self._audio = [None] * len(self._parts)
             if self._idx == idx:
                 self._audio[idx] = audio
@@ -339,7 +471,8 @@ class Speaker:
     # ------------------------------------------------------------ progress
 
     def _rate_or_default(self) -> int:
-        return self._voice.config.sample_rate if self._voice else 22050
+        voice = self._reading_voice or self._voice
+        return voice.config.sample_rate if voice else 22050
 
     def _durations(self) -> list[float]:
         """Seconds per sentence at the current speed; unrendered ones are estimated."""
