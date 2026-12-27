@@ -66,6 +66,7 @@ class Speaker:
         self._audio: list[np.ndarray | None] = []
         self._idx = 0                   # sentence being played
         self._pos = 0                   # sample offset inside it
+        self._pos_ratio: float | None = None  # unresolved seek inside not-yet-rendered audio
         self._gen = 0                   # bumps on new text / speed change
         self._mtime: float | None = 0.0
         self._stream = None
@@ -227,12 +228,20 @@ class Speaker:
                         self._audio = []
                         self._reading_voice = None
                         self._idx = self._pos = 0
+                        self._pos_ratio = None
                 if not stale:
                     self._fail(exc)
                 continue
             with self._lock:
                 if gen == self._gen and todo < len(self._audio):
                     self._audio[todo] = audio
+                    # A seek into this sentence may have happened before it was
+                    # rendered; apply the saved relative position now that we know
+                    # the real sample count.
+                    if todo == self._idx and self._pos_ratio is not None:
+                        self._pos = int(self._pos_ratio * len(audio))
+                        self._pos = min(self._pos, max(0, len(audio) - 1))
+                        self._pos_ratio = None
 
     def _fail(self, exc: Exception) -> None:
         """Stop reading after a voice error and tell the user (the path goes to the log)."""
@@ -361,6 +370,7 @@ class Speaker:
             self._starts, self._titles = starts, titles
             self._audio = [None] * len(parts)
             self._idx = self._pos = 0
+            self._pos_ratio = None
             self._wake.notify()
         self._play_stream(parts)
 
@@ -406,8 +416,6 @@ class Speaker:
             return speed
         with self._lock:
             idx = self._idx
-            cur = self._audio[idx] if idx < len(self._audio) else None
-            frac = self._pos / len(cur) if cur is not None and len(cur) else 0.0
             self.speed = speed
             self._gen += 1
             gen = self._gen
@@ -421,22 +429,34 @@ class Speaker:
         with self._wake:
             if self._gen != gen:
                 return speed
+            # A seek can land while the sentence is rendered above. Its offset counts
+            # samples at the old speed, so carry the position over as a ratio.
+            cur = self._audio[self._idx] if self._idx < len(self._audio) else None
+            if cur is not None:
+                self._pos_ratio = self._pos / len(cur) if len(cur) else None
+            self._pos = 0
             self._audio = [None] * len(self._parts)
             if self._idx == idx:
                 self._audio[idx] = audio
-                self._pos = int(frac * len(audio))
+                self._pos = min(int((self._pos_ratio or 0.0) * len(audio)), max(0, len(audio) - 1))
+                self._pos_ratio = None
             self._wake.notify()
         return speed
 
     # ------------------------------------------------------------ chapters / seek
 
-    def _jump(self, idx: int) -> None:
-        """Move to the start of sentence `idx` (sentence granularity is enough)."""
+    def _jump(self, idx: int, pos: int = 0, ratio: float | None = None) -> None:
+        """Move to sentence `idx`, optionally at a sample offset within it.
+
+        `ratio` is used when the target sentence is not rendered yet: the real
+        sample offset is applied once its audio exists.
+        """
         with self._wake:
             if not self._parts:
                 return
             self._idx = max(0, min(len(self._parts) - 1, idx))
-            self._pos = 0
+            self._pos = max(0, pos)
+            self._pos_ratio = ratio
             self._wake.notify()
             finished = self.state == "idle"
             parts = self._parts
@@ -460,11 +480,26 @@ class Speaker:
         self._jump(self._starts[c - 1] if into < 2.0 and c > 0 else self._starts[c])
 
     def seek(self, fraction: float) -> None:
-        durs = self._durations()
-        target, t = fraction * sum(durs), 0.0
+        with self._lock:
+            durs = self._durations_locked()
+            audio = list(self._audio)
+        if not durs:
+            return
+        target = max(0.0, min(1.0, fraction)) * sum(durs)
+        t = 0.0
         for i, d in enumerate(durs):
-            if t + d > target:
-                self._jump(i)
+            if t + d > target or i == len(durs) - 1:
+                offset = max(0.0, min(d, target - t))
+                cur = audio[i]
+                if cur is not None:
+                    pos = int(offset / d * len(cur)) if d else 0
+                    pos = min(pos, max(0, len(cur) - 1))
+                    self._jump(i, pos)
+                else:
+                    # Not rendered yet: remember the relative position and apply it
+                    # once this sentence has real audio.
+                    ratio = (offset / d) if d else 0.0
+                    self._jump(i, 0, ratio=ratio)
                 return
             t += d
 
@@ -474,22 +509,39 @@ class Speaker:
         voice = self._reading_voice or self._voice
         return voice.config.sample_rate if voice else 22050
 
+    def _durations_locked(self) -> list[float]:
+        """Seconds per sentence at the current speed; unrendered ones are estimated.
+
+        Caller must hold self._lock.
+        """
+        rate = self._rate_or_default()
+        done = [(len(a), len(p)) for a, p in zip(self._audio, self._parts, strict=True)
+                if a is not None]
+        per_char = (sum(a for a, _ in done) / rate / sum(c for _, c in done)) if done \
+            else SECONDS_PER_CHAR / self.speed
+        return [len(a) / rate if a is not None else len(p) * per_char
+                for a, p in zip(self._audio, self._parts, strict=True)]
+
     def _durations(self) -> list[float]:
         """Seconds per sentence at the current speed; unrendered ones are estimated."""
         with self._lock:
-            rate = self._rate_or_default()
-            done = [(len(a), len(p)) for a, p in zip(self._audio, self._parts, strict=True)
-                    if a is not None]
-            per_char = (sum(a for a, _ in done) / rate / sum(c for _, c in done)) if done \
-                else SECONDS_PER_CHAR / self.speed
-            return [len(a) / rate if a is not None else len(p) * per_char
-                    for a, p in zip(self._audio, self._parts, strict=True)]
+            return self._durations_locked()
 
     def progress(self) -> tuple[float, float]:
         """(elapsed, total) seconds of the current text at the current speed."""
         with self._lock:
-            durs = self._durations()
-            elapsed = sum(durs[:self._idx]) + self._pos / self._rate_or_default()
+            durs = self._durations_locked()
+            if self._idx < len(durs):
+                cur = self._audio[self._idx] if self._idx < len(self._audio) else None
+                if cur is not None:
+                    offset = self._pos / self._rate_or_default()
+                elif self._pos_ratio is not None:
+                    offset = self._pos_ratio * durs[self._idx]
+                else:
+                    offset = self._pos / self._rate_or_default()
+            else:
+                offset = 0.0
+            elapsed = sum(durs[:self._idx]) + offset
             return elapsed, sum(durs)
 
     def timeline(self) -> list[tuple[float, float, str]]:
