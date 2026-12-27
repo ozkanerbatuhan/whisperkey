@@ -94,7 +94,8 @@ def test_recent_submenu_copies_the_chosen_transcript(monkeypatch):
     assert history.entries() == ()
 
 
-def test_retry_row_is_visible_only_while_a_recording_is_waiting(monkeypatch):
+@pytest.fixture
+def menu_tray(monkeypatch):
     class MenuItem:
         def __init__(self, text, action, **kwargs):
             self.text = text
@@ -110,16 +111,44 @@ def test_retry_row_is_visible_only_while_a_recording_is_waiting(monkeypatch):
         SEPARATOR = MenuItem("-", None)
 
         def __init__(self, *items):
-            self.items = items
+            self._items = items
+
+        @property
+        def items(self):
+            if len(self._items) == 1 and callable(self._items[0]):
+                return self._items[0]()
+            return self._items
 
     monkeypatch.setitem(sys.modules, "PIL", Mock())
     monkeypatch.setitem(sys.modules, "pystray", SimpleNamespace(
         Icon=Mock(), Menu=Menu, MenuItem=MenuItem))
     path = Path(__file__).resolve().parents[1] / "src/whisperkey/ui/tray.py"
-    spec = importlib.util.spec_from_file_location("whisperkey.ui._test_tray_retry", path)
+    spec = importlib.util.spec_from_file_location("whisperkey.ui._test_tray_menu", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
+    return module.Tray.__new__(module.Tray)
+
+
+def test_language_menu_follows_settings_without_rebuilding_the_tray(menu_tray):
+    cfg = SimpleNamespace(language="tr")
+    selected = []
+    menu_tray.app = SimpleNamespace(cfg=cfg, set_language=selected.append)
+    menu = menu_tray._menu()
+    languages = next(item.action for item in menu.items if item.text == "Language")
+
+    common = [row.text for row in languages.items]
+    for code, label in (("uk", "uk"), ("vi", "vi"), ("tr", "Turkish")):
+        cfg.language = code
+        rows = list(languages.items)
+        checked = [row for row in rows if row.kwargs["checked"](row)]
+        assert [row.text for row in checked] == [label]
+        assert [row.text for row in rows] == common + ([] if code == "tr" else [code])
+        checked[0].activate()
+        assert selected[-1] == code
+
+
+def test_retry_row_is_visible_only_while_a_recording_is_waiting(menu_tray):
     waiting = {"on": False}
     clicks = []
     app = SimpleNamespace(
@@ -129,9 +158,8 @@ def test_retry_row_is_visible_only_while_a_recording_is_waiting(monkeypatch):
         retry_last=lambda: clicks.append("retry"),
         status_line=lambda: "ready",
     )
-    instance = module.Tray.__new__(module.Tray)
-    instance.app = app
-    row = next(item for item in instance._menu().items if item.text == "Try the last recording again")
+    menu_tray.app = app
+    row = next(item for item in menu_tray._menu().items if item.text == "Try the last recording again")
     assert row.kwargs["visible"](row) is False
     waiting["on"] = True
     assert row.kwargs["visible"](row) is True
