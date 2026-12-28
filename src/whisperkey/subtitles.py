@@ -84,6 +84,15 @@ def _wrap_cue(text):
     return _wrap_unspaced(text, widths)
 
 
+def _ends_sentence(text, next_word):
+    bare = text.rstrip().rstrip("”’\"')]")
+    if bare.endswith(".") and not bare.endswith("..."):
+        from .reading import period_ends_sentence
+
+        return period_ends_sentence(text, next_word)
+    return bare.endswith(SENTENCE_END)
+
+
 def _word_cues(words):
     start = end = 0.0
     text = ""
@@ -91,9 +100,9 @@ def _word_cues(words):
         if not word.strip():
             continue
         if text and (
-            text.rstrip().rstrip("”’\"')]").endswith(SENTENCE_END)
-            or first - end >= PAUSE_SECONDS
+            first - end >= PAUSE_SECONDS
             or last - start > MAX_CUE_SECONDS
+            or _ends_sentence(text, word)
             or _display_width((text + word).strip()) > MAX_CUE_CHARS
         ):
             yield start, end, text
