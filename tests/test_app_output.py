@@ -19,19 +19,19 @@ from whisperkey.history import History  # noqa: E402
 @pytest.fixture
 def app_module(monkeypatch):
     # Exercise the worker without loading Windows, audio or GUI dependencies.
-    for name in ("tkinter", "whisperkey.audio", "whisperkey.console",
-                 "whisperkey.engine_proc", "whisperkey.listener", "whisperkey.paster",
+    for name in ("tkinter", "whisperkey.audio", "whisperkey.engine_proc", "whisperkey.listener",
+                 "whisperkey.platform.console", "whisperkey.platform.paster",
                  "whisperkey.sounds", "whisperkey.speaker", "whisperkey.ui.theme",
                  "whisperkey.ui.onboarding", "whisperkey.ui.overlay", "whisperkey.ui.panel",
                  "whisperkey.ui.settings", "whisperkey.ui.tray"):
         monkeypatch.setitem(sys.modules, name, Mock())
-    monkeypatch.setattr(whisperkey, "console", sys.modules["whisperkey.console"], raising=False)
     spec = importlib.util.spec_from_file_location(
         "whisperkey._test_app", Path(whisperkey.__file__).with_name("app.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "time", Mock(monotonic=Mock(return_value=100.0)))
-    monkeypatch.setattr(module, "keyboard", Mock())
+    for name in ("paste", "clip_only", "console", "send_keys"):
+        monkeypatch.setattr(module, name, Mock())
     return module
 
 
@@ -189,7 +189,7 @@ def test_late_send_after_claude_dictation(app_module, app, monkeypatch, before_d
     else:
         assert app_module.console.type_into.call_args_list == [
             call(123, "hello", enter=False), call(123, "", enter=True)]
-    app_module.keyboard.send.assert_not_called()
+    app_module.send_keys.assert_not_called()
 
 
 @pytest.mark.parametrize("target, fallback, paste_ok, send, expected", [
@@ -214,9 +214,9 @@ def test_foreground_send(app_module, app, monkeypatch, target, fallback, paste_o
         app_module.paste.assert_not_called()
     if expected:
         app_module.time.sleep.assert_called_once_with(0.15)
-        app_module.keyboard.send.assert_called_once_with("enter")
+        app_module.send_keys.assert_called_once_with("enter")
     else:
-        app_module.keyboard.send.assert_not_called()
+        app_module.send_keys.assert_not_called()
 
 
 def test_worker_remembers_each_new_transcript(app):
@@ -318,7 +318,7 @@ def test_failed_transcription_can_be_tried_again_without_sending(app, app_module
     app._worker()
     assert app._failed_job is None
     assert app.last_text == "hello"
-    app_module.keyboard.send.assert_not_called()
+    app_module.send_keys.assert_not_called()
     app_module.paste.assert_called_once()
 
 
@@ -533,7 +533,7 @@ def test_spoken_punctuation_is_opt_in_and_uses_transcript_language(app_module, a
     run_worker(app)
     assert app.last_text == "Merhaba, Dünya.\nSon."
     assert app_module.paste.call_args.args[0] == app.last_text
-    app_module.keyboard.send.assert_not_called()
+    app_module.send_keys.assert_not_called()
 
 
 def test_spoken_break_does_not_request_console_enter(app_module, app):
@@ -544,7 +544,7 @@ def test_spoken_break_does_not_request_console_enter(app_module, app):
     app.engine.transcribe.return_value.text = "First new paragraph. Second."
     run_worker(app)
     app_module.console.type_into.assert_called_once_with(123, "First\n\nSecond.", enter=False)
-    app_module.keyboard.send.assert_not_called()
+    app_module.send_keys.assert_not_called()
 
 
 @pytest.mark.parametrize("text, voice, spoken_stop, expected", [

@@ -15,17 +15,16 @@ from __future__ import annotations
 import io
 import threading
 import wave
-import winsound
 from array import array
 from pathlib import Path
+
+from .platform import beep, play_wav
 
 SOUND_DIR = Path(__file__).resolve().parent / "assets" / "sounds"
 KINDS = ("start", "stop", "done", "fail")
 
 # fallback: square-wave tones played when a wav is missing (old behavior)
 TONES = {"start": (880, 60), "stop": (620, 60), "done": (1320, 45), "fail": (300, 180)}
-
-_FLAGS = winsound.SND_MEMORY | winsound.SND_NODEFAULT
 
 
 def _scaled(path: Path, volume: float) -> bytes:
@@ -93,7 +92,7 @@ class Sounds:
 
     def _play_wav(self, kind: str, data: bytes) -> None:
         try:
-            winsound.PlaySound(data, _FLAGS)
+            play_wav(data)
         except RuntimeError:
             self._fallback(kind)
 
@@ -101,13 +100,13 @@ class Sounds:
         # Beep is synchronous; the caller may be the hook thread, do not block it
         freq, dur = TONES[kind]
 
-        def beep() -> None:
+        def tone() -> None:
             try:
-                winsound.Beep(freq, dur)
+                beep(freq, dur)
             except RuntimeError:
                 pass
 
-        threading.Thread(target=beep, daemon=True).start()
+        threading.Thread(target=tone, daemon=True).start()
 
     def preview(self, kind: str = "done") -> None:
         """The settings window's "preview" - plays even when sounds are off."""

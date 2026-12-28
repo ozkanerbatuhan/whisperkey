@@ -9,16 +9,15 @@ and terminates it.
 from __future__ import annotations
 
 import gc
-import os
 import re
 import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from .config import MODEL_DIR, Config
 from .model_download import model_path
+from .platform import enable_cuda_dlls as _enable_cuda_dlls
 
 
 @dataclass
@@ -29,29 +28,6 @@ class Result:
     elapsed: float
     segments: list[tuple[float, float, str]] = field(default_factory=list)
     words: list[list[tuple[float, float, str]]] = field(default_factory=list)
-
-
-def _enable_cuda_dlls() -> None:
-    """Put the pip-installed cuBLAS/cuDNN DLLs where CTranslate2 can see them.
-
-    Without them CUDA silently fails to start and we fall back to the CPU with
-    no visible reason why.
-    """
-    try:
-        import nvidia
-    except ImportError:
-        return
-    # nvidia is a namespace package: no __file__, but it has __path__
-    bins = [p for root in nvidia.__path__ for p in Path(root).glob("*/bin")]
-    for path in bins:
-        try:
-            os.add_dll_directory(str(path))
-        except OSError:
-            pass
-    if bins:
-        os.environ["PATH"] = os.pathsep.join(
-            [str(p) for p in bins] + [os.environ.get("PATH", "")]
-        )
 
 
 def cuda_available() -> bool:

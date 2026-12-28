@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import tkinter as tk
 from dataclasses import replace
 from tkinter import ttk
@@ -19,6 +18,7 @@ from ..config import (
     list_voices,
 )
 from ..hotkeys import check_hotkey, conflicts, pretty
+from ..platform import dark_titlebar
 from ..startup import enabled as starts_with_windows
 from . import theme as T
 from .keyfield import KeyField
@@ -73,26 +73,10 @@ class SettingsWindow:
 
         self._build()
         self.win.update_idletasks()
-        self._dark_titlebar()
+        dark_titlebar(self.win)
         self._center(root)
 
     # -- appearance
-
-    def _dark_titlebar(self) -> None:
-        """Dark title bar; otherwise a light strip sits on top of a dark body."""
-        try:
-            self.win.update_idletasks()
-            hwnd = ctypes.windll.user32.GetParent(self.win.winfo_id()) or \
-                self.win.winfo_id()
-            value = ctypes.c_int(1)
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                ctypes.c_void_p(hwnd), 20, ctypes.byref(value), ctypes.sizeof(value))
-            # DWM only repaints once it is told the frame changed
-            SWP = 0x0001 | 0x0002 | 0x0004 | 0x0020  # NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED
-            ctypes.windll.user32.SetWindowPos(
-                ctypes.c_void_p(hwnd), None, 0, 0, 0, 0, SWP)
-        except Exception:
-            pass
 
     def _style(self) -> None:
         # dropdown lists are Tk, not ttk; their colors come from the option database

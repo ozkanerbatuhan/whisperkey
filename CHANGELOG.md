@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Correct stale documentation for code size, read-aloud tables, CI Python versions and spoken-punctuation languages (#293)
 - Move Paste again and slow shortcut work off the keyboard hook (#200)
+- Group Windows keyboard, clipboard, window, monitor, console, sound and CUDA helpers under `whisperkey.platform` (#80)
 - chore: move soundfile to dev extra (#174)
 - refactor: move whole-utterance matching into templates (#96)
 - Use `~/Library/Application Support/whisperkey` for macOS package installs (#81)
@@ -61,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Warn and fall back to Ctrl when `copy_modifier` names an unknown key. An empty value still disables copy-only mode (#369).
+- Read Obsidian callouts aloud by title or, when untitled, by type, skipping the fold marker (#366)
 - Keep HTML tags, line breaks, and comments inside inline code spans when reading aloud
 - Handle up to three levels of balanced parentheses in Markdown link and image destinations (#29)
 - Decode UTF-32 LE and BE read-aloud files with a BOM instead of misreading them as UTF-16 or the system code page (#169)
