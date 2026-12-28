@@ -473,10 +473,11 @@ _ABBREVIATIONS = {
     "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
     "doç.", "bkz.", "yy.", "sn.", "usw.",
     "ph.d.", "mt.", "lt.", "capt.", "sra.", "mme.",
+    "ca.", "bzw.", "dra.", "cf.",
 }
 # Like "no.", these also end ordinary sentences, so they only count before a number.
 _NUMBER_ABBREVIATIONS = {
-    "p.", "pp.", "vol.", "ch.", "sec.",
+    "p.", "pp.", "vol.", "ch.", "sec.", "nr.", "eq.", "ref.",
     "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
 }
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
@@ -524,9 +525,19 @@ def sentences(text: str) -> list[str]:
                 lower = word.lower()
                 after = line[token.end():].lstrip()
                 before_number = re.match(r"\d", after)
+                # "et al." can end a sentence, so it only continues after "et"
+                # and before a number, a bracket or a lower-case word.
+                et_al = (
+                    lower == "al."
+                    and token.group().endswith(".")
+                    and re.search(r"(?<!\w)et\s*$", line[:token.start()].lower())
+                    and bool(after)
+                    and (after[0].isdigit() or after[0] in "([{" or after[0].islower())
+                )
                 if (
                     token["spaced"]
                     or lower in _ABBREVIATIONS
+                    or et_al
                     or (lower == "no." and before_number)
                     # A closing quote or bracket after the full stop ends the reference.
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
