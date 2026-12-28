@@ -1,4 +1,4 @@
-"""Read text aloud with a local Piper voice: play, pause, seek, chapters, speed.
+"""Read text aloud with a local Piper or Kokoro voice: play, pause, seek, chapters, speed.
 
 The text comes from a file (`tts_source`) that something else keeps writing -
 for example a Claude Code Stop hook that saves the last answer. One key
@@ -26,12 +26,12 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 
-from .config import TTS_SPEED_MAX, TTS_SPEED_MIN
+from .config import clamp_tts_speed
 from .reading import chapters, decode_text, sentences
 from .streams import streams
 
 log = logging.getLogger(__name__)
-SPEED_MIN, SPEED_MAX, SPEED_STEP = TTS_SPEED_MIN, TTS_SPEED_MAX, 0.1
+SPEED_STEP = 0.1
 SECONDS_PER_CHAR = 0.065        # rough estimate at 1x until a sentence is rendered
 
 
@@ -39,14 +39,18 @@ class Speaker:
     def __init__(self, voice_path: str, source: str, speed: float = 1.5,
                  device: str | None = None,
                  on_error: Callable[[str], None] | None = None,
-                 on_voice_rejected: Callable[[str, str], None] | None = None):
+                 on_voice_rejected: Callable[[str, str], None] | None = None,
+                 loader: Callable[[str], object] | None = None,
+                 engine: str = "piper"):
         self.voice_path = voice_path
         self.on_error = on_error        # short message for the overlay, from any thread
         self.on_voice_rejected = on_voice_rejected
+        self._loader = loader
+        self._engine = engine
         self.source = Path(source).expanduser()
         # Clamp here too, not only in set_speed(): a hand-edited config value
         # must not read outside the range until the first speed key press.
-        self.speed = round(max(SPEED_MIN, min(SPEED_MAX, speed)), 2)
+        self.speed = clamp_tts_speed(speed, engine)
         self.device = device
         self._voice = None
         self._loaded_path = voice_path
@@ -123,13 +127,16 @@ class Speaker:
 
     def _load_voice_worker(self, seq: int, path: str, report_error: bool) -> None:
         try:
-            from piper import PiperVoice
+            if self._loader is None:
+                from piper import PiperVoice
 
-            voice = PiperVoice.load(path)
+                voice = PiperVoice.load(path)
+            else:
+                voice = self._loader(path)
             with self._voice_cond:
                 if seq != self._voice_seq:
                     return
-            for _ in voice.synthesize("hazır"):
+            for _ in voice.synthesize("hazır" if self._loader is None else "ready"):
                 pass
         except Exception as exc:
             with self._voice_cond:
@@ -197,12 +204,16 @@ class Speaker:
         return self._voice_ready().config.sample_rate
 
     def _render(self, text: str, speed: float, voice=None) -> np.ndarray:
-        from piper import SynthesisConfig
-
         if voice is None:
             voice = self._voice_ready()
-        cfg = SynthesisConfig(length_scale=1.0 / speed)
-        chunks = [c.audio_int16_array for c in voice.synthesize(text, syn_config=cfg)]
+        if self._loader is None:
+            from piper import SynthesisConfig
+
+            cfg = SynthesisConfig(length_scale=1.0 / speed)
+            raw_chunks = voice.synthesize(text, syn_config=cfg)
+        else:
+            raw_chunks = voice.synthesize(text, speed=speed)
+        chunks = [c.audio_int16_array for c in raw_chunks]
         audio = np.concatenate(chunks) if chunks else np.zeros(0, np.int16)
         rate = voice.config.sample_rate
         # a short breath between sentences
@@ -411,7 +422,7 @@ class Speaker:
         return self.set_speed(self.speed - SPEED_STEP)
 
     def set_speed(self, speed: float) -> float:
-        speed = round(max(SPEED_MIN, min(SPEED_MAX, speed)), 2)
+        speed = clamp_tts_speed(speed, self._engine)
         if speed == self.speed:
             return speed
         with self._lock:

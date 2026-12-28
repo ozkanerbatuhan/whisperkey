@@ -58,7 +58,13 @@ def list_voices(data_dir: Path | None = None) -> list[str]:
 DEVICES = ["auto", "cuda", "cpu"]
 COMPUTE = ["auto", "int8_float16", "float16", "int8"]
 OUTPUT_TARGETS = ["paste", "claude"]
-_CHOICES = {"device": DEVICES, "compute_type": COMPUTE, "output_target": OUTPUT_TARGETS}
+TTS_ENGINES = ["piper", "kokoro"]
+_CHOICES = {
+    "device": DEVICES,
+    "compute_type": COMPUTE,
+    "output_target": OUTPUT_TARGETS,
+    "tts_engine": TTS_ENGINES,
+}
 
 # Mirror faster_whisper.tokenizer._LANGUAGE_CODES without importing the engine at startup.
 LANGUAGES = frozenset("""
@@ -86,9 +92,16 @@ DEFAULT_PROMPT = (
     "and pushed. Let's run DRC and ERC before we merge the pull request."
 )
 
-# The one read-aloud speed range: config loading, the Settings label and the
-# speaker clamp all read it from here so they cannot drift apart again.
+# Keep the saved Piper range when switching engines. Kokoro accepts at most 2x.
 TTS_SPEED_MIN, TTS_SPEED_MAX = 0.8, 2.5
+KOKORO_SPEED_MAX = 2.0
+
+
+def clamp_tts_speed(speed: float, engine: str) -> float:
+    """Clamp and round a read-aloud speed to the effective range for `engine`."""
+    maximum = KOKORO_SPEED_MAX if engine == "kokoro" else TTS_SPEED_MAX
+    return round(max(TTS_SPEED_MIN, min(maximum, speed)), 2)
+
 
 # A None minimum means strictly positive. Zero is valid for volume and idle timeout.
 _NUMERIC_LIMITS = {
@@ -290,13 +303,18 @@ class Config:
     beep: bool = True
     sound_volume: float = 0.7       # 0 = silent, 1 = as recorded
 
-    # read aloud (Piper); empty tts_key turns it off
+    # read aloud (Piper or Kokoro); empty tts_key turns it off
+    tts_engine: str = "piper"       # piper | kokoro (selected at startup)
     tts_key: str = ""               # tap: play / pause, double tap: media play/pause
     tts_prev_key: str = ""          # previous / next chapter
     tts_next_key: str = ""
     tts_prev_idle: str = ""         # sent by those keys when nothing is being read,
     tts_next_idle: str = ""         # e.g. "ctrl+shift+tab" / "ctrl+tab" for a knob
-    tts_voice: str = "voices/tr_TR-dfki-medium.onnx"   # relative to the data dir
+    tts_voice: str = "voices/tr_TR-dfki-medium.onnx"   # Piper voice, relative to the data dir
+    tts_kokoro_model: str = "voices/kokoro-v1.0.onnx"  # Kokoro ONNX model, relative to the data dir
+    tts_kokoro_voices: str = "voices/voices-v1.0.bin"  # Kokoro voice pack, relative to the data dir
+    tts_kokoro_voice: str = "af_heart"                 # voice id inside tts_kokoro_voices
+    tts_kokoro_lang: str = "en-us"                     # language code for Kokoro
     tts_source: str = "~/.claude/last-answer.txt"      # the file that is read
     tts_speed: float = 1.5
     double_tap: float = 0.35
