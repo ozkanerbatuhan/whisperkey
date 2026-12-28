@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Read Obsidian callouts aloud by title or, when untitled, by type, skipping the fold marker (#366)
 - Keep HTML tags, line breaks, and comments inside inline code spans when reading aloud
 - Handle up to three levels of balanced parentheses in Markdown link and image destinations (#29)
 - Decode UTF-32 LE and BE read-aloud files with a BOM instead of misreading them as UTF-16 or the system code page (#169)

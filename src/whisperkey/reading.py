@@ -110,7 +110,7 @@ def _drop_indented_code(text: str) -> str:
 
 
 _QUOTE_PREFIX = re.compile(r"^[ \t]*(?:>[ \t]*)+")
-_ALERT = re.compile(r"\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*", re.I)
+_ALERT = re.compile(r"\[!([^\[\]\s]+)\][+-]?(?:[ \t]+(.*))?")
 _CONTAINER = re.compile(
     r"^ {0,3}:{3,}[ \t]*(note|tip|info|warning|danger|caution|important)"
     r"(?:[ \t]+([^\n]*?))?[ \t]*$",
@@ -131,7 +131,7 @@ def _strip_quotes(text: str) -> str:
         content = line[prefix.end():]
         # Only a newly opened quote can introduce an alert, including a nested one.
         if depth > previous_depth and (alert := _ALERT.fullmatch(content)):
-            content = alert.group(1).capitalize() + ":"
+            content = alert.group(2) or alert.group(1).capitalize() + ":"
         lines[i] = content
         previous_depth = depth
     return "\n".join(lines)
