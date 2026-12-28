@@ -417,6 +417,11 @@ whisperkey.bat --speak notes.md --output notes.wav
                                   render text or markdown to a WAV file
 ```
 
+Running `whisperkey.bat` with arguments (such as `--speak notes.md --output notes.wav`
+or `--selftest a.wav`) keeps your current working directory so relative paths resolve
+from where you ran the command, preserves the CLI exit code, and exits without pausing.
+Running `whisperkey.bat` with no arguments still pauses before closing the console.
+
 `transcribe.bat` (or `whisperkey --transcribe`) takes `--language xx` and prints
 `{"file": ..., "text": ..., "language": ...}` per file, or `{"file": ..., "error": ...}`.
 By default it removes trailing Whisper hallucinations and applies configured word
