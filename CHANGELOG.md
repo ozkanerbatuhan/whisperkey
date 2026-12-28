@@ -78,6 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep externally deleted settings absent from `config.json` when saving unrelated in-memory changes
 - Clear the last dictation, tray tooltip, and panel status on "Clear history", and report when `F8` has nothing to paste (#286)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
+- Refresh the device list once when a missing configured microphone is blocked by the voice listener (#194)
 - Keep pasted dictation out of Windows clipboard history and the cloud clipboard (#241)
 - Keep the engine loaded while a recording runs longer than `idle_unload_sec` (#283)
 - Say "file not found" instead of continuing the old text after a switch to a missing read-aloud file (#260)
