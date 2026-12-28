@@ -271,6 +271,23 @@ _INLINE_IMAGE = re.compile(rf"!\[([^\]]*)\]\({_LINK_DEST_TOKEN}*\)")
 _INLINE_LINK = re.compile(rf"\[([^\]]+)\]\({_LINK_DEST_TOKEN}+\)")
 
 
+_HTML_COMMENT = r"<!--.*?-->"
+_OBSIDIAN_COMMENT = r"%%.*?%%"
+_INLINE_CODE = r"(?<!`)(?P<ticks>`+)(?!`)(?:(?!\r?\n[ \t]*\r?\n).)+?(?<!`)(?P=ticks)(?!`)"
+_COMMENT_OR_CODE = re.compile(
+    rf"(?P<code>{_INLINE_CODE})|(?P<html>{_HTML_COMMENT})|{_OBSIDIAN_COMMENT}", re.S
+)
+
+
+def _drop_comments(text: str) -> str:
+    """Drop complete HTML and Obsidian comments outside inline code spans."""
+    if "<!--" not in text and "%%" not in text:
+        return text
+    return _COMMENT_OR_CODE.sub(
+        lambda m: m.group("code") or (" " if m.group("html") else ""), text
+    )
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, links and markup; read short tables."""
     return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
@@ -295,7 +312,7 @@ def _clean_markup(text: str) -> str:
         r"\1", text, flags=re.M,
     )
     # Before the arrow rule, which would turn the closing "-->" into ", ".
-    text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
+    text = re.sub(_HTML_COMMENT, " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
     # Match a whole break before list cleanup can turn "* * *" into "* *".
     text = re.sub(r"^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*(?:\n|$)", "", text, flags=re.M)
@@ -323,7 +340,7 @@ def _clean_markup(text: str) -> str:
     )
     text = html.unescape(text).replace("\xa0", " ")
     # Obsidian comments (may span lines; an unmatched "%%" like "100%% sure" stays).
-    text = re.sub(r"%%.*?%%", "", text, flags=re.S)
+    text = re.sub(_OBSIDIAN_COMMENT, "", text, flags=re.S)
     # Images before links: the link rule would leave the leading "!" behind.
     text = _INLINE_IMAGE.sub(r"\1", text)
     # A link needs a destination; an image may have an empty one, as before.
@@ -535,6 +552,7 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     raw = _drop_front_matter(raw)
     raw = _without_fences(raw)
     raw = _drop_indented_code(raw)
+    raw = _drop_comments(raw)
     out: list[list[str]] = []          # [title, body]
     marked = False
     for para in re.split(r"\n\s*\n", raw):
