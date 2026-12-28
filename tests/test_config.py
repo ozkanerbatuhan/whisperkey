@@ -15,7 +15,10 @@ def config_module(tmp_path, monkeypatch):
         if sys.platform.startswith("linux"):
             # Linux's dumpkeys needs a privileged console. Keep the shortcut
             # parser and config validation real, replacing just the key map.
-            scan_codes = {"ctrl": (29,), "shift": (42,), "v": (47,), "insert": (110,)}
+            scan_codes = {
+                "ctrl": (29,), "control": (29,), "left ctrl": (29,), "alt": (56,),
+                "shift": (42,), "v": (47,), "insert": (110,),
+            }
 
             def lookup(key):
                 if key not in scan_codes:
@@ -427,6 +430,24 @@ def test_invalid_paste_shortcut_uses_default(config_cls, tmp_path, capsys):
 
     assert config_cls.load() == config_cls(beam_size=3)
     assert "[warning] paste_keys" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("modifier", ["strg", "shfit", "ctrl+shfit", "ctrl, shift"])
+def test_unknown_copy_modifier_warns_and_uses_ctrl(config_cls, tmp_path, capsys, modifier):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"copy_modifier": modifier, "beam_size": 3}), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(copy_modifier="ctrl", beam_size=3)
+    assert f"[warning] copy_modifier is invalid ({modifier!r}); using default" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("modifier", ["", "shift", "control", "left ctrl", "ctrl+shift"])
+def test_valid_copy_modifier_is_preserved(config_cls, tmp_path, capsys, modifier):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"copy_modifier": modifier}), encoding="utf-8")
+
+    assert config_cls.load().copy_modifier == modifier
+    assert "copy_modifier" not in capsys.readouterr().out
 
 
 def test_discover_only_paired_piper_voices(config_module, tmp_path):

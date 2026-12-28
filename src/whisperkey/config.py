@@ -388,6 +388,17 @@ class Config:
                         continue
                 if key == "paste_keys" and not _valid_paste_keys(value, "paste_keys", "using default"):
                     continue
+                if key == "copy_modifier" and value.strip():
+                    from .platform.keyboard import parse_hotkey
+
+                    try:
+                        steps = parse_hotkey(value.strip().lower())
+                    except ValueError:
+                        steps = ()
+                    # "ctrl+shift" can be held; a sequence such as "a, b" cannot.
+                    if len(steps) != 1:
+                        print(f"[warning] copy_modifier is invalid ({value!r}); using default")
+                        continue
                 if key == "language" and value not in LANGUAGES:
                     print(f"[warning] language is invalid ({value!r}); using default")
                     continue
