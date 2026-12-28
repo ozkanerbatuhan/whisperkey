@@ -1013,11 +1013,27 @@ def test_clean_reads_github_alerts_as_labels():
     assert clean("> text\n\n> [!note]") == "text\n\nNote:"
 
 
+@pytest.mark.parametrize(("marker", "spoken"), [
+    ("[!note]- Title", "Title"),
+    ("[!info] Title", "Title"),
+    ("[!quote] Someone", "Someone"),
+    ("[!todo]", "Todo:"),
+    ("[!NOTE] example", "example"),
+    ("[!OTHER]", "Other:"),
+    ("[!my-type]+ **Custom title**", "Custom title"),
+    ("[!info]-  ", "Info:"),
+])
+def test_read_aloud_uses_the_callout_title_or_type(marker, spoken):
+    parts = chapters(f"> {marker}\n> Body.")
+    assert [s for _, body in parts for s in sentences(body)] == [spoken, "Body."]
+
+
 def test_clean_keeps_literal_alert_markers():
     assert clean("[!NOTE]") == "[!NOTE]"
     assert clean("> text\n> [!NOTE]") == "text\n[!NOTE]"
-    assert clean("> [!NOTE] example") == "[!NOTE] example"
-    assert clean("> [!OTHER]") == "[!OTHER]"
+    assert clean("[!info] Title") == "[!info] Title"
+    assert clean("> text\n> [!info]- Title") == "text\n[!info]- Title"
+    assert clean("> [!info](page.md)") == "!info"
     assert clean("> `[!NOTE]`") == "[!NOTE]"
 
 
