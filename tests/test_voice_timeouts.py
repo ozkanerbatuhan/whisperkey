@@ -653,6 +653,8 @@ def test_translate_rejects_turbo_before_recording_and_ignores_auto_repeat(dictat
     assert "translate" in app._show.call_args.args[0]
     assert app.machine.mode is Mode.IDLE and app.jobs.empty()
 
-    app._press(clock.now + 1.0, False)
+    app.speaker.state = "idle"
+    clock.now += 1.0
+    app._press(clock.now, False)
     app._release(clock.now)
     assert app.jobs.get_nowait() == (audio, False, False, False, False)
