@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wrap spaced Korean and other wide-script subtitle cues by display width, and measure word-timed cue limits by display width
 - Quit and Unload end an engine that is still loading, instead of waiting for it (#282)
 - Preserve external edits to `config.json` when saving settings while WhisperKey is running (#284)
+- Keep externally deleted settings absent from `config.json` when saving unrelated in-memory changes
 - Clear the last dictation, tray tooltip, and panel status on "Clear history", and report when `F8` has nothing to paste (#286)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
 - Keep pasted dictation out of Windows clipboard history and the cloud clipboard (#241)

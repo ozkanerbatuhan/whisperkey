@@ -472,6 +472,32 @@ def test_save_keeps_external_edits_made_after_load(config_cls, tmp_path):
     assert saved["future_flag"] is True
 
 
+def test_save_keeps_external_key_deletions_made_after_load(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "initial_prompt": "custom vocab", "max_duration": 30, "future_flag": True,
+    }), encoding="utf-8")
+    settings = config_cls.load()
+    path.write_text('{"future_flag": true}', encoding="utf-8")
+
+    # Changing the language twice must not restore the values removed on disk.
+    for language in ("en", "auto"):
+        settings.language = language
+        settings.save()
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert saved["language"] == language
+        assert "initial_prompt" not in saved
+        assert "max_duration" not in saved
+        assert saved["beam_size"] == config_cls().beam_size
+        assert saved["future_flag"] is True
+
+    settings.max_duration = 45
+    settings.save()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["max_duration"] == 45
+    assert "initial_prompt" not in saved
+
+
 def test_save_prefers_in_memory_change_when_same_key_changed_in_both_places(config_cls, tmp_path):
     path = tmp_path / "config.json"
     path.write_text(

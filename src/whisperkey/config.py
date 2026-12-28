@@ -429,16 +429,18 @@ class Config:
         data: dict = {}
         preserved_disk_keys: set[str] = set()
         if merging:
-            # Keep values edited in the file while whisperkey ran; if the same
-            # key changed in memory too, whisperkey's in-memory change wins.
+            # Keep values edited or removed in the file while whisperkey ran; if
+            # the same key changed in memory too, whisperkey's in-memory change wins.
             for key, value in current.items():
                 mem_changed = not _same_value(value, self._loaded_values[key])
+                disk_removed = key not in disk and key in self._loaded_raw
                 disk_changed = key in disk and (
                     key not in self._loaded_raw
                     or not _same_value(disk[key], self._loaded_raw[key])
                 )
-                if not mem_changed and disk_changed:
-                    data[key] = copy.deepcopy(disk[key])
+                if not mem_changed and (disk_changed or disk_removed):
+                    if not disk_removed:
+                        data[key] = copy.deepcopy(disk[key])
                     preserved_disk_keys.add(key)
                 else:
                     data[key] = value
