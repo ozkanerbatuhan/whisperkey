@@ -200,6 +200,22 @@ def test_clean_drops_obsidian_embeds_and_comments():
     assert clean("keep `%%code%%`") == "keep"
 
 
+@pytest.mark.parametrize(("start", "end"), [("<!--", "-->"), ("%%", "%%")])
+def test_chapters_skip_comments_across_paragraphs(start, end):
+    hidden = f"{start}\nNotes\n\n## Removed\n\n**Secret:** Draft.\n{end}"
+    assert chapters(f"# Intro\n\nHello.\n\n{hidden}\n\nBye.") == [("Intro", "Hello.\n\nBye.")]
+    assert chapters(f"Hello.\n\n{hidden}\n\nBye.") == [("Hello.", "Hello."), ("Bye.", "Bye.")]
+    assert chapters(hidden) == []
+
+
+def test_chapter_comment_markers_in_code_or_without_a_closer():
+    assert chapters("# Intro\n\n100%% sure.\n\n## Next\n\nBody.") == [
+        ("Intro", "100%% sure."), ("Next", "Body."),
+    ]
+    raw = "Use `<!--` to open.\n\n## Real\n\n<!--\nNotes\n\n## Removed\n-->\n\nBye."
+    assert chapters(raw) == [("Use <!-- to open.", "Use <!-- to open."), ("Real", "Bye.")]
+
+
 def test_clean_keeps_text_directly_below_a_table():
     for table in ("| a | b |\n|---|---|\n| 1 | 2 |", "a | b\n--- | ---\n1 | 2"):
         assert clean(f"{table}\nText right after.") == "a 1, b 2.\nText right after."
