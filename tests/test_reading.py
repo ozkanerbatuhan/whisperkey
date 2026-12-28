@@ -910,6 +910,37 @@ def test_page_volume_and_section_abbreviations_can_end_a_sentence():
     assert sentences("P. Smith came. Ok.") == ["P. Smith came.", "Ok."]
 
 
+@pytest.mark.parametrize("text", [
+    "Das kostet ca. 5 Euro.",
+    "Rot bzw. blau.",
+    "Siehe Nr. 5 unten.",
+    "La Dra. Ruiz habla.",
+    "Compare cf. Smith.",
+    "Smith et al. 2020 found it.",
+    "Eq. 5 holds.",
+    "See Ref. 7 too.",
+])
+def test_read_aloud_keeps_more_abbreviations_together(text):
+    assert sentences(text) == [text]
+
+
+def test_et_al_can_still_end_a_sentence():
+    assert sentences(
+        "This was shown by Smith et al. The next study disagreed."
+    ) == ["This was shown by Smith et al.", "The next study disagreed."]
+    # Before a bracket or a lower-case word it continues instead.
+    assert sentences("Smith et al. (2020) found it. Yes.") == [
+        "Smith et al. (2020) found it.", "Yes.",
+    ]
+    assert sentences("Smith et al. found it. Yes.") == [
+        "Smith et al. found it.", "Yes.",
+    ]
+    # A bare "al." is not the abbreviation.
+    assert sentences("He called Al. She answered.") == [
+        "He called Al.", "She answered.",
+    ]
+
+
 def test_setext_headings_become_chapters():
     raw = "Title\n=====\nbody one.\n\nOther\n-----\nbody two."
     assert chapters(raw) == [("Title", "body one."), ("Other", "body two.")]
