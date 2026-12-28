@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep HTML tags, line breaks, and comments inside inline code spans when reading aloud
 - Handle up to three levels of balanced parentheses in Markdown link and image destinations (#29)
 - Decode UTF-32 LE and BE read-aloud files with a BOM instead of misreading them as UTF-16 or the system code page (#169)
 - Seek to the middle of a sentence in read aloud, not only to its start (#6)

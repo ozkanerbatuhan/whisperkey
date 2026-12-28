@@ -432,6 +432,70 @@ def test_clean_drops_inline_html_and_decodes_entities():
     assert clean("&amp; and &nbsp; x") == "& and x"
     assert clean("a < b and x<5, y > 2") == "a < b and x<5, y > 2"
     assert clean("go -> there") == "go, there"
+
+
+def test_clean_keeps_html_tags_breaks_and_comments_inside_code_spans():
+    assert clean("Type `<div>` next.") == "Type <div> next."
+    assert clean("Type `<br>` next.") == "Type <br> next."
+    assert sentences(clean("Type `<br>` next.")) == ["Type <br> next."]
+    assert clean("Type `<br/>` and `<BR />` next.") == "Type <br/> and <BR /> next."
+    assert clean('Type `<span class="x">hi</span>` and `</div>` next.') == (
+        'Type <span class="x">hi</span> and </div> next.'
+    )
+    assert clean("Type ``<div>`` and `` `<br>` `` next.") == "Type <div> and <br> next."
+    assert clean("Type `<!-- note -->` and <!-- hidden --> next.") == (
+        "Type <!-- note --> and next."
+    )
+    assert clean("Use `<div>` with <b>bold</b><br>and `snake_case`") == (
+        "Use <div> with bold\nand snake case"
+    )
+    assert clean("<b>`<div>`</b> and <div>`foo`</div><div>`bar`</div>") == (
+        "<div> and foo bar"
+    )
+    assert clean("Use `<!--` to open, then a --> b.") == "Use <!-- to open, then a, b."
+    assert clean("A `\n\n<div>hello</div>\n\n` B") == "A \n\n hello \n\n B"
+
+
+def test_clean_keeps_urls_inside_html_code_spans_and_drops_ordinary_urls():
+    assert clean('Type `<a href="https://example.com">docs</a>` next.') == (
+        'Type <a href="https://example.com">docs</a> next.'
+    )
+    assert clean('Type `<img src="www.example.com/a.png">` next.') == (
+        'Type <img src="www.example.com/a.png"> next.'
+    )
+    assert clean("Type `<!-- https://example.com -->` next.") == (
+        "Type <!-- https://example.com --> next."
+    )
+    assert clean('Type `<a href="https://example.com">docs</a>` and https://other.com next.') == (
+        'Type <a href="https://example.com">docs</a> and next.'
+    )
+    assert clean('See https://other.com`<a href="https://example.com">docs</a>` next.') == (
+        'See <a href="https://example.com">docs</a> next.'
+    )
+    assert clean('See [`<a href="https://example.com">docs</a>`](docs/chapter_(old_(v2)).md).') == (
+        'See <a href="https://example.com">docs</a>.'
+    )
+    assert clean('Keep \ue0020\ue003 and `<a href="https://example.com">docs</a>` next.') == (
+        'Keep \ue0020\ue003 and <a href="https://example.com">docs</a> next.'
+    )
+    assert clean("Keep &#xe002;0&#xe003; and `<div>` next.") == (
+        "Keep \ue0020\ue003 and <div> next."
+    )
+
+
+def test_clean_drops_real_html_between_escaped_backticks():
+    assert clean(r"Use \` and <b>bold</b> and \` end.") == "Use ` and bold and ` end."
+    assert clean(r"Use \` and a<br>b and <!-- hidden --> and \` end.") == (
+        "Use ` and a\nb and and ` end."
+    )
+    assert clean(r'Use \` and `<a href="https://example.com">docs</a>` and \` end.') == (
+        'Use ` and <a href="https://example.com">docs</a> and ` end.'
+    )
+    assert clean(r"Use \\`<b>literal</b>` and <b>real</b> end.") == (
+        r"Use \<b>literal</b> and real end."
+    )
+
+
 def test_clean_reads_long_and_bidirectional_arrows_as_one_pause():
     for arrow in ("->", "=>", "-->", "==>", "<->", "<=>", "<-->", "<==>"):
         assert clean(f"a {arrow} b") == "a, b"
