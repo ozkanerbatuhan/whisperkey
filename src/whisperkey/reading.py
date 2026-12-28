@@ -15,6 +15,7 @@ _BLOCK_TAGS = frozenset(
     "figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main menu nav ol p pre "
     "section summary table tbody td tfoot th thead tr ul".split()
 )
+_QUOTE_STEP = re.compile(r" {0,3}>[ \t]?")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _ESCAPED_OR_CODE = re.compile(
     r"(`[^`]*`)|\\([\n!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
@@ -25,8 +26,19 @@ def _without_fences(text: str) -> str:
     """Skip fenced code, including a final block still being streamed."""
     kept = []
     opening = ""
+    quote_depth = 0
     for line in text.splitlines(keepends=True):
-        match = _FENCE.match(line.rstrip("\r\n"))
+        depth = pos = 0
+        while prefix := _QUOTE_STEP.match(line, pos):
+            depth += 1
+            pos = prefix.end()
+        if opening and depth < quote_depth:
+            # An unclosed fence cannot extend beyond its blockquote.
+            opening = ""
+            kept.append("\n")
+        if opening and depth > quote_depth:
+            continue  # a quoted example cannot close the outer fence
+        match = _FENCE.match(line[pos:].rstrip("\r\n"))
         if match:
             marker, rest = match.groups()
             if opening:
@@ -37,6 +49,7 @@ def _without_fences(text: str) -> str:
                 continue
             if marker[0] == "~" or "`" not in rest:
                 opening = marker
+                quote_depth = depth
                 continue
         if not opening:
             kept.append(line)
