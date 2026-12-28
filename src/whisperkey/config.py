@@ -234,6 +234,17 @@ def _app_rules(mapping: dict) -> dict[str, dict]:
     return rules
 
 
+def _auto_languages(codes: list) -> list[str]:
+    allowed: list[str] = []
+    for code in codes:
+        if not isinstance(code, str) or code == "auto" or code not in LANGUAGES:
+            print(f"[warning] auto_languages: invalid language code {code!r}; ignoring")
+            continue
+        if code not in allowed:
+            allowed.append(code)
+    return allowed
+
+
 def _voice_phrases(mapping: dict) -> dict[str, list[str]]:
     from .commands import DICTATING_ACTIONS, READING_ACTIONS, WAKE_ACTIONS
 
@@ -262,6 +273,7 @@ class Config:
     device: str = "auto"
     compute_type: str = "auto"
     language: str = "auto"          # auto | any Whisper language code
+    auto_languages: list[str] = field(default_factory=list)  # restrict auto-detect; empty = all
     beam_size: int = 1
     vad: bool = True
     initial_prompt: str = DEFAULT_PROMPT
@@ -402,6 +414,8 @@ class Config:
                 if key == "language" and value not in LANGUAGES:
                     print(f"[warning] language is invalid ({value!r}); using default")
                     continue
+                if key == "auto_languages":
+                    value = _auto_languages(value)
                 if key == "language_cycle" and any(
                     not isinstance(code, str) or code not in LANGUAGES for code in value
                 ):

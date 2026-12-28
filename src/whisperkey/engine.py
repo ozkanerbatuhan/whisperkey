@@ -233,9 +233,13 @@ class Engine:
                 self._load_backend(device, compute)
 
     def _decode(self, audio, lang, *, word_timestamps, task: str = "transcribe"):
-        segments, info = self._model.transcribe(
-            audio,
-            language=lang,
+        allowed = self.cfg.auto_languages if lang is None else []
+        if allowed and not self._model.model.is_multilingual:
+            allowed = []
+        if len(allowed) == 1:
+            lang = allowed[0]
+
+        options = dict(
             task=task,
             beam_size=self.cfg.beam_size,
             vad_filter=self.cfg.vad,
@@ -243,6 +247,15 @@ class Engine:
             word_timestamps=word_timestamps,
             initial_prompt=self.cfg.initial_prompt or None,
         )
+        segments, info = self._model.transcribe(audio, language=lang, **options)
+        if allowed and lang is None and info.language not in allowed:
+            # faster-whisper detects the language eagerly but only decodes text
+            # when iterating. Discard the excluded generator without reading it.
+            candidates = ((code, prob) for code, prob in info.all_language_probs
+                          if code in allowed)
+            best = max(candidates, key=lambda pair: pair[1], default=None)
+            if best is not None:
+                segments, info = self._model.transcribe(audio, language=best[0], **options)
         # CUDA errors can surface only when faster-whisper's generator is consumed.
         return list(segments), info
 

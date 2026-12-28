@@ -411,6 +411,15 @@ def test_every_offered_language_loads(config_cls, tmp_path, capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_auto_languages_ignores_invalid_entries(config_cls, tmp_path, capsys):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"auto_languages": ["en", "bad-code", "tr", "en", "auto", 42]}),
+                    encoding="utf-8")
+    assert config_cls.load().auto_languages == ["en", "tr"]
+    warnings = capsys.readouterr().out
+    assert "auto_languages" in warnings and "bad-code" in warnings
+
+
 def test_load_normalizes_only_fixed_choices(config_cls, tmp_path, capsys):
     values = {
         "device": "CUDA", "compute_type": "Int8_Float16", "output_target": "Claude",

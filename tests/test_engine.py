@@ -28,6 +28,38 @@ def model_with_text():
     return model
 
 
+@pytest.mark.parametrize("choices,language,multilingual,expected", [
+    ([], "auto", True, [None]),
+    (["tr", "en"], "auto", True, [None]),
+    (["de", "tr"], "auto", True, [None, "tr"]),
+    (["tr"], "auto", True, ["tr"]),
+    (["tr"], "fr", True, ["fr"]),
+    (["tr"], "auto", False, [None]),
+])
+def test_auto_languages(engine, choices, language, multilingual, expected):
+    calls = []
+
+    def transcribe(audio, language, **options):
+        calls.append(language)
+        detected = language or "en"
+        info = SimpleNamespace(language=detected,
+                               all_language_probs=[("en", .6), ("de", .1), ("tr", .3)])
+
+        def segments():
+            # An excluded language must be discarded before decoding any text.
+            assert detected == (expected[-1] or "en")
+            yield SimpleNamespace(start=0, end=1, text=detected)
+
+        return segments(), info
+
+    engine.cfg.auto_languages = choices
+    engine._model = SimpleNamespace(model=SimpleNamespace(is_multilingual=multilingual),
+                                    transcribe=transcribe)
+    result = engine.transcribe([0], language=language)
+    assert calls == expected
+    assert result.language == result.text == (expected[-1] or "en")
+
+
 def test_cuda_constructor_error_skips_download_retry(engine, monkeypatch):
     monkeypatch.setattr("whisperkey.engine.model_path", Mock(return_value="cached"))
     cpu = model_with_text()
