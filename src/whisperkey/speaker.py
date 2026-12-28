@@ -33,6 +33,8 @@ from .streams import streams
 log = logging.getLogger(__name__)
 SPEED_STEP = 0.1
 SECONDS_PER_CHAR = 0.065        # rough estimate at 1x until a sentence is rendered
+LOOKAHEAD_SECONDS = 60.0        # seconds of audio ahead of the playback cursor
+RETAIN_BEHIND = 2               # prior sentences kept in memory for short back-seeks
 
 
 class Speaker:
@@ -68,6 +70,7 @@ class Speaker:
         self._starts: list[int] = []    # first sentence of each chapter
         self._titles: list[str] = []
         self._audio: list[np.ndarray | None] = []
+        self._lengths: dict[int, int] = {}      # sample counts of rendered/evicted sentences
         self._idx = 0                   # sentence being played
         self._pos = 0                   # sample offset inside it
         self._pos_ratio: float | None = None  # unresolved seek inside not-yet-rendered audio
@@ -237,6 +240,7 @@ class Speaker:
                         self._gen += 1
                         self._parts, self._starts, self._titles = [], [], []
                         self._audio = []
+                        self._lengths = {}
                         self._reading_voice = None
                         self._idx = self._pos = 0
                         self._pos_ratio = None
@@ -244,7 +248,9 @@ class Speaker:
                     self._fail(exc)
                 continue
             with self._lock:
-                if gen == self._gen and todo < len(self._audio):
+                # The reader may have jumped away while synthesis was in flight.
+                if gen == self._gen and todo == self._next_missing():
+                    self._lengths[todo] = len(audio)
                     self._audio[todo] = audio
                     # A seek into this sentence may have happened before it was
                     # rendered; apply the saved relative position now that we know
@@ -262,11 +268,20 @@ class Speaker:
             self.on_error("voice not found" if isinstance(exc, FileNotFoundError)
                           else "read aloud failed")
 
-    def _next_missing(self) -> int | None:
+    def _lookahead(self):
+        """Buffer about a minute, always including the next sentence."""
+        left = int(self._rate_or_default() * LOOKAHEAD_SECONDS) + self._pos
         for i in range(self._idx, len(self._audio)):
-            if self._audio[i] is None:
-                return i
-        return None
+            yield i
+            audio = self._audio[i]
+            if audio is None:
+                break
+            left -= len(audio)
+            if left <= 0 and i > self._idx:
+                break
+
+    def _next_missing(self) -> int | None:
+        return next((i for i in self._lookahead() if self._audio[i] is None), None)
 
     # ------------------------------------------------------------ playback
 
@@ -285,6 +300,9 @@ class Speaker:
                 if self._pos >= len(cur):
                     self._idx += 1
                     self._pos = 0
+                    drop = self._idx - RETAIN_BEHIND - 1
+                    if drop >= 0:
+                        self._audio[drop] = None
                     self._wake.notify()
             done = self._idx >= len(self._parts)
             rate = self._rate_or_default()
@@ -380,6 +398,7 @@ class Speaker:
             self._parts = parts
             self._starts, self._titles = starts, titles
             self._audio = [None] * len(parts)
+            self._lengths = {}
             self._idx = self._pos = 0
             self._pos_ratio = None
             self._wake.notify()
@@ -431,10 +450,12 @@ class Speaker:
             self._gen += 1
             gen = self._gen
             busy = idx < len(self._parts)
-            text = self._parts[idx] if busy else ""
+            if not busy:
+                self._audio = [None] * len(self._parts)
+                self._lengths = {}
+                return speed
+            text = self._parts[idx]
             voice = self._reading_voice
-        if not busy:
-            return speed
         # render the current sentence right here so the change is heard at once
         audio = self._render(text, speed, voice)
         with self._wake:
@@ -447,8 +468,10 @@ class Speaker:
                 self._pos_ratio = self._pos / len(cur) if len(cur) else None
             self._pos = 0
             self._audio = [None] * len(self._parts)
+            self._lengths = {}
             if self._idx == idx:
                 self._audio[idx] = audio
+                self._lengths[idx] = len(audio)
                 self._pos = min(int((self._pos_ratio or 0.0) * len(audio)), max(0, len(audio) - 1))
                 self._pos_ratio = None
             self._wake.notify()
@@ -468,6 +491,12 @@ class Speaker:
             self._idx = max(0, min(len(self._parts) - 1, idx))
             self._pos = max(0, pos)
             self._pos_ratio = ratio
+            # A large jump must release the old buffer in both directions.
+            lo = max(0, self._idx - RETAIN_BEHIND)
+            hi = max(self._lookahead(), default=self._idx)
+            for i in range(len(self._audio)):
+                if not lo <= i <= hi:
+                    self._audio[i] = None
             self._wake.notify()
             finished = self.state == "idle"
             parts = self._parts
@@ -526,12 +555,15 @@ class Speaker:
         Caller must hold self._lock.
         """
         rate = self._rate_or_default()
-        done = [(len(a), len(p)) for a, p in zip(self._audio, self._parts, strict=True)
-                if a is not None]
-        per_char = (sum(a for a, _ in done) / rate / sum(c for _, c in done)) if done \
+        lengths = [len(a) if a is not None else self._lengths.get(i)
+                   for i, a in enumerate(self._audio)]
+        done = [(n, len(p)) for n, p in zip(lengths, self._parts, strict=True)
+                if n is not None]
+        total_chars = sum(c for _, c in done)
+        per_char = (sum(n for n, _ in done) / rate / total_chars) if total_chars \
             else SECONDS_PER_CHAR / self.speed
-        return [len(a) / rate if a is not None else len(p) * per_char
-                for a, p in zip(self._audio, self._parts, strict=True)]
+        return [n / rate if n is not None else len(p) * per_char
+                for n, p in zip(lengths, self._parts, strict=True)]
 
     def _durations(self) -> list[float]:
         """Seconds per sentence at the current speed; unrendered ones are estimated."""

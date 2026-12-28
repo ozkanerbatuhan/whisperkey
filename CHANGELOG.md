@@ -67,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Handle up to three levels of balanced parentheses in Markdown link and image destinations (#29)
 - Decode UTF-32 LE and BE read-aloud files with a BOM instead of misreading them as UTF-16 or the system code page (#169)
 - Seek to the middle of a sentence in read aloud, not only to its start (#6)
+- Bound the read-aloud audio buffer and retain sentence timing when seeking back (#377)
 - Return the tray tooltip, icon colour and panel status to "ready" after a timed message, also with the overlay off (#287)
 - Keep trailing literal hashes (such as `C#` and `F#`) in Markdown chapter titles
 - Keep leading bold emphasis in spoken Markdown chapters instead of splitting it into a separate chapter title

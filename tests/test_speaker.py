@@ -65,6 +65,7 @@ def test_render_error_while_the_stream_opens_leaves_reader_idle(speaker, tmp_pat
     load = sys.modules["piper"].PiperVoice.load
     load.side_effect = None
     # The voice loads (first call), then rendering the text fails.
+    load.return_value.config.sample_rate = 22050
     load.return_value.synthesize.side_effect = [[], RuntimeError("render failed")]
     failed = threading.Event()
     speaker.sd.OutputStream.return_value.start.side_effect = lambda: failed.wait(5)
@@ -450,3 +451,90 @@ def test_config_validates_tts_engine(tmp_path):
 
     path.write_text(json.dumps({"tts_engine": "other"}), encoding="utf-8")
     assert Config.load(path).tts_engine == "piper"
+
+
+class _OutBuf:
+    def __init__(self, frames):
+        self.data = [0] * frames
+
+    def fill(self, value):
+        self.data[:] = [value] * len(self.data)
+
+    def __setitem__(self, key, value):
+        self.data[key[0]] = list(value)
+
+
+def test_long_reading_bounds_audio_window_and_preserves_durations(speaker, tmp_path, monkeypatch):
+    monkeypatch.setattr(speaker.np, "concatenate", lambda seqs: [x for s in seqs for x in s])
+    monkeypatch.setattr(speaker.np, "zeros", lambda n, *_a, **_k: [0] * int(n))
+    monkeypatch.setattr(speaker, "chapters", lambda raw: [("", raw)])
+    monkeypatch.setattr(speaker, "sentences", lambda body: body.splitlines())
+    parts = ["A" * 40] + [f"B{i:04d}xxxxx" for i in range(1, 5000)]
+    source = tmp_path / "long.txt"
+    source.write_text("\n".join(parts), encoding="utf-8")
+
+    rendered = []
+
+    def synthesize(text, speed=1.0):
+        if text != "ready":
+            rendered.append(text)
+        yield SimpleNamespace(audio_int16_array=[1] * 40)
+
+    voice = SimpleNamespace(config=SimpleNamespace(sample_rate=10), synthesize=synthesize)
+    sp = speaker.Speaker("fake.onnx", str(source), loader=lambda _p: voice)
+    # Synchronize with the real worker without sleeps or audio hardware.
+    idle = threading.Event()
+    next_missing = sp._next_missing
+
+    def watched_next():
+        todo = next_missing()
+        if todo is None:
+            idle.set()
+        return todo
+
+    def settle(action):
+        with sp._lock:
+            idle.clear()
+        action()
+        assert idle.wait(5)
+
+    with sp._wake:
+        monkeypatch.setattr(sp, "_next_missing", watched_next)
+        sp._wake.notify()
+    assert idle.wait(5)
+    settle(sp.start)
+    assert 2 <= len(rendered) <= 16
+    assert sp._durations()[0] == 4
+
+    buf = _OutBuf(40)
+    for step in range(1, 11):
+        settle(lambda: sp._callback(buf, 40, None, None))
+        assert sp._idx == step and buf.data == [1] * 40
+    assert sp._audio[0] is None and sp._audio[8] is not None
+    assert sp._durations()[0] == 4  # the first sentence is unusually long on paper
+
+    settle(lambda: sp.seek(1.0))
+    assert sp._idx == 4999 and sp._pos == 39 and sp._audio[10] is None
+    sp.pause()
+    before = len(rendered)
+    settle(lambda: sp.seek(0.0))
+    assert sp._idx == 0 and sp._audio[-1] is None and parts[0] in rendered[before:]
+    settle(lambda: sp.set_speed(1.8))
+    assert sp.state == "paused"
+    sp.resume()
+    assert sp.state == "playing"
+
+    # Each sentence lasts four seconds. Allow one minute ahead and two behind.
+    # Offset by half a sentence so each callback crosses a boundary.
+    half = _OutBuf(20)
+    sp._callback(half, 20, None, None)
+    assert half.data == [1] * 20
+    for _ in range(4999):
+        assert len(parts) - sp._audio.count(None) <= 18
+        settle(lambda: sp._callback(buf, 40, None, None))
+        assert buf.data == [1] * 40
+    assert sp._idx == 4999 and sp._audio[0] is None
+    monkeypatch.setattr(speaker.sd, "CallbackStop", StopIteration)
+    with pytest.raises(StopIteration):
+        sp._callback(half, 20, None, None)
+    assert half.data == [1] * 20 and sp.state == "idle"
