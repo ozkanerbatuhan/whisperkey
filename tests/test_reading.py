@@ -17,6 +17,25 @@ def test_bold_labels_become_chapters():
     assert got[2][1] == "click to seek. Second line."
 
 
+@pytest.mark.parametrize(("text", "spoken"), [
+    ("**Never** share passwords.", "Never share passwords."),
+    ("- **Do not** switch off.", "Do not switch off."),
+    ("**bold**text stays together.", "boldtext stays together."),
+    ("**10**:30 is the start.", "10:30 is the start."),
+])
+def test_leading_emphasis_stays_in_the_spoken_text(text, spoken):
+    assert chapters("# Safety\n\n" + text) == [("Safety", spoken)]
+
+
+def test_bold_labels_with_punctuation_or_a_line_break_still_start_chapters():
+    raw = "**Bar**: Click to seek.\n\n**Mode.** Hold to record.\n\n**Overview**\nRead this first."
+    assert chapters(raw) == [
+        ("Bar", "Click to seek."),
+        ("Mode", "Hold to record."),
+        ("Overview", "Read this first."),
+    ]
+
+
 def test_headings_become_chapters_and_code_is_dropped():
     raw = "## Plan\n\nDo it.\n\n```\nx = 1\n```\n\n## Result\n\nDone."
     got = chapters(raw)

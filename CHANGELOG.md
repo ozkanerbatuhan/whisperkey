@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Seek to the middle of a sentence in read aloud, not only to its start (#6)
 - Return the tray tooltip, icon colour and panel status to "ready" after a timed message, also with the overlay off (#287)
 - Keep trailing literal hashes (such as `C#` and `F#`) in Markdown chapter titles
+- Keep leading bold emphasis in spoken Markdown chapters instead of splitting it into a separate chapter title
 - Mark the current language in the tray's Language menu when it is not one of the short list (#316)
 - Read Markdown container labels and titles without speaking their colon markers (#315)
 - Keep titles, abbreviated dates and spaced German abbreviations together when reading aloud (#312)
