@@ -210,11 +210,26 @@ class Engine:
         with self._lock:
             self.load()
             t0 = time.time()
+            allowed = self.cfg.auto_languages if lang is None else []
+            if allowed and not self._model.model.is_multilingual:
+                allowed = []
+            if len(allowed) == 1:
+                lang = allowed[0]
             while True:
                 try:
                     segments, info = self._decode(
                         audio, lang, word_timestamps=word_timestamps, task=task,
                     )
+                    if allowed and lang is None and info.language not in allowed:
+                        # Detection is eager, decoding is lazy. Don't consume the
+                        # excluded generator before retrying with an explicit language.
+                        probs = dict(info.all_language_probs or ())
+                        choices = (code for code in allowed if code in probs)
+                        lang = max(choices, key=probs.get, default=None)
+                        if lang is not None:
+                            continue
+                    # CUDA errors can surface only when the generator is consumed.
+                    segments = list(segments)
                 except Exception as exc:
                     if self._device != "cuda" or not _cuda_error(exc):
                         raise
@@ -233,13 +248,9 @@ class Engine:
                 self._load_backend(device, compute)
 
     def _decode(self, audio, lang, *, word_timestamps, task: str = "transcribe"):
-        allowed = self.cfg.auto_languages if lang is None else []
-        if allowed and not self._model.model.is_multilingual:
-            allowed = []
-        if len(allowed) == 1:
-            lang = allowed[0]
-
-        options = dict(
+        segments, info = self._model.transcribe(
+            audio,
+            language=lang,
             task=task,
             beam_size=self.cfg.beam_size,
             vad_filter=self.cfg.vad,
@@ -247,17 +258,7 @@ class Engine:
             word_timestamps=word_timestamps,
             initial_prompt=self.cfg.initial_prompt or None,
         )
-        segments, info = self._model.transcribe(audio, language=lang, **options)
-        if allowed and lang is None and info.language not in allowed:
-            # faster-whisper detects the language eagerly but only decodes text
-            # when iterating. Discard the excluded generator without reading it.
-            candidates = ((code, prob) for code, prob in info.all_language_probs
-                          if code in allowed)
-            best = max(candidates, key=lambda pair: pair[1], default=None)
-            if best is not None:
-                segments, info = self._model.transcribe(audio, language=best[0], **options)
-        # CUDA errors can surface only when faster-whisper's generator is consumed.
-        return list(segments), info
+        return segments, info
 
     def _result(self, segments, info, audio_sec, t0, *, word_timestamps) -> Result:
         self._last_use = time.time()
