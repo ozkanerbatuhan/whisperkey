@@ -273,6 +273,7 @@ class Config:
     lang_key: str = "f10"
     repaste_key: str = "f8"
     copy_modifier: str = "ctrl"     # holding this turns the hotkey into copy-only
+    translate_modifier: str = ""    # holding this translates speech to English
     tap_threshold: float = 0.4
 
     # pasting
