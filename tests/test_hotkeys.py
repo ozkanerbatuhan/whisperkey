@@ -32,6 +32,13 @@ def test_split_returns_main_key_last():
     assert split_hotkey("ctrl") == (["ctrl"], "")
 
 
+def test_split_normalizes_side_aliased_modifiers():
+    assert split_hotkey("left ctrl+space") == (["ctrl"], "space")
+    assert split_hotkey("alt gr+left shift+f9") == (["alt", "shift"], "f9")
+    assert split_hotkey("left ctrl") == (["ctrl"], "")
+    assert split_hotkey("left ctrl+right ctrl+space") == (["ctrl"], "space")
+
+
 def test_bare_letter_is_rejected():
     # the talk key is swallowed globally: a bare letter would kill typing it
     assert check_hotkey("a") is not None
@@ -66,6 +73,12 @@ def test_empty_parts_are_rejected():
 def test_one_main_key_with_modifiers_still_passes():
     assert check_hotkey("ctrl+shift+f9") is None
     assert check_hotkey("alt+f10") is None
+
+
+def test_validation_recognizes_modifier_aliases():
+    assert check_hotkey("left ctrl+space") is None
+    assert check_hotkey("right shift") is not None
+    assert check_hotkey("left ctrl+f9+f10") is not None
 
 
 def test_talk_hotkey_rejects_typing_and_reserved_shortcuts():
@@ -120,6 +133,13 @@ def test_copy_modifier_off_when_part_of_the_talk_key():
     assert copy_only_modifier("alt+shift+f9", "left alt") is None
     assert copy_only_modifier("f9", "f9") is None
     assert copy_only_modifier("ctrl+f9", "alt") == "alt"
+
+
+def test_copy_modifier_off_for_side_aliased_talk_modifier():
+    assert copy_only_modifier("left ctrl+space", "ctrl") is None
+    assert copy_only_modifier("left ctrl+space", "right ctrl") is None
+    assert copy_only_modifier("alt gr+f9", "alt") is None
+    assert copy_only_modifier("left ctrl+space", "alt") == "alt"
 
 
 def test_conflicts_ignore_empty_shortcuts():
@@ -225,6 +245,23 @@ def test_ctrl_released_before_space_still_swallows_the_release(monkeypatch):
     held.clear()  # the user lets go of Ctrl first
     assert keys._up_guard(Mock()) is None
     down.assert_called_once_with()
+    up.assert_called_once_with()
+
+
+def test_side_aliased_talk_key_requires_the_modifier(monkeypatch):
+    assert check_hotkey("left ctrl+space", paste_keys="ctrl+v") is None
+    held = set()
+    keys, _, down, up = _talk_keys(monkeypatch, "left ctrl+space", held=held)
+
+    assert keys._down_guard(Mock()) is True
+    assert keys._up_guard(Mock()) is True
+    down.assert_not_called()
+    up.assert_not_called()
+
+    held.add("ctrl")
+    assert keys._down_guard(Mock()) is None
+    down.assert_called_once_with()
+    assert keys._up_guard(Mock()) is None
     up.assert_called_once_with()
 
 

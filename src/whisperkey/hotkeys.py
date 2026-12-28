@@ -61,8 +61,9 @@ def conflicts(cfg) -> list[str]:
 
 def split_hotkey(hotkey: str) -> tuple[list[str], str]:
     """'ctrl+shift+f9' -> (['ctrl', 'shift'], 'f9'). Empty if there is no main key."""
-    parts = [p.strip().lower() for p in (hotkey or "").split("+") if p.strip()]
-    mods = [p for p in parts if p in MODIFIERS]
+    raw = (p.strip().lower() for p in (hotkey or "").split("+"))
+    parts = [ALIASES.get(p, p) for p in raw if p]
+    mods = list(dict.fromkeys(p for p in parts if p in MODIFIERS))
     rest = [p for p in parts if p not in MODIFIERS]
     return mods, (rest[-1] if rest else "")
 
@@ -78,7 +79,7 @@ def check_hotkey(hotkey: str, *, paste_keys: str | None = None) -> str | None:
     raw = [p.strip().lower() for p in (hotkey or "").split("+")]
     if hotkey and any(not p for p in raw):
         return "empty key in the shortcut"
-    parts = [ALIASES.get(p, p) if paste_keys is not None else p for p in raw if p]
+    parts = [ALIASES.get(p, p) for p in raw if p]
     main_keys = [p for p in parts if p not in MODIFIERS]
     if not main_keys:
         return "no main key"
