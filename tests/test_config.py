@@ -41,6 +41,24 @@ def test_missing_file_uses_defaults(config_cls):
     assert config_cls.load() == config_cls()
 
 
+def test_macos_package_data_dir_and_overrides(config_module, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    with monkeypatch.context() as env:
+        env.setattr("sys.platform", "darwin")
+        env.setattr(Path, "home", staticmethod(lambda: home))
+        env.delenv("WHISPERKEY_HOME")
+        env.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+        package = tmp_path / "site-packages" / "whisperkey" / "config.py"
+        env.setattr(config_module, "__file__", str(package))
+        assert config_module._data_dir() == home / "Library" / "Application Support" / "whisperkey"
+
+        (tmp_path / "pyproject.toml").touch()
+        env.setattr(config_module, "__file__", str(tmp_path / "src" / "whisperkey" / "config.py"))
+        assert config_module._data_dir() == tmp_path.resolve()
+        env.setenv("WHISPERKEY_HOME", str(tmp_path / "custom"))
+        assert config_module._data_dir() == tmp_path / "custom"
+
+
 def test_invalid_json_uses_defaults(config_cls, tmp_path):
     (tmp_path / "config.json").write_text('{"language":', encoding="utf-8")
     assert config_cls.load() == config_cls()

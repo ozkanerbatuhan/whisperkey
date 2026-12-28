@@ -3,7 +3,9 @@ r"""Loading and saving settings. A broken file never stops the program.
 Where the data lives:
   * `WHISPERKEY_HOME` if it is set,
   * otherwise the repository root when running from a source checkout,
-  * otherwise `%LOCALAPPDATA%\whisperkey` (a pip install).
+  * otherwise `~/Library/Application Support/whisperkey` on macOS,
+    `%LOCALAPPDATA%\whisperkey` on Windows, or
+    `$XDG_DATA_HOME/whisperkey` (`~/.local/share/whisperkey`) on Linux (a pip install).
 
 `config.json` and the downloaded models both live there.
 """
@@ -14,6 +16,7 @@ import copy
 import difflib
 import json
 import os
+import sys
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from math import inf, isnan
@@ -27,6 +30,8 @@ def _data_dir() -> Path:
     checkout = Path(__file__).resolve().parents[2]
     if (checkout / "pyproject.toml").exists():
         return checkout
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "whisperkey"
     base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")
     return (Path(base) if base else Path.home() / ".local" / "share") / "whisperkey"
 
