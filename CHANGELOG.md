@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add Azerbaijani spoken punctuation for comma ("vergül"), period ("nöqtə"), question mark ("sual işarəsi"), new line ("yeni sətir") and new paragraph ("yeni abzas") (#216)
 - Stop a second copy of the tray app with a named mutex (#290)
 - Build a portable Windows x64 ZIP and attach it to GitHub releases (#109)
+- Attach a Scoop manifest pinned to the verified PyPI wheel on each release (#110)
 - Keep the last few transcripts in the tray, in memory only (#108)
 - Choose an installed Piper voice in Settings without restarting WhisperKey (#292)
 - Add German, Spanish, French and Portuguese voice commands (#273, #274, #275, #276)
