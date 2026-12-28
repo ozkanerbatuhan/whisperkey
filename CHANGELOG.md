@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add Turkish spoken punctuation for colon ("iki nokta"), semicolon ("noktalı virgül") and ellipsis ("üç nokta"), matching longer phrases first (#309)
 - Stop a second copy of the tray app with a named mutex (#290)
 - Build a portable Windows x64 ZIP and attach it to GitHub releases (#109)
+- Attach a Scoop manifest pinned to the verified PyPI wheel on each release (#110)
 - Keep the last few transcripts in the tray, in memory only (#108)
 - Choose an installed Piper voice in Settings without restarting WhisperKey (#292)
 - Add German, Spanish, French and Portuguese voice commands (#273, #274, #275, #276)

@@ -88,8 +88,12 @@ Settings and models live in `%LOCALAPPDATA%\whisperkey`.
 
 ### With Scoop (local manifest)
 
-A Scoop manifest for 64-bit Windows is included at `scoop/whisperkey.json`.
-It installs the released `0.1.0` PyPI wheel into a private virtual environment
+If a [GitHub release](https://github.com/ozkanerbatuhan/whisperkey/releases)
+includes `whisperkey.json`, download it and run `scoop bucket add versions`
+then `scoop install .\whisperkey.json` in the download folder.
+
+The repository also includes a 64-bit Windows manifest for `0.1.0` at
+`scoop/whisperkey.json`. Both install the pinned PyPI wheel into a private virtual environment
 inside the Scoop app directory using Scoop's `versions/python312` package
 and creates `whisperkey` and
 `whisperkey-silent` shims:
@@ -116,9 +120,9 @@ whisperkey-silent                    # start in the tray, no console window
 - **Data location.** Settings and downloaded models stay in
   `%LOCALAPPDATA%\whisperkey` (or `WHISPERKEY_HOME`), outside Scoop's app
   directory, so they persist across reinstalls and upgrades.
-- **Updates.** The manifest pins a specific released wheel and SHA256 without
-  auto-update configuration; update the manifest or install from an updated
-  checkout for newer releases.
+- **Updates.** Local manifests do not auto-update. Each new release gets its
+  own manifest after the PyPI wheel's SHA256 matches the build. Download the
+  manifest for the version you want.
 
 ### From source
 
