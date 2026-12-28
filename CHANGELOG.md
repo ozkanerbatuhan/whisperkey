@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Move Paste again and slow shortcut work off the keyboard hook (#200)
 - chore: move soundfile to dev extra (#174)
 - refactor: move whole-utterance matching into templates (#96)
+- Use `~/Library/Application Support/whisperkey` for macOS package installs (#81)
 
 ### Fixed
 
