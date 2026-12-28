@@ -293,10 +293,8 @@ class SettingsWindow:
     def _capture_cancel(self) -> None:
         self.app.cancel_key_capture()
 
-    def _validate_hotkey(self, name: str, value: str) -> str | None:
-        if name == "hotkey":
-            return check_hotkey(value, paste_keys=self.vars["paste_keys"].get())
-        return check_hotkey(value)
+    def _validate_hotkey(self, value: str) -> str | None:
+        return check_hotkey(value, paste_keys=self.vars["paste_keys"].get())
 
     def _captured(self, field: KeyField, value: str | None) -> None:
         """Arrives through the app's UI queue, not from the hook thread."""
@@ -310,8 +308,7 @@ class SettingsWindow:
             field.apply(None)
             self.note.configure(text="Cancelled", fg=T.INK_DIM)
             return
-        name = "hotkey" if self.keyfields.get("hotkey") is field else ""
-        problem = self._validate_hotkey(name, value)
+        problem = self._validate_hotkey(value)
         if problem:
             field.apply(None)
             self.note.configure(text=problem, fg=T.FAIL)
@@ -342,7 +339,7 @@ class SettingsWindow:
         for name, value in keys.items():
             if not value and self.keyfields[name].optional:
                 continue
-            problem = self._validate_hotkey(name, value)
+            problem = self._validate_hotkey(value)
             if problem:
                 self.note.configure(text=f"{problem}", fg=T.FAIL)
                 return

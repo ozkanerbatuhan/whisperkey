@@ -70,9 +70,9 @@ def split_hotkey(hotkey: str) -> tuple[list[str], str]:
 def check_hotkey(hotkey: str, *, paste_keys: str | None = None) -> str | None:
     """Is the shortcut safe? If not, return the reason.
 
-    The talk key is suppressed globally, so a bare typing or editing key
-    would stop working in every other application. Pass the configured paste
-    shortcut to apply the additional checks for the talk key.
+    Global shortcuts are suppressed in other applications. Pass the configured
+    paste shortcut to also check for conflicts with pasting, typing and
+    common editing or window shortcuts.
     """
     # split_hotkey drops empty parts, so "+f9" would look like "f9" here
     raw = [p.strip().lower() for p in (hotkey or "").split("+")]
@@ -95,18 +95,18 @@ def check_hotkey(hotkey: str, *, paste_keys: str | None = None) -> str | None:
     if paste_keys is not None:
         paste = format_hotkey(part.strip() for part in paste_keys.lower().split("+"))
         if format_hotkey(parts) == paste:
-            return f"'{pretty(hotkey)}' matches the paste shortcut - choose another talk key"
+            return f"'{pretty(hotkey)}' matches the paste shortcut - choose another shortcut"
         original_parts = (part.strip() for part in hotkey.split("+"))
         printable = any(len(part) == 1 and part.isprintable() for part in original_parts)
         modifiers = set(mods)
         if modifiers == {"shift"} and (
             printable or main in {"space", "enter", "tab", "backspace", "delete"}
         ):
-            return f"'{pretty(hotkey)}' interferes with typing - choose another talk key"
+            return f"'{pretty(hotkey)}' interferes with typing - choose another shortcut"
         if modifiers == {"ctrl"} and main in {"c", "v", "x", "z"}:
-            return f"'{pretty(hotkey)}' is a standard editing shortcut - choose another talk key"
+            return f"'{pretty(hotkey)}' is a standard editing shortcut - choose another shortcut"
         if modifiers == {"alt"} and main in {"tab", "f4"}:
-            return f"'{pretty(hotkey)}' is a system window shortcut - choose another talk key"
+            return f"'{pretty(hotkey)}' is a system window shortcut - choose another shortcut"
     return None
 
 
