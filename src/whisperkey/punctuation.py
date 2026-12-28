@@ -3,6 +3,13 @@
 import re
 
 MARKS = {
+    "az": {
+        "vergül": ",",
+        "nöqtə": ".",
+        "sual işarəsi": "?",
+        "yeni sətir": "\n",
+        "yeni abzas": "\n\n",
+    },
     "en": {
         "comma": ",",
         "period": ".",
