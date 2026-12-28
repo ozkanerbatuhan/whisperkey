@@ -282,20 +282,27 @@ def _clean_markup(text: str) -> str:
         r"^((?: {0,3}>[ \t]?)* {0,3}#{1,6}(?=[ \t]).*?)[ \t]+#+[ \t]*$",
         r"\1", text, flags=re.M,
     )
+    # Shield HTML examples (including URLs in attributes) until after URL cleanup.
+    # Match escaped punctuation too, so escaped backticks don't start a span.
+    html_code: dict[str, str] = {}
+    code_mark = "\ue002"
+
+    def _mask_html_code(match: re.Match[str]) -> str:
+        code = match.group("code")
+        if code is None or not re.search(r"<!--|</?[A-Za-z]", code):
+            return match.group(0)
+        token = f"{code_mark}{len(html_code)}{code_mark}"
+        html_code[token] = code
+        return token
+
+    if "<" in text and "`" in text:
+        probe = text + html.unescape(text) if "&" in text else text
+        while code_mark in probe:
+            code_mark *= 2
+        text = _ESCAPED_OR_CODE.sub(_mask_html_code, text)
     # Before the arrow rule, which would turn the closing "-->" into ", ".
-    # Skip inline code spans so literal HTML examples stay in spoken text.
-    text = re.sub(
-        rf"(?P<code>{_CODE_SPAN})|<!--.*?-->",
-        lambda m: m.group("code") or " ",
-        text,
-        flags=re.S,
-    )
-    text = re.sub(
-        rf"(?P<code>{_CODE_SPAN})|<br\s*/?>",
-        lambda m: m.group("code") or "\n",
-        text,
-        flags=re.I,
-    )
+    text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
     # Match a whole break before list cleanup can turn "* * *" into "* *".
     text = re.sub(r"^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*(?:\n|$)", "", text, flags=re.M)
     # A reference definition can contain a URL or an angle-bracketed path.
@@ -316,12 +323,8 @@ def _clean_markup(text: str) -> str:
     # A tag name must touch the "<", so "a < b" and "x<5" are left alone.
     # Block boundaries separate words, but inline markup can split a single word.
     text = re.sub(
-        rf"(?P<code>{_CODE_SPAN})|</?(?P<tag>[A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?/?>",
-        lambda m: (
-            m.group("code")
-            if m.group("code") is not None
-            else (" " if m.group("tag").lower() in _BLOCK_TAGS else "")
-        ),
+        r"</?([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?/?>",
+        lambda m: " " if m.group(1).lower() in _BLOCK_TAGS else "",
         text,
     )
     text = html.unescape(text).replace("\xa0", " ")
@@ -336,12 +339,19 @@ def _clean_markup(text: str) -> str:
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     # Leave trailing punctuation, and a closing bracket the address did not open.
-    text = re.sub(r"(?P<pre>[([]*)(?P<url>(?:https?|ftp|file)://\S+)", _drop_url, text)
+    url_char = rf"(?:(?!{code_mark})\S)" if html_code else r"\S"
+    text = re.sub(rf"(?P<pre>[([]*)(?P<url>(?:https?|ftp|file)://{url_char}+)", _drop_url, text)
     # Require a dotted host after www. and skip both sides of email addresses.
     text = re.sub(
-        r"(?P<pre>[([]*)(?P<url>(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w\S*)",
+        rf"(?P<pre>[([]*)(?P<url>(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w{url_char}*)",
         _drop_url, text, flags=re.I,
     )
+    if html_code:
+        text = re.sub(
+            rf"{code_mark}\d+{code_mark}",
+            lambda m: html_code.get(m[0], m[0]),
+            text,
+        )
     # Protect backslash-escaped ASCII punctuation outside inline code spans
     # so markdown cleanup and emphasis rules leave the literal character intact.
     escaped: list[str] = []
