@@ -61,6 +61,15 @@ from the microphone by an echo canceller.
 
 ## Install
 
+### Portable Windows x64
+
+When a [GitHub release](https://github.com/ozkanerbatuhan/whisperkey/releases)
+includes a `whisperkey-*-windows-x64.zip`, extract the entire folder and run
+`whisperkey.exe`. The bundle includes Python. The first dictation downloads
+the selected Whisper model.
+
+### With pip
+
 Requires Python 3.10+ on Windows. An NVIDIA GPU is optional but makes it
 roughly five times faster.
 
@@ -77,6 +86,40 @@ whisperkey-silent                    # start in the tray, no console window
 The package is called `whisperkey-win` on PyPI (the name `whisperkey` is
 taken there); the command and the import name are still `whisperkey`.
 Settings and models live in `%LOCALAPPDATA%\whisperkey`.
+
+### With Scoop (local manifest)
+
+A Scoop manifest for 64-bit Windows is included at `scoop/whisperkey.json`.
+It installs the released `0.1.0` PyPI wheel into a private virtual environment
+inside the Scoop app directory using Scoop's `versions/python312` package
+and creates `whisperkey` and
+`whisperkey-silent` shims:
+
+```powershell
+git clone https://github.com/ozkanerbatuhan/whisperkey
+cd whisperkey
+
+scoop bucket add versions
+scoop install .\scoop\whisperkey.json
+
+whisperkey --warmup                  # download the model once (~1.6 GB)
+whisperkey-silent                    # start in the tray, no console window
+```
+
+- **CPU vs NVIDIA GPU.** The manifest installs the base package. For CPU-only
+  use, set `"device": "cpu"` in Settings. For NVIDIA GPU acceleration, install
+  the CUDA runtime libraries into WhisperKey's private venv:
+
+  ```powershell
+  & "$(scoop prefix whisperkey)\venv\Scripts\python.exe" -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"
+  ```
+
+- **Data location.** Settings and downloaded models stay in
+  `%LOCALAPPDATA%\whisperkey` (or `WHISPERKEY_HOME`), outside Scoop's app
+  directory, so they persist across reinstalls and upgrades.
+- **Updates.** The manifest pins a specific released wheel and SHA256 without
+  auto-update configuration; update the manifest or install from an updated
+  checkout for newer releases.
 
 ### From source
 
@@ -389,6 +432,11 @@ transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
 whisperkey.bat --speak notes.md --output notes.wav
                                   render text or markdown to a WAV file
 ```
+
+Running `whisperkey.bat` with arguments (such as `--speak notes.md --output notes.wav`
+or `--selftest a.wav`) keeps your current working directory so relative paths resolve
+from where you ran the command, preserves the CLI exit code, and exits without pausing.
+Running `whisperkey.bat` with no arguments still pauses before closing the console.
 
 `transcribe.bat` (or `whisperkey --transcribe`) takes `--language xx` and prints
 `{"file": ..., "text": ..., "language": ...}` per file, or `{"file": ..., "error": ...}`.

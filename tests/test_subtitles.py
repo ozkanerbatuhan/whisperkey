@@ -1,6 +1,6 @@
 import pytest
 
-from whisperkey.subtitles import build_cues, format_subtitles
+from whisperkey.subtitles import _display_width, build_cues, format_subtitles
 
 
 def test_srt_rounding_and_numbering():
@@ -134,3 +134,124 @@ def test_latin_word_inside_chinese_text_is_not_split():
     assert len(lines) == 2
     assert "".join(lines) == text
     assert any("WhisperKeyDictation" in line for line in lines)
+
+
+@pytest.mark.parametrize("fmt", ["srt", "vtt"])
+def test_spaced_korean_cue_wraps_by_display_width(fmt):
+    text = "오늘 회의에서 다음 주 출시 일정을 최종 확정했습니다."
+    assert len(text) <= 42 < _display_width(text)
+    output = format_subtitles([(0, 4, text)], fmt)
+    expected = "오늘 회의에서 다음 주 출시\n일정을 최종 확정했습니다."
+    assert expected + "\n\n" in output
+    lines = expected.splitlines()
+    assert " ".join(lines) == text
+    assert all(_display_width(line) <= 42 for line in lines)
+
+
+@pytest.mark.parametrize("fmt", ["srt", "vtt"])
+def test_spaced_korean_respects_42_column_boundary(fmt):
+    fits = "오늘 회의에서 다음 주 출시 일정을 최종 확."
+    wraps = "오늘 회의에서 다음 주 출시 일정을 최종 확정"
+    assert _display_width(fits) == 42
+    assert _display_width(wraps) == 43
+    assert fits + "\n\n" in format_subtitles([(0, 4, fits)], fmt)
+    wrapped = format_subtitles([(0, 4, wraps)], fmt)
+    body = wrapped.split("\n\n")[0 if fmt == "srt" else 1].splitlines()
+    lines = body[2:] if fmt == "srt" else body[1:]
+    assert len(lines) == 2
+    assert " ".join(lines) == wraps
+    assert all(_display_width(line) <= 42 for line in lines)
+
+
+def test_mixed_latin_and_korean_balances_by_display_width():
+    text = "WhisperKey subtitle test 오늘 회의에서 다음 주 출시 일정을 최종 확정했습니다."
+    output = format_subtitles([(0, 5, text)], "srt")
+    lines = output.splitlines()[2:-1]
+    assert lines == [
+        "WhisperKey subtitle test 오늘 회의에서",
+        "다음 주 출시 일정을 최종 확정했습니다.",
+    ]
+    assert all(_display_width(line) <= 42 for line in lines)
+
+
+def test_spaced_cjk_prefers_space_when_both_lines_fit():
+    text = "今天用 WhisperKey 记录了新的产品计划包括硬件设计"
+    output = format_subtitles([(0, 5, text)], "srt")
+    lines = output.splitlines()[2:-1]
+    assert lines == [
+        "今天用 WhisperKey",
+        "记录了新的产品计划包括硬件设计",
+    ]
+    assert all(_display_width(line) <= 42 for line in lines)
+
+
+def test_spaced_cjk_with_overwide_unspaced_span_wraps_within_width():
+    text = "今天用 WhisperKey 记录了产品计划包括硬件设计软件开发以及明年的市场推广方案"
+    output = format_subtitles([(0, 6, text)], "srt")
+    lines = output.splitlines()[2:-1]
+    assert len(lines) == 2
+    assert "".join(lines) == text
+    assert all(line == line.strip() for line in lines)
+    assert any("WhisperKey" in line for line in lines)
+    assert all(_display_width(line) <= 42 for line in lines)
+
+
+def test_overlength_spaced_korean_cue_keeps_two_lines_at_space():
+    text = (
+        "오늘 회의에서 다음 주 출시 일정을 최종 확정했습니다. "
+        "그리고 내일 아침에 다시 확인하고 공유하겠습니다."
+    )
+    assert _display_width(text) > 84
+    output = format_subtitles([(0, 7, text)], "srt")
+    lines = output.splitlines()[2:-1]
+    assert len(lines) == 2
+    assert " ".join(lines) == text
+    assert lines == [
+        "오늘 회의에서 다음 주 출시 일정을 최종 확정했습니다.",
+        "그리고 내일 아침에 다시 확인하고 공유하겠습니다.",
+    ]
+
+
+def test_korean_cue_with_long_url_wraps_at_space_without_splitting_url():
+    url = "https://example.com/some/very/long/path/to/a/file-name.html"
+    text = f"오늘 회의에서 {url}"
+    output = format_subtitles([(0, 6, text)], "srt")
+    lines = output.splitlines()[2:-1]
+    assert lines == ["오늘 회의에서", url]
+
+
+def test_word_cues_split_korean_by_display_width():
+    words = [
+        (0.0, 0.5, "오늘"),
+        (0.5, 1.0, " 회의에서"),
+        (1.0, 1.5, " 다음"),
+        (1.5, 2.0, " 주"),
+        (2.0, 2.5, " 출시"),
+        (2.5, 3.0, " 일정을"),
+        (3.0, 3.5, " 최종"),
+        (3.5, 4.0, " 확정하고"),
+        (4.0, 4.5, " 내일"),
+        (4.5, 5.0, " 아침에"),
+        (5.0, 5.5, " 다시"),
+        (5.5, 6.0, " 확인해서"),
+        (6.0, 6.5, " 팀에"),
+        (6.5, 7.0, " 공유하겠습니다."),
+    ]
+    full_text = "".join(word for _, _, word in words)
+    assert len(full_text) < 84 < _display_width(full_text)
+    cues = build_cues([(0.0, 7.0, full_text)], [words], 7.0)
+    assert cues == [
+        (0.0, 6.5, "오늘 회의에서 다음 주 출시 일정을 최종 확정하고 내일 아침에 다시 확인해서 팀에"),
+        (6.5, 7.0, " 공유하겠습니다."),
+    ]
+    assert all(_display_width(text.strip()) <= 84 for _, _, text in cues)
+
+
+def test_word_cues_keep_indivisible_wide_word_whole():
+    word = "가" * 45
+    assert len(word) < 84 < _display_width(word)
+    words = [(0.0, 1.0, word), (1.0, 2.0, " 다음")]
+    assert build_cues([(0.0, 2.0, word + " 다음")], [words], 2.0) == [
+        (0.0, 1.0, word),
+        (1.0, 2.0, " 다음"),
+    ]

@@ -254,6 +254,23 @@ def test_clean_keeps_hashes_outside_atx_headings():
     assert clean("`## Title ##`") == "## Title ##"
 
 
+def test_chapters_keep_literal_heading_hashes_and_strip_closing_markers():
+    assert chapters("# C#\n\nC# is typed.") == [("C#", "C# is typed.")]
+    assert chapters("## F#\n\nF# is functional.") == [("F#", "F# is functional.")]
+    assert chapters("## Title ##\n\nBody.") == [("Title", "Body.")]
+    assert chapters("## C# ##\n\nBody.") == [("C#", "Body.")]
+    assert chapters("######\tSix\t#\t\n\nBody.") == [("Six", "Body.")]
+    assert chapters(r"## Title \#" + "\n\nBody.") == [("Title #", "Body.")]
+    assert chapters(r"## Title #\##" + "\n\nBody.") == [("Title ###", "Body.")]
+    assert chapters(r"## Title \# ##" + "\n\nBody.") == [("Title #", "Body.")]
+    assert chapters("## Title `##`\n\nBody.") == [("Title ##", "Body.")]
+    assert chapters("## Title &#35;\n\nBody.") == [("Title #", "Body.")]
+    assert chapters("####### Seven\n\nBody.") == [
+        ("####### Seven", "####### Seven"),
+        ("Body.", "Body."),
+    ]
+
+
 def test_clean_drops_definition_list_markers():
     assert clean("Latency\n: the time until the first word appears") == (
         "Latency\nthe time until the first word appears"
@@ -707,6 +724,37 @@ def test_clean_reads_links_whose_url_contains_parentheses():
     assert clean('[link](http://x "title") and [b](<http://y>)') == "link and b"
     assert clean("[a](unbalanced ( b") == "[a](unbalanced ( b"
     assert clean("[a]() b") == "[a]() b"
+
+
+def test_clean_reads_links_with_nested_parentheses():
+    # Two and three levels of unescaped balanced parentheses per CommonMark.
+    assert clean("See [guide](docs/chapter_(old_(v2)).md).") == "See guide."
+    assert clean("(See [guide](docs/chapter_(old_(v2)).md))") == "(See guide)"
+    assert clean("See [guide](docs/a_(b_(c_(d))).md).") == "See guide."
+    assert clean("See [a](https://example.com/a_(b_(c_(d)))_e_(f)) and [b](http://y)") == "See a and b"
+    assert clean('[a](http://x "title (v2 (final (rc1)))") b') == "a b"
+
+
+def test_clean_reads_images_with_nested_parentheses():
+    assert clean("See ![diagram](img_(old_(v2)).png) here") == "See diagram here"
+    assert clean("See ![diagram](img_(a_(b_(c))).png) here") == "See diagram here"
+    assert clean("Logo: ![](img_(old_(v2)).png) done") == "Logo: done"
+    assert clean("See ![diagram]() here") == "See diagram here"
+    assert clean("Build [![passing](badge_(v1_(rc1)).svg)](docs/ci_(old_(v2)).md) ok") == "Build passing ok"
+
+
+def test_clean_preserves_unbalanced_and_overly_nested_parentheses():
+    assert clean("[guide](docs/chapter_(old_(v2).md)") == "[guide](docs/chapter_(old_(v2).md)"
+    assert clean("![diagram](img_(old_(v2).png)") == "![diagram](img_(old_(v2).png)"
+    # Four levels exceed the three-level CommonMark minimum bound and stay untouched.
+    assert clean("See [guide](docs/a_(b_(c_(d_(e)))).md).") == "See [guide](docs/a_(b_(c_(d_(e)))).md)."
+    assert clean("See ![diagram](img_(a_(b_(c_(d)))).png) here") == "See ![diagram](img_(a_(b_(c_(d)))).png) here"
+    unclosed = "[a](" + "(((x)))" * 2_000
+    start = time.perf_counter()
+    assert clean(unclosed) == unclosed
+    assert time.perf_counter() - start < 1
+
+
 def test_titles_and_reference_abbreviations_stay_with_their_text():
     assert sentences("Prof. Smith came. Ok.") == ["Prof. Smith came.", "Ok."]
     assert sentences("Doç. Dr. Ali geldi. Tamam.") == ["Doç. Dr. Ali geldi.", "Tamam."]
@@ -915,6 +963,20 @@ def test_replacements_are_literal_on_both_sides():
     assert apply_replacements("c++ a.b axb", table) == r"C++ \1 axb"
 
 
+def test_decode_text_utf32_le_and_be_boms():
+    text = "# Title\n\nMerhaba dünya."
+    le_data = b"\xff\xfe\x00\x00" + text.encode("utf-32-le")
+    be_data = b"\x00\x00\xfe\xff" + text.encode("utf-32-be")
+    assert decode_text(text.encode("utf-32")) == text
+    assert decode_text(le_data) == text
+    assert decode_text(be_data) == text
+    assert "\x00" not in decode_text(le_data)
+    assert decode_text(b"\xff\xfe\x00\x00") == ""
+    assert decode_text(b"\x00\x00\xfe\xff") == ""
+    assert chapters(decode_text(le_data)) == [("Title", "Merhaba dünya.")]
+    assert chapters(decode_text(be_data)) == [("Title", "Merhaba dünya.")]
+
+
 def test_decode_text_utf16_le_and_be_boms():
     text = "# Title\n\nMerhaba dünya."
     assert decode_text(text.encode("utf-16")) == text
@@ -945,6 +1007,13 @@ def test_decode_text_falls_back_to_system_code_page_with_replace(monkeypatch):
 
 def test_decode_text_never_raises_on_a_file_that_is_still_being_written():
     assert decode_text("Merhaba".encode("utf-16")[:-1]) == "Merhab\ufffd"
+    for cut in (1, 2, 3):
+        assert decode_text((b"\xff\xfe\x00\x00" + "Merhaba".encode("utf-32-le"))[:-cut]) == (
+            "Merhab\ufffd"
+        )
+        assert decode_text((b"\x00\x00\xfe\xff" + "Merhaba".encode("utf-32-be"))[:-cut]) == (
+            "Merhab\ufffd"
+        )
     assert decode_text(b"\xef\xbb\xbfcaf\xe9") == "caf\ufffd"
 
 
