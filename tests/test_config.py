@@ -1,5 +1,6 @@
 import importlib
 import json
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +12,17 @@ def config_module(tmp_path, monkeypatch):
     with monkeypatch.context() as patch:
         patch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
         patch.setenv("WHISPERKEY_HOME", str(tmp_path))
+        if sys.platform.startswith("linux"):
+            # Linux's dumpkeys needs a privileged console. Keep the shortcut
+            # parser and config validation real, replacing just the key map.
+            scan_codes = {"ctrl": (29,), "shift": (42,), "v": (47,), "insert": (110,)}
+
+            def lookup(key):
+                if key not in scan_codes:
+                    raise ValueError(f"Unknown key {key!r}")
+                return scan_codes[key]
+
+            patch.setattr("keyboard.key_to_scan_codes", lookup)
         from whisperkey import config
 
         # load and save bind their default paths when the class is defined.

@@ -30,3 +30,17 @@ jobs:
 
       - name: Test
         run: python -m pytest tests -q
+
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install pytest keyboard
+      - name: Test pure modules without a desktop
+        run: >-
+          python -m pytest -q
+          tests/test_states.py tests/test_hotkeys.py tests/test_commands.py
+          tests/test_reading.py tests/test_config.py

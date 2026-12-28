@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(output): optional Claude Desktop dictation target (#95)
 - feat: add Polish voice command support (#86)
 - ci: add Python 3.13 and 3.14 support (#83)
+- Run the state, hotkey, command, reading and config tests on Ubuntu in CI (#82)
 
 ### Changed
 
