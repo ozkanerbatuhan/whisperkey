@@ -256,6 +256,30 @@ def test_clean_drops_inline_and_block_latex_math():
     assert clean("Total $5+5$ here") == "Total here"
 
 
+@pytest.mark.parametrize(("text", "spoken"), [
+    (r"The area is \(\pi r^2\) here.", ["The area is here."]),
+    ("So:\n\n\\[\nE = mc^2\n\\]\n\nDone.", ["So:", "Done."]),
+    (r"See \(\alpha\) and \[x_i\] below.", ["See and below."]),
+    (r"Keep \(x\) but skip \(x=2\) here.", ["Keep (x) but skip here."]),
+])
+def test_reading_skips_backslash_math(text, spoken):
+    assert [s for _, body in chapters(text) for s in sentences(body)] == spoken
+
+
+@pytest.mark.parametrize(("text", "spoken"), [
+    (r"Call f\(x\) now.", "Call f(x) now."),
+    (r"\[not a link\]", "[not a link]"),
+    (r"`\(a^2\)` and `\[x=y\]`", r"\(a^2\) and \[x=y\]"),
+    (r"\\(x^2\\)", r"\(x^2\)"),
+    (r"Keep \(C:\\temp\) here.", r"Keep (C:\temp) here."),
+    (r"Keep \[a\_b\].", "Keep [a_b]."),
+    (r"Keep \(a=1\] and \(b=2", "Keep (a=1] and (b=2"),
+    (r"\(see `x=1` here\)", "(see x=1 here)"),
+])
+def test_reading_preserves_escaped_brackets_and_code(text, spoken):
+    assert clean(text) == spoken
+
+
 def test_clean_keeps_prices_and_non_math_dollar_delimiters():
     for text in ("$5", "costs $5 and $10", "$5-$10", "keep $ x$ or $x $"):
         assert clean(text) == text
