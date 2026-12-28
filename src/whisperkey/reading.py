@@ -504,7 +504,12 @@ def _drop_setext_underlines(text: str) -> str:
 
 
 _HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+\S")
-_LABEL = re.compile(r"^\s*(?:[-*+]\s+)?\*\*([^*\n]{1,48}?)[:.]?\*\*[:.]?\s*")
+# A label has punctuation inside or after the bold span, or a line of its
+# own. In "**Never** share passwords", Never belongs in the spoken text.
+_LABEL = re.compile(
+    r"^\s*(?:[-*+]\s+)?\*\*([^*\r\n]{1,48}?)"
+    r"(?:[:.]\*\*[:.]?|\*\*[:.](?=\s|$)|\*\*(?=[ \t]*(?:\r?\n|$)))\s*"
+)
 
 
 def chapters(raw: str) -> list[tuple[str, str]]:
