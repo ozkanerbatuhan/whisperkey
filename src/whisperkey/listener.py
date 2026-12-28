@@ -58,6 +58,7 @@ class Listener:
         self.model_dir = model_dir
         self.language = language
         self._model = None
+        self._model_failed = False
         self._model_lock = threading.Lock()
         self._verification_lock = threading.Lock()
         self._rate_lock = threading.Lock()
@@ -434,20 +435,28 @@ class Listener:
             if deadline is not None and time.monotonic() >= deadline:
                 return None
             if self._model is None:
-                from faster_whisper import WhisperModel
+                if self._model_failed:
+                    return ""
+                try:
+                    from faster_whisper import WhisperModel
 
-                from .engine import _enable_cuda_dlls, cuda_available
+                    from .engine import _enable_cuda_dlls, cuda_available
 
-                # measured with "base": CPU int8 ~0.9 s per command, process RAM
-                # ~450 MB; GPU ~0.3 s, but the CUDA runtime adds ~700 MB of RAM
-                gpu = self.command_device == "cuda" or (
-                    self.command_device == "auto" and cuda_available())
-                if gpu:
-                    _enable_cuda_dlls()
-                self._model = WhisperModel(self.command_model,
-                                           device="cuda" if gpu else "cpu",
-                                           compute_type="float16" if gpu else "int8",
-                                           download_root=self.model_dir)
+                    # measured with "base": CPU int8 ~0.9 s per command, process RAM
+                    # ~450 MB; GPU ~0.3 s, but the CUDA runtime adds ~700 MB of RAM
+                    gpu = self.command_device == "cuda" or (
+                        self.command_device == "auto" and cuda_available())
+                    if gpu:
+                        _enable_cuda_dlls()
+                    self._model = WhisperModel(self.command_model,
+                                               device="cuda" if gpu else "cpu",
+                                               compute_type="float16" if gpu else "int8",
+                                               download_root=self.model_dir)
+                except Exception as exc:
+                    self._model_failed = True
+                    print(f"[warning] could not load command model {self.command_model!r}: "
+                          f"{exc}. Using first-stage commands only.")
+                    return ""
             names = ", ".join(sorted(commands.wake_names()))
             prompt = ", ".join(list(commands.WAKE) + list(commands.READING)[:4]) or names
             try:
