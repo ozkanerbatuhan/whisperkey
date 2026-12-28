@@ -11,8 +11,8 @@ import time
 import tkinter as tk
 
 from ..hotkeys import pretty
+from ..platform import pointer_area
 from . import theme as T
-from .monitors import pointer_area
 from .placement import panel_geometry
 
 

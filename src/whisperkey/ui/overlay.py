@@ -8,27 +8,17 @@ steal focus.
 
 from __future__ import annotations
 
-import ctypes
 import tkinter as tk
 import tkinter.font as tkfont
 
+from ..platform import (
+    foreground_area,
+    hide_overlay,
+    overlay_style,
+    show_overlay,
+)
 from . import theme as T
-from .monitors import foreground_area
 from .placement import overlay_geometry
-
-GWL_EXSTYLE = -20
-WS_EX_NOACTIVATE = 0x08000000
-WS_EX_TOOLWINDOW = 0x00000080
-WS_EX_TOPMOST = 0x00000008
-SW_HIDE = 0
-SW_SHOWNOACTIVATE = 4
-
-_u32 = ctypes.windll.user32
-_get_long = getattr(_u32, "GetWindowLongPtrW", _u32.GetWindowLongW)
-_set_long = getattr(_u32, "SetWindowLongPtrW", _u32.SetWindowLongW)
-_get_long.restype = ctypes.c_ssize_t
-_set_long.restype = ctypes.c_ssize_t
-_set_long.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
 
 
 def _round_rect(canvas: tk.Canvas, x1, y1, x2, y2, r, **kw):
@@ -76,18 +66,8 @@ class Overlay:
 
     # -- window behavior
 
-    @property
-    def _hwnd(self):
-        self.win.update_idletasks()
-        wid = self.win.winfo_id()
-        parent = _u32.GetParent(wid)
-        return parent or wid
-
     def _apply_exstyle(self) -> None:
-        hwnd = ctypes.c_void_p(self._hwnd)
-        style = _get_long(hwnd, GWL_EXSTYLE)
-        _set_long(hwnd, GWL_EXSTYLE,
-                  style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST)
+        overlay_style(self.win)
 
     def _place(self) -> None:
         self.win.geometry(overlay_geometry(foreground_area(), T.WIDTH, T.HEIGHT, self.offset))
@@ -264,8 +244,7 @@ class Overlay:
 
         if not self._visible:
             self._place()
-            self._apply_exstyle()
-            _u32.ShowWindow(ctypes.c_void_p(self._hwnd), SW_SHOWNOACTIVATE)
+            show_overlay(self.win)
             self._visible = True
         if self._hide_job is not None:
             self.root.after_cancel(self._hide_job)
@@ -306,8 +285,7 @@ class Overlay:
         # A new recording can start while the previous status is still visible.
         self._place()
         if not self._visible:
-            self._apply_exstyle()
-            _u32.ShowWindow(ctypes.c_void_p(self._hwnd), SW_SHOWNOACTIVATE)
+            show_overlay(self.win)
             self._visible = True
         if hide_after:
             self._hide_job = self.root.after(hide_after, self.hide)
@@ -317,7 +295,7 @@ class Overlay:
             self.root.after_cancel(self._hide_job)
             self._hide_job = None
         if self._visible:
-            _u32.ShowWindow(ctypes.c_void_p(self._hwnd), SW_HIDE)
+            hide_overlay(self.win)
             self._visible = False
         self._stop_scan()
         self._end_reading()

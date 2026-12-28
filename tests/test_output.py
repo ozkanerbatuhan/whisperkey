@@ -296,7 +296,7 @@ def test_app_rules_leave_a_claude_draft_alone(monkeypatch):
 
 
 def test_foreground_process_reads_basename_and_closes_handle(monkeypatch):
-    from whisperkey.ui import monitors
+    from whisperkey.platform import monitors
 
     u32, k32 = Mock(), Mock()
     u32.GetForegroundWindow.return_value = 0x100
@@ -323,7 +323,7 @@ def test_foreground_process_reads_basename_and_closes_handle(monkeypatch):
 
 
 def test_foreground_process_is_none_when_the_program_cannot_be_opened(monkeypatch):
-    from whisperkey.ui import monitors
+    from whisperkey.platform import monitors
 
     monkeypatch.setattr(monitors, "_kernel32", Mock(OpenProcess=Mock(return_value=None)))
     assert monitors.foreground_process() is None

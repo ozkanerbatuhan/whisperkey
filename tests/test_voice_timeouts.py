@@ -19,8 +19,9 @@ from whisperkey.ui import theme as T  # noqa: E402
 @pytest.fixture
 def dictation(monkeypatch):
     # Exercise the real app callbacks without importing platform-specific dependencies.
-    for name in ("tkinter", "whisperkey.audio", "whisperkey.console", "whisperkey.listener",
-                 "whisperkey.paster", "whisperkey.sounds", "whisperkey.speaker",
+    for name in ("tkinter", "whisperkey.audio", "whisperkey.listener",
+                 "whisperkey.platform.console", "whisperkey.platform.paster",
+                 "whisperkey.sounds", "whisperkey.speaker",
                  "whisperkey.ui.onboarding", "whisperkey.ui.overlay", "whisperkey.ui.panel",
                  "whisperkey.ui.settings", "whisperkey.ui.tray"):
         monkeypatch.setitem(sys.modules, name, Mock())
@@ -28,6 +29,8 @@ def dictation(monkeypatch):
     spec = importlib.util.spec_from_file_location("whisperkey._test_app", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    for name in ("paste", "clip_only", "console", "send_keys"):
+        monkeypatch.setattr(module, name, Mock())
 
     clock = SimpleNamespace(now=100.0)
     monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: clock.now,

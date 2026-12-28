@@ -9,6 +9,8 @@ from __future__ import annotations
 import ctypes
 import time
 
+from . import keyboard
+
 CF_BITMAP = 2
 CF_METAFILEPICT = 3
 CF_PALETTE = 9
@@ -227,9 +229,7 @@ def set_text(text: str) -> bool:
 
 def _release_modifiers(*shortcuts: str) -> None:
     """A key still held down breaks the paste (e.g. Ctrl held during Ctrl+V)."""
-    import keyboard
-
-    from .hotkeys import split_hotkey
+    from ..hotkeys import split_hotkey
 
     modifiers = ["ctrl", "shift", "alt"]
     main_keys = []
@@ -251,8 +251,6 @@ def paste(
     hotkey: str = "f9", lang_key: str = "f10", repaste_key: str = "f8",
 ) -> bool:
     """Put the text on the clipboard and paste it into the focused window."""
-    import keyboard
-
     # Reject invalid shortcuts before changing the clipboard or starting key replay.
     keyboard.parse_hotkey(paste_keys)
     snapshot: dict[int, int] = {}
