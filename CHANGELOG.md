@@ -83,6 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep Space usable when a talk shortcut uses a modifier alias such as `left ctrl+space` (#279)
 - Keep ordinal numbers with the following lowercase word when splitting read-aloud sentences (#224)
 - Read short Markdown tables inside blockquotes, including nested quotes, and drop oversized quoted tables (#259)
+- Skip fenced code inside Markdown blockquotes without dropping text after the quote (#25)
 - Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
 - Keep the console and the dictation thread alive after a dictation is typed into a session: the console attach runs in a helper process, and a failing print no longer ends the worker (#280)
 - Stop hands-free dictation in steady room noise (#223)

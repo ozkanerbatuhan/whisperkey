@@ -870,6 +870,28 @@ def test_unclosed_fences_hide_the_rest_of_a_partial_reply():
 def test_inline_markers_do_not_swallow_following_lines():
     assert "still here" in clean("before ~~~ example\nstill here")
     assert "still here" in clean("```inline```\nstill here")
+    assert "still here" in clean("> ```inline```\n> still here")
+
+
+def test_quoted_code_is_not_spoken_or_made_into_chapters():
+    raw = "> Example\n> ```js\n> const x = 5\n> ```\n\nDone."
+    assert sentences(clean(raw)) == ["Example", "Done."]
+    assert chapters(raw) == [("Example", "Example"), ("Done.", "Done.")]
+    alert = "> [!NOTE]\n> Watch out.\n> ```py\n> x = 1\n> ```\n> Still here."
+    assert sentences(clean(alert)) == ["Note:", "Watch out.", "Still here."]
+
+
+def test_nested_fence_needs_a_matching_closer_at_the_same_quote_depth():
+    raw = "> Outer\n> > ~~~~py\n> > ~~~\n> > > ~~~~\n> > still code\n> > ~~~~~\n> > Inner\n> End"
+    assert sentences(clean(raw)) == ["Outer", "Inner", "End"]
+    assert clean("```\n> ```\nstill code\n```\nAfter.") == "After."
+
+
+def test_unclosed_fence_ends_with_its_quote():
+    raw = "> Example\n> ```js\n> const x = 5\n## Next\nBody."
+    assert chapters(raw) == [("Example", "Example"), ("Next", "Body.")]
+    nested = "> Outer\n> > ~~~py\n> > x = 1\n> Back in outer.\nDone."
+    assert sentences(clean(nested)) == ["Outer", "Back in outer.", "Done."]
 
 
 def test_block_tags_separate_words():
