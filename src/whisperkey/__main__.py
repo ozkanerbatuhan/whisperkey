@@ -202,7 +202,7 @@ def _speak(source: Path, output: Path, cfg: Config, *, force: bool) -> int:
     from functools import partial
     from tempfile import NamedTemporaryFile
 
-    from .config import DATA_DIR, TTS_SPEED_MAX, TTS_SPEED_MIN
+    from .config import DATA_DIR, clamp_tts_speed
     from .reading import chapters, decode_text, sentences
 
     temp = None
@@ -223,7 +223,7 @@ def _speak(source: Path, output: Path, cfg: Config, *, force: bool) -> int:
         if not parts:
             raise ValueError(f"nothing to read in {source}")
 
-        speed = round(max(TTS_SPEED_MIN, min(TTS_SPEED_MAX, cfg.tts_speed)), 2)
+        speed = clamp_tts_speed(cfg.tts_speed, cfg.tts_engine)
         if cfg.tts_engine == "kokoro":
             from .kokoro import load_kokoro_voice
 

@@ -93,7 +93,7 @@ class App:
                                on_error=lambda msg: self._ui(self._show, msg, T.FAIL, 3000),
                                on_voice_rejected=lambda failed, previous: self._ui(
                                    self._restore_voice, failed, previous),
-                               loader=loader)
+                               loader=loader, engine=self._tts_engine)
         self.listener: Listener | None = None
         self.voice_failure = ""         # why the listener stopped by itself; cfg.voice is kept
         self._voice_dictation = False   # the running dictation was started by voice
@@ -282,9 +282,11 @@ class App:
 
     def _speed(self, step: int) -> None:
         sp = self.speaker
+        before = sp.speed
         speed = sp.faster() if step > 0 else sp.slower()
-        self.cfg.tts_speed = speed
-        self.cfg.save()
+        if speed != before:
+            self.cfg.tts_speed = speed
+            self.cfg.save()
         if sp.state != "idle":
             self._ui(self._show_reading, 2500 if sp.state == "paused" else None)
 

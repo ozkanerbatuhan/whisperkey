@@ -87,9 +87,16 @@ DEFAULT_PROMPT = (
     "and pushed. Let's run DRC and ERC before we merge the pull request."
 )
 
-# The one read-aloud speed range: config loading, the Settings label and the
-# speaker clamp all read it from here so they cannot drift apart again.
+# Keep the saved Piper range when switching engines. Kokoro accepts at most 2x.
 TTS_SPEED_MIN, TTS_SPEED_MAX = 0.8, 2.5
+KOKORO_SPEED_MAX = 2.0
+
+
+def clamp_tts_speed(speed: float, engine: str) -> float:
+    """Clamp and round a read-aloud speed to the effective range for `engine`."""
+    maximum = KOKORO_SPEED_MAX if engine == "kokoro" else TTS_SPEED_MAX
+    return round(max(TTS_SPEED_MIN, min(maximum, speed)), 2)
+
 
 # A None minimum means strictly positive. Zero is valid for volume and idle timeout.
 _NUMERIC_LIMITS = {

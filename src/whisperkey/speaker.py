@@ -26,12 +26,12 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 
-from .config import TTS_SPEED_MAX, TTS_SPEED_MIN
+from .config import clamp_tts_speed
 from .reading import chapters, decode_text, sentences
 from .streams import streams
 
 log = logging.getLogger(__name__)
-SPEED_MIN, SPEED_MAX, SPEED_STEP = TTS_SPEED_MIN, TTS_SPEED_MAX, 0.1
+SPEED_STEP = 0.1
 SECONDS_PER_CHAR = 0.065        # rough estimate at 1x until a sentence is rendered
 
 
@@ -40,15 +40,17 @@ class Speaker:
                  device: str | None = None,
                  on_error: Callable[[str], None] | None = None,
                  on_voice_rejected: Callable[[str, str], None] | None = None,
-                 loader: Callable[[str], object] | None = None):
+                 loader: Callable[[str], object] | None = None,
+                 engine: str = "piper"):
         self.voice_path = voice_path
         self.on_error = on_error        # short message for the overlay, from any thread
         self.on_voice_rejected = on_voice_rejected
         self._loader = loader
+        self._engine = engine
         self.source = Path(source).expanduser()
         # Clamp here too, not only in set_speed(): a hand-edited config value
         # must not read outside the range until the first speed key press.
-        self.speed = round(max(SPEED_MIN, min(SPEED_MAX, speed)), 2)
+        self.speed = clamp_tts_speed(speed, engine)
         self.device = device
         self._voice = None
         self._loaded_path = voice_path
@@ -420,7 +422,7 @@ class Speaker:
         return self.set_speed(self.speed - SPEED_STEP)
 
     def set_speed(self, speed: float) -> float:
-        speed = round(max(SPEED_MIN, min(SPEED_MAX, speed)), 2)
+        speed = clamp_tts_speed(speed, self._engine)
         if speed == self.speed:
             return speed
         with self._lock:

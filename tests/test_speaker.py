@@ -361,6 +361,20 @@ def test_custom_loader_passes_speed_without_piper(speaker, tmp_path, monkeypatch
     assert speaker.sd.OutputStream.call_args.kwargs["samplerate"] == 24_000
 
 
+def test_kokoro_speed_is_capped_at_two_while_piper_keeps_full_range(speaker, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    sp = speaker.Speaker("kokoro.onnx", "text.txt", speed=2.5, engine="kokoro")
+    assert sp.speed == 2.0
+    assert sp.faster() == 2.0
+    assert sp.slower() == 1.9
+    sp.configure("text.txt", 2.4)
+    assert sp.speed == 2.0
+
+    piper = speaker.Speaker("voice.onnx", "text.txt", speed=2.5)
+    assert piper.speed == 2.5
+    assert piper.faster() == 2.5
+
+
 def test_kokoro_adapter_clips_floats_at_24khz():
     np = pytest.importorskip("numpy")
     from whisperkey.kokoro import KokoroVoice

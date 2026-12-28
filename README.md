@@ -210,7 +210,7 @@ Off by default. Give it a key and a file, and that key reads the file aloud:
 | **tap the read key** | start reading; tap again to pause, again to resume |
 | **double tap** | media play/pause — the same key still controls your music |
 | **click the strip** | jump to that point |
-| **− / +** on the bar | slower / faster (0.8x–2.5x, remembered) |
+| **− / +** on the bar | slower / faster (0.8x–2.5x for Piper, 0.8x–2.0x for Kokoro; remembered) |
 | **previous / next key** | previous / next chapter |
 
 - **Chapters.** Markdown headings and paragraphs that open with a bold label
@@ -237,9 +237,9 @@ curl -L -o voices/tr_TR-dfki-medium.onnx      https://huggingface.co/rhasspy/pip
 curl -L -o voices/tr_TR-dfki-medium.onnx.json https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx.json
 ```
 
-Any voice from [piper-voices](https://huggingface.co/rhasspy/piper-voices)
-works — pick your language and point `tts_voice` at it. Then set the keys in
-`config.json`:
+The [Piper voice catalog](https://huggingface.co/rhasspy/piper-voices/tree/main)
+includes Turkish, English, German, French, Spanish and many other languages.
+Pick a voice and point `tts_voice` at it. Then set the keys in `config.json`:
 
 ```json
 "tts_key": "f17",
@@ -267,6 +267,11 @@ Settings stays for Piper voices):
 "tts_kokoro_voice": "af_heart",
 "tts_kokoro_lang": "en-us"
 ```
+
+The [Kokoro voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
+includes US and UK English, Japanese, Mandarin Chinese, Spanish, French, Hindi,
+Italian and Brazilian Portuguese. Match the voice to the language of the text.
+Pronunciation depends on the language support in the installed phonemizer.
 
 **Reading an AI assistant's answers.** `tools/save_last_answer.py` is a
 [Claude Code](https://docs.claude.com/en/docs/claude-code) Stop hook that writes
@@ -467,10 +472,11 @@ python -m whisperkey --speak notes.md --output notes.wav
 
 It uses `tts_engine` (`piper` or `kokoro`), the matching local voice files
 (relative to the data folder, or absolute with `~` expanded), and `tts_speed`
-(clamped to 0.8–2.5) from `config.json`, applies the same Markdown cleanup and
-sentence splitting as read-aloud, and writes a mono 16-bit PCM WAV file using
-the voice's sample rate (24 kHz for Kokoro). It requires `piper-tts` or
-`kokoro-onnx` and local model files (nothing is downloaded automatically). An
+(clamped to 0.8–2.5 for Piper, 0.8–2.0 for Kokoro) from `config.json`, applies
+the same Markdown cleanup and sentence splitting as read-aloud, and writes a
+mono 16-bit PCM WAV file using the voice's sample rate (24 kHz for Kokoro).
+It requires `piper-tts` or `kokoro-onnx` and local model files (nothing is
+downloaded automatically). An
 existing output file is left untouched unless you pass `--force`, and `--output`
 cannot overwrite the input file.
 
@@ -505,7 +511,7 @@ Worth knowing:
 | `tts_engine` | read-aloud and `--speak` engine, selected at startup: `piper` (default) or `kokoro`. |
 | `tts_voice`, `tts_source` | the Piper voice (relative to the data folder) and the file that is read. |
 | `tts_kokoro_model`, `tts_kokoro_voices`, `tts_kokoro_voice`, `tts_kokoro_lang` | local Kokoro ONNX model and voice pack (relative to the data folder), voice id (default `af_heart`) and language code (default `en-us`). |
-| `tts_speed`, `double_tap` | reading speed (0.8–2.5) and the double-tap window in seconds (default 0.35). |
+| `tts_speed`, `double_tap` | reading speed (0.8–2.5 for Piper, capped at 2.0 for Kokoro) and the double-tap window in seconds (default 0.35). |
 | `voice`, `voice_name`, `voice_model` | voice commands on/off, the wake name (asked on first start) and the Vosk model folder (its language picks the phrase templates). |
 | `voice_silence`, `voice_phrases` | silence (s) that ends a spoken dictation; `{"dictate": "hey there"}` for one phrase or `{"dictate": ["hey there", "start typing"]}` for alternatives — only what differs from the defaults is stored. |
 | `voice_start_timeout`, `voice_max_duration` | cancel a spoken dictation if no speech starts within 8 s; finish it after at most 300 s (both in seconds, configurable). |

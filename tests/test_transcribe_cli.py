@@ -121,7 +121,7 @@ def test_speak_kokoro_writes_24khz_wav_and_respects_force(monkeypatch, tmp_path)
         tts_kokoro_voices=str(voices),
         tts_kokoro_voice="af_heart",
         tts_kokoro_lang="en-us",
-        tts_speed=2.0,
+        tts_speed=2.5,  # Kokoro caps both synthesis and the pause between sentences at 2x.
     )))
 
     args = ["--speak", str(source), "--output", str(output)]
