@@ -319,7 +319,7 @@ def test_worker_reports_lower_precision_after_transcription(engine, monkeypatch)
     monkeypatch.setattr(engine, "_open", Mock(side_effect=[cuda, model_with_text()]))
     monkeypatch.setattr("whisperkey.engine.Engine", Mock(return_value=engine))
     conn = Mock()
-    conn.recv.side_effect = [("job", [0], "en", "transcribe"), ("quit",)]
+    conn.recv.side_effect = [("job", [0], "en", "transcribe", None), ("quit",)]
 
     _worker(conn, {})
 
@@ -345,6 +345,51 @@ def test_word_timestamps_are_opt_in(engine, monkeypatch):
     assert model.transcribe.call_args.kwargs["word_timestamps"] is True
     assert result.text == "Hello."
     assert result.words == [[(0.25, 0.75, " Hello.")]]
+
+
+def test_per_recording_prompt_reaches_worker_without_changing_config(engine, monkeypatch):
+    engine.cfg.model = "medium"
+    engine.cfg.language = "tr"
+    engine.cfg.initial_prompt = "global prompt"
+    model = model_with_text()
+    monkeypatch.setattr(engine, "_open", Mock(return_value=model))
+    monkeypatch.setattr("whisperkey.engine.Engine", Mock(return_value=engine))
+    parent = Mock()
+    parent.recv.return_value = ("ok", "hello", "tr", 1.0, 0.1, [])
+    proxy = EngineProxy(engine.cfg)
+    monkeypatch.setattr(proxy, "start", lambda: None)
+    proxy._conn = parent
+    try:
+        proxy.transcribe([0])
+        proxy.transcribe([1], language="de")
+        proxy.transcribe([2], initial_prompt="app prompt")
+        proxy.transcribe([3], language="ja", initial_prompt="", task="translate")
+        jobs = [c.args[0] for c in parent.send.call_args_list]
+    finally:
+        proxy.close()
+
+    assert jobs == [
+        ("job", [0], "tr", "transcribe", None),
+        ("job", [1], "de", "transcribe", None),
+        ("job", [2], "tr", "transcribe", "app prompt"),
+        ("job", [3], "ja", "translate", ""),
+    ]
+
+    child = Mock()
+    child.recv.side_effect = [*jobs, ("quit",)]
+    _worker(child, {})
+
+    assert [
+        (c.kwargs["language"], c.kwargs["task"], c.kwargs["initial_prompt"])
+        for c in model.transcribe.call_args_list
+    ] == [
+        ("tr", "transcribe", "global prompt"),
+        ("de", "transcribe", "global prompt"),
+        ("tr", "transcribe", "app prompt"),
+        ("ja", "translate", None),
+    ]
+    assert engine.cfg.language == "tr"
+    assert engine.cfg.initial_prompt == "global prompt"
 
 
 @pytest.mark.parametrize("buffered_failure", [False, True])
@@ -556,7 +601,7 @@ def test_transcribe_starts_again_when_unload_abandons_the_load(monkeypatch):
         assert not worker.is_alive()
         assert "error" not in outcome, repr(outcome.get("error"))
         assert outcome["result"].text == "after unload"
-        ready_parent.send.assert_any_call(("job", [0.0] * 16000, proxy.cfg.language, "transcribe"))
+        ready_parent.send.assert_any_call(("job", [0.0] * 16000, proxy.cfg.language, "transcribe", None))
     finally:
         alive["up"] = False
         gate.set()

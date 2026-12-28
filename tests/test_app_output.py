@@ -579,7 +579,7 @@ def test_retry_preserves_translation_but_the_next_job_transcribes(app, app_modul
         SimpleNamespace(text="Hello, comma. World.", language="tr", audio_sec=1.0, elapsed=0.1),
         SimpleNamespace(text="Merhaba, virgül. Dünya.", language="tr", audio_sec=1.0, elapsed=0.1),
     ]
-    app.jobs.put((app_module._TranslationRequest(first), True, False, False, False))
+    app.jobs.put((app_module._TranscriptionRequest(first, translate=True), True, False, False, False))
     app.jobs.put((None, False, False, False, False))
     app._worker()
     assert app.has_retry()
@@ -593,4 +593,128 @@ def test_retry_preserves_translation_but_the_next_job_transcribes(app, app_modul
     ]
     app_module.clip_only.assert_called_once_with("Hello, World.")
     assert app_module.paste.call_args.args[0] == "Merhaba, Dünya."
+    assert not app.has_retry()
+
+
+def _wire_recording(app, samples):
+    app.cfg.output_target = "paste"
+    app.cfg.voice_target = ""
+    app.speaker = None
+    app.machine = Mock()
+    app._recording_lock = threading.RLock()
+    app._voice_dictation = False
+    app._voice_send = False
+    app._voice_started = 0.0
+    app.recorder = SimpleNamespace(
+        active=False,
+        samplerate=16000,
+        device="",
+        using_default=False,
+        started_at=100.0,
+        start=Mock(),
+        stop=Mock(return_value=samples),
+    )
+    app._sync_recorder = Mock()
+
+
+@pytest.mark.parametrize("rule, foreground, expected_lang, expected_kwargs, voice", [
+    ({"language": "de"}, "code.exe", "de", {"language": "de"}, False),
+    ({"initial_prompt": "pytest ruff"}, "code.exe", "en", {"language": "en", "initial_prompt": "pytest ruff"}, False),
+    ({"language": "tr", "initial_prompt": "FPGA DRC"}, "Code.exe", "tr",
+     {"language": "tr", "initial_prompt": "FPGA DRC"}, True),
+    ({"language": "de", "initial_prompt": "rust"}, "notepad.exe", "en", {}, False),
+])
+def test_app_rule_overrides_capture_at_start_and_show_overlay_language(
+    app, app_module, monkeypatch, rule, foreground, expected_lang, expected_kwargs, voice
+):
+    samples = [0.0] * 16000
+    _wire_recording(app, samples)
+    app.cfg.language = "en"
+    app.cfg.initial_prompt = "global prompt"
+    app.cfg.app_rules = {"code.exe": rule}
+    app_module.paste.return_value = True
+    monkeypatch.setattr(output, "foreground_process", Mock(return_value=foreground))
+
+    app._start(voice=voice)
+    if foreground.lower() == "code.exe":
+        assert call(app.overlay.set_language, expected_lang) in app._ui.call_args_list
+    app._stop()
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+
+    app.engine.transcribe.assert_called_once_with(samples, **expected_kwargs)
+    assert app.cfg.language == "en"
+    assert app.cfg.initial_prompt == "global prompt"
+
+
+def test_app_rule_captures_start_app_while_delivery_uses_final_window(
+    app, app_module, monkeypatch
+):
+    samples = [0.0] * 16000
+    _wire_recording(app, samples)
+    app.cfg.language = "en"
+    app.cfg.app_rules = {
+        "code.exe": {"language": "de", "initial_prompt": "rust cargo", "paste_keys": "ctrl+v"},
+        "term.exe": {"language": "fr", "initial_prompt": "bash", "paste_keys": "shift+insert"},
+    }
+    app_module.paste.return_value = True
+    front = {"app": "code.exe"}
+    monkeypatch.setattr(output, "foreground_process", lambda: front["app"])
+
+    app._start()
+    assert call(app.overlay.set_language, "de") in app._ui.call_args_list
+    front["app"] = "term.exe"
+    app.cfg.language_cycle = ["en", "tr"]
+    monkeypatch.setattr(app.cfg, "save", Mock())
+    app._ui.reset_mock()
+    app.cycle_language()
+    assert app.cfg.language == "tr"
+    assert call(app.overlay.set_language, "de") in app._ui.call_args_list
+    app._stop()
+    assert call(app.overlay.set_language, "tr") in app._ui.call_args_list
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+
+    app.engine.transcribe.assert_called_once_with(
+        samples, language="de", initial_prompt="rust cargo",
+    )
+    assert app_module.paste.call_args.args[:2] == ("hello", "shift+insert")
+
+
+def test_retry_retains_app_rule_overrides_after_app_and_settings_change(
+    app, app_module, monkeypatch
+):
+    samples = [0.0] * 16000
+    _wire_recording(app, samples)
+    app.cfg.language = "en"
+    app.cfg.initial_prompt = "global prompt"
+    app.cfg.app_rules = {"code.exe": {"language": "tr", "initial_prompt": "custom vocab"}}
+    app._translate = True
+    app_module.paste.return_value = True
+    app.engine.transcribe.side_effect = [
+        RuntimeError("gpu reset"),
+        SimpleNamespace(text="hello", language="tr", audio_sec=1.0, elapsed=0.1),
+    ]
+    front = {"app": "code.exe"}
+    monkeypatch.setattr(output, "foreground_process", lambda: front["app"])
+
+    app._start()
+    app._stop()
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    assert app.has_retry()
+
+    front["app"] = "notepad.exe"
+    app.cfg.language = "fr"
+    app.cfg.initial_prompt = "changed prompt"
+    app.cfg.app_rules = {}
+
+    app.retry_last()
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+
+    expected = call(samples, task="translate", language="tr", initial_prompt="custom vocab")
+    assert app.engine.transcribe.call_args_list == [expected, expected]
+    assert app.cfg.language == "fr"
+    assert app.cfg.initial_prompt == "changed prompt"
     assert not app.has_retry()

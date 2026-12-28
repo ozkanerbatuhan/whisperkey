@@ -52,10 +52,10 @@ def _worker(conn, cfg_dict: dict) -> None:
             return
         if message[0] != "job":
             continue
-        _, audio, language, task = message
+        _, audio, language, task, initial_prompt = message
         backend = engine.backend
         try:
-            result = engine.transcribe(audio, language, task=task)
+            result = engine.transcribe(audio, language, task=task, initial_prompt=initial_prompt)
             reply = ("ok", result.text, result.language, result.audio_sec, result.elapsed,
                      result.segments)
         except Exception as exc:
@@ -279,7 +279,7 @@ class EngineProxy:
     # -- work
 
     def transcribe(self, audio, language: str | None = None, *,
-                   task: str = "transcribe") -> Result:
+                   task: str = "transcribe", initial_prompt: str | None = None) -> Result:
         lang = language if language is not None else self.cfg.language
         audio_sec = len(audio) / self.cfg.samplerate
         with self._lock:
@@ -295,7 +295,7 @@ class EngineProxy:
                         "WhisperKey closed while the engine was loading the model"
                     )
             try:
-                self._conn.send(("job", audio, lang, task))
+                self._conn.send(("job", audio, lang, task, initial_prompt))
                 reply = self._receive(self._conn)
             except (EOFError, OSError) as exc:
                 self._teardown()

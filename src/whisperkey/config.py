@@ -227,6 +227,22 @@ def _app_rules(mapping: dict) -> dict[str, dict]:
                     print(f"[warning] app_rules: copy_only for {app!r} must be bool; ignoring")
                     continue
                 cleaned[key] = value
+            elif key == "language":
+                if type(value) is not str:
+                    print(f"[warning] app_rules: language for {app!r} must be str; ignoring")
+                    continue
+                if value not in LANGUAGES:
+                    print(
+                        f"[warning] app_rules: language for {app!r} is invalid ({value!r}); "
+                        f"ignoring"
+                    )
+                    continue
+                cleaned[key] = value
+            elif key == "initial_prompt":
+                if type(value) is not str:
+                    print(f"[warning] app_rules: initial_prompt for {app!r} must be str; ignoring")
+                    continue
+                cleaned[key] = value
             else:
                 print(f"[warning] app_rules: unknown setting {key!r} for {app!r}; ignoring")
         if cleaned:

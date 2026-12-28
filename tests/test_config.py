@@ -730,3 +730,20 @@ def test_invalid_app_rules_drop_bad_entries_without_losing_valid_ones(config_cls
         "bogus",
     ):
         assert text in warnings
+
+
+def test_app_rules_keep_valid_speech_options_and_warn_per_field(config_cls, tmp_path, capsys):
+    rules = {
+        "editor.exe": {"language": "tr", "initial_prompt": "pytest", "copy_only": True},
+        "chat.exe": {"language": "invalid", "initial_prompt": ""},
+        "notes.exe": {"initial_prompt": 42, "language": "auto"},
+        "bad.exe": {"language": []},
+    }
+    (tmp_path / "config.json").write_text(json.dumps({"app_rules": rules}), encoding="utf-8")
+    assert config_cls.load().app_rules == {
+        "editor.exe": rules["editor.exe"],
+        "chat.exe": {"initial_prompt": ""},
+        "notes.exe": {"language": "auto"},
+    }
+    warnings = capsys.readouterr().out
+    assert all(app in warnings for app in ("chat.exe", "notes.exe", "bad.exe"))

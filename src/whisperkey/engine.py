@@ -197,7 +197,8 @@ class Engine:
     # -- transcription
 
     def transcribe(self, audio, language: str | None = None, *,
-                   word_timestamps: bool = False, task: str = "transcribe") -> Result:
+                   word_timestamps: bool = False, task: str = "transcribe",
+                   initial_prompt: str | None = None) -> Result:
         if task not in ("transcribe", "translate"):
             raise ValueError(f"unsupported task {task!r}; expected 'transcribe' or 'translate'")
         if task == "translate":
@@ -214,6 +215,7 @@ class Engine:
                 try:
                     segments, info = self._decode(
                         audio, lang, word_timestamps=word_timestamps, task=task,
+                        initial_prompt=initial_prompt,
                     )
                 except Exception as exc:
                     if self._device != "cuda" or not _cuda_error(exc):
@@ -232,7 +234,8 @@ class Engine:
                 self.unload()
                 self._load_backend(device, compute)
 
-    def _decode(self, audio, lang, *, word_timestamps, task: str = "transcribe"):
+    def _decode(self, audio, lang, *, word_timestamps, task: str = "transcribe",
+                initial_prompt: str | None = None):
         segments, info = self._model.transcribe(
             audio,
             language=lang,
@@ -241,7 +244,9 @@ class Engine:
             vad_filter=self.cfg.vad,
             condition_on_previous_text=False,
             word_timestamps=word_timestamps,
-            initial_prompt=self.cfg.initial_prompt or None,
+            initial_prompt=(
+                self.cfg.initial_prompt if initial_prompt is None else initial_prompt
+            ) or None,
         )
         # CUDA errors can surface only when faster-whisper's generator is consumed.
         return list(segments), info

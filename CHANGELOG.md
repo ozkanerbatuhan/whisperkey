@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add optional local Kokoro ONNX (`kokoro-onnx`) read-aloud and `--speak` WAV export engine, selected at startup via `tts_engine` (#111)
 - Add a Scoop manifest (`scoop/whisperkey.json`) that installs the released Windows wheel into a private Python 3.12 virtual environment with `whisperkey` and `whisperkey-silent` shims (#110)
 - Add `app_rules` in `config.json`: other `paste_keys`, or copy-only, for single programs (#318)
+- Choose a dictation language and initial prompt per program with `app_rules` (#386)
 - Add a Start with Windows checkbox that uses the per-user Run key (#291)
 - Add Turkish spoken punctuation for colon ("iki nokta"), semicolon ("noktalı virgül") and ellipsis ("üç nokta"), matching longer phrases first (#309)
 - Add Azerbaijani spoken punctuation for comma ("vergül"), period ("nöqtə"), question mark ("sual işarəsi"), new line ("yeni sətir") and new paragraph ("yeni abzas") (#216)

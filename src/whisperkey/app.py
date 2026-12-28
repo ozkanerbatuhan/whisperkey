@@ -55,12 +55,18 @@ def _log(message: str) -> None:
         pass
 
 
-class _TranslationRequest(NamedTuple):
-    # Keep the choice with the recording, including while queued for a retry.
+class _TranscriptionRequest(NamedTuple):
+    # Keep per-recording overrides with the audio, including while queued for a retry.
     samples: object
+    translate: bool = False
+    language: str | None = None
+    initial_prompt: str | None = None
 
 
 class App:
+    _app_language: str | None = None
+    _app_prompt: str | None = None
+
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.ui_q: queue.Queue = queue.Queue()
@@ -249,6 +255,9 @@ class App:
             if self.machine.cancel() is Action.CANCEL:
                 self._voice_dictation = self._voice_send = False
                 self._copy_only = self._translate = False
+                if self._app_language is not None:
+                    self._ui(self.overlay.set_language, self.cfg.language)
+                self._app_language = self._app_prompt = None
                 self.recorder.cancel()
                 self._sync_recorder()
                 self._beep("stop")
@@ -566,6 +575,15 @@ class App:
         self._show(label, T.LIVE)
 
     def _start(self, voice: bool = False) -> None:
+        rule = (
+            output.app_rule(self.cfg.app_rules, output.foreground_process())
+            if self.cfg.app_rules else {}
+        )
+        # The foreground program may change while the microphone is open.
+        self._app_prompt = rule.get("initial_prompt")
+        self._app_language = rule.get("language")
+        if self._app_prompt is not None and self._app_language is None:
+            self._app_language = self.cfg.language
         reading = self.speaker is not None and self.speaker.state != "idle"
         if self.speaker is not None and self.speaker.state == "playing":
             self.speaker.pause()          # do not talk over the dictation
@@ -578,6 +596,7 @@ class App:
             self._mic_failed_at = time.monotonic()
             self.machine.cancel()
             self._copy_only = self._translate = False
+            self._app_language = self._app_prompt = None
             self._fail(f"microphone did not open: {exc}")
             return
         if voice:
@@ -588,6 +607,8 @@ class App:
         # fire the process now so loading overlaps with speech
         self.engine.start_async()
         self._beep("start")
+        if self._app_language is not None:
+            self._ui(self.overlay.set_language, self._app_language)
         self._show_recording(self._recording_label())
 
     def _stop(self, *, at_limit: bool = False, spoken_stop: bool = False) -> None:
@@ -596,8 +617,12 @@ class App:
         self._sync_recorder()
         voice, send = self._voice_dictation, self._voice_send
         copy_only, translate = self._copy_only, self._translate
+        app_language, app_prompt = self._app_language, self._app_prompt
         self._voice_dictation = self._voice_send = False
         self._copy_only = self._translate = False
+        self._app_language = self._app_prompt = None
+        if app_language is not None:
+            self._ui(self.overlay.set_language, self.cfg.language)
         if voice:
             self._voice_ended = time.monotonic()
             self._send_pending = False
@@ -612,8 +637,10 @@ class App:
             return
         self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
         self._job_waiting = True
-        if translate:
-            audio = _TranslationRequest(audio)
+        if translate or app_language is not None:
+            audio = _TranscriptionRequest(
+                audio, translate=translate, language=app_language, initial_prompt=app_prompt,
+            )
         self.jobs.put((audio, copy_only, voice, send, spoken_stop))
 
     def _fail(self, message: str) -> None:
@@ -661,13 +688,19 @@ class App:
                 audio, copy_only, voice, send, spoken_stop = job
             if audio is None:
                 return
-            translate = isinstance(audio, _TranslationRequest)
+            samples = audio
+            translate = False
+            kwargs = {}
+            if isinstance(audio, _TranscriptionRequest):
+                samples, translate = audio.samples, audio.translate
+                if translate:
+                    kwargs["task"] = "translate"
+                if audio.language is not None:
+                    kwargs["language"] = audio.language
+                if audio.initial_prompt is not None:
+                    kwargs["initial_prompt"] = audio.initial_prompt
             try:
-                result = (
-                    self.engine.transcribe(audio.samples, task="translate")
-                    if translate
-                    else self.engine.transcribe(audio)
-                )
+                result = self.engine.transcribe(samples, **kwargs)
             except DownloadError as exc:
                 self._keep_failed(audio, copy_only, voice, spoken_stop)
                 self._fail(str(exc))
@@ -769,14 +802,15 @@ class App:
             nxt = order[0]
         self.cfg.language = nxt
         self.cfg.save()
-        self._ui(self.overlay.set_language, self.cfg.language)
+        effective = self._app_language or self.cfg.language
+        self._ui(self.overlay.set_language, effective)
         self._ui(self.tray.refresh)
-        self._show(f"language: {self.cfg.language}", T.AMBER, 900)
+        self._show(f"language: {effective}", T.AMBER, 900)
 
     def set_language(self, code: str) -> None:
         self.cfg.language = code
         self.cfg.save()
-        self._ui(self.overlay.set_language, code)
+        self._ui(self.overlay.set_language, self._app_language or code)
         self._ui(self.tray.refresh)
 
     def _paste(self, text: str, paste_keys: str, restore: bool) -> bool:
@@ -959,7 +993,7 @@ class App:
     def apply_settings(self, reload_model: bool, rebind: bool) -> None:
         self.machine.tap_threshold = self.cfg.tap_threshold
         self.overlay.offset = self.cfg.overlay_offset
-        self.overlay.set_language(self.cfg.language)
+        self.overlay.set_language(self._app_language or self.cfg.language)
         self.sounds.enabled = self.cfg.beep
         self.sounds.set_volume(self.cfg.sound_volume)
         self._sync_recorder()
