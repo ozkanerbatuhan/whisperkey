@@ -388,6 +388,14 @@ class Config:
                         continue
                 if key == "paste_keys" and not _valid_paste_keys(value, "paste_keys", "using default"):
                     continue
+                if key == "copy_modifier" and value.strip():
+                    from keyboard import key_to_scan_codes
+
+                    try:
+                        key_to_scan_codes(value.strip().lower())
+                    except ValueError:
+                        print(f"[warning] copy_modifier is invalid ({value!r}); using default")
+                        continue
                 if key == "language" and value not in LANGUAGES:
                     print(f"[warning] language is invalid ({value!r}); using default")
                     continue
