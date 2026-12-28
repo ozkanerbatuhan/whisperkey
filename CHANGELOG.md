@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Show the keyboard focus on the Settings check boxes, the volume slider and "preview" (#382)
 - Correct stale documentation for code size, read-aloud tables, CI Python versions and spoken-punctuation languages (#293)
 - Move Paste again and slow shortcut work off the keyboard hook (#200)
 - Group Windows keyboard, clipboard, window, monitor, console, sound and CUDA helpers under `whisperkey.platform` (#80)
