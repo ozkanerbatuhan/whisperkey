@@ -25,7 +25,7 @@ def voice(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "time", SimpleNamespace(
         monotonic=lambda: clock.now, strftime=lambda fmt: "test time"))
     monkeypatch.setattr(module, "threading", SimpleNamespace(
-        Lock=module.threading.Lock,
+        Lock=module.threading.Lock, Event=module.threading.Event,
         Thread=lambda target, **kwargs: SimpleNamespace(start=target)))
     monkeypatch.setattr(commands, "WAKE", {"computer listen": "dictate",
                                          "computer read": "read"})
