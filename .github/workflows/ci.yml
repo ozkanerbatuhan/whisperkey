@@ -21,12 +21,27 @@ jobs:
 
       # The GUI, audio and CUDA layers are not importable on a runner, so the
       # tested modules (states, hotkeys, sounds) are deliberately dependency
-      # free. Only what they need gets installed.
+      # free. Only what they need gets installed: numpy is for pauses.py, which
+      # works on plain arrays.
       - name: Install test dependencies
-        run: python -m pip install --upgrade pip pytest ruff keyboard
+        run: python -m pip install --upgrade pip pytest ruff keyboard numpy
 
       - name: Lint
         run: ruff check src tests tools
 
       - name: Test
         run: python -m pytest tests -q
+
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install pytest keyboard
+      - name: Test pure modules without a desktop
+        run: >-
+          python -m pytest -q
+          tests/test_states.py tests/test_hotkeys.py tests/test_commands.py
+          tests/test_reading.py tests/test_config.py

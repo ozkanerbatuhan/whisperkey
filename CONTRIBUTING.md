@@ -25,6 +25,9 @@ python -m venv .venv
 Add a line under Unreleased in `CHANGELOG.md`.
 
 CI runs both on Windows for Python 3.10, 3.11, 3.12, 3.13 and 3.14.
+It also runs the headless subset (`tests/test_states.py`, `tests/test_hotkeys.py`,
+`tests/test_commands.py`, `tests/test_reading.py` and `tests/test_config.py`) on
+Ubuntu.
 
 ## House rules
 

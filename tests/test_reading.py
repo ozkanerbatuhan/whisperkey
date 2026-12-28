@@ -17,6 +17,25 @@ def test_bold_labels_become_chapters():
     assert got[2][1] == "click to seek. Second line."
 
 
+@pytest.mark.parametrize(("text", "spoken"), [
+    ("**Never** share passwords.", "Never share passwords."),
+    ("- **Do not** switch off.", "Do not switch off."),
+    ("**bold**text stays together.", "boldtext stays together."),
+    ("**10**:30 is the start.", "10:30 is the start."),
+])
+def test_leading_emphasis_stays_in_the_spoken_text(text, spoken):
+    assert chapters("# Safety\n\n" + text) == [("Safety", spoken)]
+
+
+def test_bold_labels_with_punctuation_or_a_line_break_still_start_chapters():
+    raw = "**Bar**: Click to seek.\n\n**Mode.** Hold to record.\n\n**Overview**\nRead this first."
+    assert chapters(raw) == [
+        ("Bar", "Click to seek."),
+        ("Mode", "Hold to record."),
+        ("Overview", "Read this first."),
+    ]
+
+
 def test_headings_become_chapters_and_code_is_dropped():
     raw = "## Plan\n\nDo it.\n\n```\nx = 1\n```\n\n## Result\n\nDone."
     got = chapters(raw)
@@ -198,6 +217,22 @@ def test_clean_drops_obsidian_embeds_and_comments():
     assert clean("first %%multi\nline\ncomment%% second") == "first second"
     assert clean("100%% sure") == "100%% sure"
     assert clean("keep `%%code%%`") == "keep"
+
+
+@pytest.mark.parametrize(("start", "end"), [("<!--", "-->"), ("%%", "%%")])
+def test_chapters_skip_comments_across_paragraphs(start, end):
+    hidden = f"{start}\nNotes\n\n## Removed\n\n**Secret:** Draft.\n{end}"
+    assert chapters(f"# Intro\n\nHello.\n\n{hidden}\n\nBye.") == [("Intro", "Hello.\n\nBye.")]
+    assert chapters(f"Hello.\n\n{hidden}\n\nBye.") == [("Hello.", "Hello."), ("Bye.", "Bye.")]
+    assert chapters(hidden) == []
+
+
+def test_chapter_comment_markers_in_code_or_without_a_closer():
+    assert chapters("# Intro\n\n100%% sure.\n\n## Next\n\nBody.") == [
+        ("Intro", "100%% sure."), ("Next", "Body."),
+    ]
+    raw = "Use `<!--` to open.\n\n## Real\n\n<!--\nNotes\n\n## Removed\n-->\n\nBye."
+    assert chapters(raw) == [("Use <!-- to open.", "Use <!-- to open."), ("Real", "Bye.")]
 
 
 def test_clean_keeps_text_directly_below_a_table():
@@ -397,6 +432,70 @@ def test_clean_drops_inline_html_and_decodes_entities():
     assert clean("&amp; and &nbsp; x") == "& and x"
     assert clean("a < b and x<5, y > 2") == "a < b and x<5, y > 2"
     assert clean("go -> there") == "go, there"
+
+
+def test_clean_keeps_html_tags_breaks_and_comments_inside_code_spans():
+    assert clean("Type `<div>` next.") == "Type <div> next."
+    assert clean("Type `<br>` next.") == "Type <br> next."
+    assert sentences(clean("Type `<br>` next.")) == ["Type <br> next."]
+    assert clean("Type `<br/>` and `<BR />` next.") == "Type <br/> and <BR /> next."
+    assert clean('Type `<span class="x">hi</span>` and `</div>` next.') == (
+        'Type <span class="x">hi</span> and </div> next.'
+    )
+    assert clean("Type ``<div>`` and `` `<br>` `` next.") == "Type <div> and <br> next."
+    assert clean("Type `<!-- note -->` and <!-- hidden --> next.") == (
+        "Type <!-- note --> and next."
+    )
+    assert clean("Use `<div>` with <b>bold</b><br>and `snake_case`") == (
+        "Use <div> with bold\nand snake case"
+    )
+    assert clean("<b>`<div>`</b> and <div>`foo`</div><div>`bar`</div>") == (
+        "<div> and foo bar"
+    )
+    assert clean("Use `<!--` to open, then a --> b.") == "Use <!-- to open, then a, b."
+    assert clean("A `\n\n<div>hello</div>\n\n` B") == "A \n\n hello \n\n B"
+
+
+def test_clean_keeps_urls_inside_html_code_spans_and_drops_ordinary_urls():
+    assert clean('Type `<a href="https://example.com">docs</a>` next.') == (
+        'Type <a href="https://example.com">docs</a> next.'
+    )
+    assert clean('Type `<img src="www.example.com/a.png">` next.') == (
+        'Type <img src="www.example.com/a.png"> next.'
+    )
+    assert clean("Type `<!-- https://example.com -->` next.") == (
+        "Type <!-- https://example.com --> next."
+    )
+    assert clean('Type `<a href="https://example.com">docs</a>` and https://other.com next.') == (
+        'Type <a href="https://example.com">docs</a> and next.'
+    )
+    assert clean('See https://other.com`<a href="https://example.com">docs</a>` next.') == (
+        'See <a href="https://example.com">docs</a> next.'
+    )
+    assert clean('See [`<a href="https://example.com">docs</a>`](docs/chapter_(old_(v2)).md).') == (
+        'See <a href="https://example.com">docs</a>.'
+    )
+    assert clean('Keep \ue0020\ue003 and `<a href="https://example.com">docs</a>` next.') == (
+        'Keep \ue0020\ue003 and <a href="https://example.com">docs</a> next.'
+    )
+    assert clean("Keep &#xe002;0&#xe003; and `<div>` next.") == (
+        "Keep \ue0020\ue003 and <div> next."
+    )
+
+
+def test_clean_drops_real_html_between_escaped_backticks():
+    assert clean(r"Use \` and <b>bold</b> and \` end.") == "Use ` and bold and ` end."
+    assert clean(r"Use \` and a<br>b and <!-- hidden --> and \` end.") == (
+        "Use ` and a\nb and and ` end."
+    )
+    assert clean(r'Use \` and `<a href="https://example.com">docs</a>` and \` end.') == (
+        'Use ` and <a href="https://example.com">docs</a> and ` end.'
+    )
+    assert clean(r"Use \\`<b>literal</b>` and <b>real</b> end.") == (
+        r"Use \<b>literal</b> and real end."
+    )
+
+
 def test_clean_reads_long_and_bidirectional_arrows_as_one_pause():
     for arrow in ("->", "=>", "-->", "==>", "<->", "<=>", "<-->", "<==>"):
         assert clean(f"a {arrow} b") == "a, b"
@@ -851,6 +950,28 @@ def test_unclosed_fences_hide_the_rest_of_a_partial_reply():
 def test_inline_markers_do_not_swallow_following_lines():
     assert "still here" in clean("before ~~~ example\nstill here")
     assert "still here" in clean("```inline```\nstill here")
+    assert "still here" in clean("> ```inline```\n> still here")
+
+
+def test_quoted_code_is_not_spoken_or_made_into_chapters():
+    raw = "> Example\n> ```js\n> const x = 5\n> ```\n\nDone."
+    assert sentences(clean(raw)) == ["Example", "Done."]
+    assert chapters(raw) == [("Example", "Example"), ("Done.", "Done.")]
+    alert = "> [!NOTE]\n> Watch out.\n> ```py\n> x = 1\n> ```\n> Still here."
+    assert sentences(clean(alert)) == ["Note:", "Watch out.", "Still here."]
+
+
+def test_nested_fence_needs_a_matching_closer_at_the_same_quote_depth():
+    raw = "> Outer\n> > ~~~~py\n> > ~~~\n> > > ~~~~\n> > still code\n> > ~~~~~\n> > Inner\n> End"
+    assert sentences(clean(raw)) == ["Outer", "Inner", "End"]
+    assert clean("```\n> ```\nstill code\n```\nAfter.") == "After."
+
+
+def test_unclosed_fence_ends_with_its_quote():
+    raw = "> Example\n> ```js\n> const x = 5\n## Next\nBody."
+    assert chapters(raw) == [("Example", "Example"), ("Next", "Body.")]
+    nested = "> Outer\n> > ~~~py\n> > x = 1\n> Back in outer.\nDone."
+    assert sentences(clean(nested)) == ["Outer", "Back in outer.", "Done."]
 
 
 def test_block_tags_separate_words():

@@ -93,6 +93,111 @@ def test_speak_reports_invalid_inputs(monkeypatch, tmp_path, capsys, content, me
     assert not output.exists()
 
 
+def test_speak_kokoro_writes_24khz_wav_and_respects_force(monkeypatch, tmp_path):
+    np = pytest.importorskip("numpy")
+    source = tmp_path / "notes.md"
+    source.write_text("Hello **there**. Next sentence!", encoding="utf-8")
+    model = tmp_path / "kokoro-v1.0.onnx"
+    voices = tmp_path / "voices-v1.0.bin"
+    model.touch()
+    voices.touch()
+    output = tmp_path / "notes.wav"
+    calls = []
+
+    class FakeKokoro:
+        def __init__(self, model_path, voices_path):
+            assert Path(model_path) == model
+            assert Path(voices_path) == voices
+
+        def create(self, text, *, voice, speed, lang):
+            calls.append((text, voice, speed, lang))
+            return np.array([0.5, 1.5, -1.5], dtype=np.float32), 24_000
+
+    monkeypatch.setitem(sys.modules, "piper", None)
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", SimpleNamespace(Kokoro=FakeKokoro))
+    monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls: cls(
+        tts_engine="kokoro",
+        tts_kokoro_model=str(model),
+        tts_kokoro_voices=str(voices),
+        tts_kokoro_voice="af_heart",
+        tts_kokoro_lang="en-us",
+        tts_speed=2.5,  # Kokoro caps both synthesis and the pause between sentences at 2x.
+    )))
+
+    args = ["--speak", str(source), "--output", str(output)]
+    assert cli.main(args) == 0
+    assert calls == [
+        ("Hello there.", "af_heart", 2.0, "en-us"),
+        ("Next sentence!", "af_heart", 2.0, "en-us"),
+    ]
+    with wave.open(str(output), "rb") as wav:
+        assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, 24_000)
+        samples = wav.readframes(wav.getnframes())
+    pcm = struct.pack("<3h", 16383, 32767, -32767)
+    assert samples == pcm + bytes(1440 * 2) + pcm
+    before = output.read_bytes()
+    assert cli.main(args) == 1
+    assert output.read_bytes() == before
+
+
+def test_speak_kokoro_keeps_previous_file_when_synthesis_fails(monkeypatch, tmp_path):
+    source = tmp_path / "notes.md"
+    source.write_text("Hello there.", encoding="utf-8")
+    output = tmp_path / "notes.wav"
+    output.write_bytes(b"previous")
+    model = tmp_path / "kokoro-v1.0.onnx"
+    voices = tmp_path / "voices-v1.0.bin"
+    model.touch()
+    voices.touch()
+
+    class FailingKokoro:
+        def __init__(self, model_path, voices_path):
+            pass
+
+        def create(self, text, *, voice, speed, lang):
+            raise RuntimeError("synthesis failed")
+
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", SimpleNamespace(Kokoro=FailingKokoro))
+    monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls: cls(
+        tts_engine="kokoro",
+        tts_kokoro_model=str(model),
+        tts_kokoro_voices=str(voices),
+    )))
+
+    assert cli.main(["--speak", str(source), "--output", str(output), "--force"]) == 1
+    assert output.read_bytes() == b"previous"
+    assert set(tmp_path.iterdir()) == {source, output, model, voices}
+
+
+@pytest.mark.parametrize(("have_model", "have_voices", "message"), [
+    (False, False, "Kokoro model not found"),
+    (True, False, "Kokoro voices file not found"),
+    (True, True, "Kokoro text-to-speech dependency"),
+])
+def test_speak_kokoro_reports_missing_assets_and_dependency(
+    monkeypatch, tmp_path, capsys, have_model, have_voices, message
+):
+    source = tmp_path / "notes.md"
+    source.write_text("Hello.", encoding="utf-8")
+    output = tmp_path / "notes.wav"
+    model = tmp_path / "kokoro-v1.0.onnx"
+    voices = tmp_path / "voices-v1.0.bin"
+    if have_model:
+        model.touch()
+    if have_voices:
+        voices.touch()
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", None)
+    monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls: cls(
+        tts_engine="kokoro",
+        tts_kokoro_model=str(model),
+        tts_kokoro_voices=str(voices),
+    )))
+
+    assert cli.main(["--speak", str(source), "--output", str(output)]) == 1
+    assert message in capsys.readouterr().err
+    assert not output.exists()
+
+
 class FakeEngine:
     def __init__(self, cfg):
         print("[whisperkey] model ready: fake")

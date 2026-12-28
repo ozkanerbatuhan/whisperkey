@@ -9,12 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `pauses.py`, which cuts a long recording into parts at pauses; dictation does not use it yet (#196)
+- Add optional local Kokoro ONNX (`kokoro-onnx`) read-aloud and `--speak` WAV export engine, selected at startup via `tts_engine` (#111)
 - Add a Scoop manifest (`scoop/whisperkey.json`) that installs the released Windows wheel into a private Python 3.12 virtual environment with `whisperkey` and `whisperkey-silent` shims (#110)
 - Add `app_rules` in `config.json`: other `paste_keys`, or copy-only, for single programs (#318)
 - Add a Start with Windows checkbox that uses the per-user Run key (#291)
 - Add Turkish spoken punctuation for colon ("iki nokta"), semicolon ("noktalı virgül") and ellipsis ("üç nokta"), matching longer phrases first (#309)
+- Add Azerbaijani spoken punctuation for comma ("vergül"), period ("nöqtə"), question mark ("sual işarəsi"), new line ("yeni sətir") and new paragraph ("yeni abzas") (#216)
 - Stop a second copy of the tray app with a named mutex (#290)
 - Build a portable Windows x64 ZIP and attach it to GitHub releases (#109)
+- Attach a Scoop manifest pinned to the verified PyPI wheel on each release (#110)
 - Keep the last few transcripts in the tray, in memory only (#108)
 - Choose an installed Piper voice in Settings without restarting WhisperKey (#292)
 - Add German, Spanish, French and Portuguese voice commands (#273, #274, #275, #276)
@@ -29,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add opt-in spoken punctuation for English and Turkish dictation (#212)
 - Split exported subtitles using word timestamps (#210)
 - Write timed SRT and WebVTT subtitles from file transcriptions (#207)
+- Hold an optional `translate_modifier` with the talk key to translate one dictation into English (#107)
 - Translate recorded audio to English with `--transcribe --translate` (#107)
 - Edit the initial prompt and word replacements in Settings (#202)
 - Show first-run Whisper model download progress in the overlay and console (#197)
@@ -43,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat(output): optional Claude Desktop dictation target (#95)
 - feat: add Polish voice command support (#86)
 - ci: add Python 3.13 and 3.14 support (#83)
+- Run the state, hotkey, command, reading and config tests on Ubuntu in CI (#82)
 
 ### Changed
 
@@ -51,14 +57,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Group Windows keyboard, clipboard, window, monitor, console, sound and CUDA helpers under `whisperkey.platform` (#80)
 - chore: move soundfile to dev extra (#174)
 - refactor: move whole-utterance matching into templates (#96)
+- Use `~/Library/Application Support/whisperkey` for macOS package installs (#81)
 
 ### Fixed
 
+- Keep HTML tags, line breaks, and comments inside inline code spans when reading aloud
 - Handle up to three levels of balanced parentheses in Markdown link and image destinations (#29)
 - Decode UTF-32 LE and BE read-aloud files with a BOM instead of misreading them as UTF-16 or the system code page (#169)
 - Seek to the middle of a sentence in read aloud, not only to its start (#6)
 - Return the tray tooltip, icon colour and panel status to "ready" after a timed message, also with the overlay off (#287)
 - Keep trailing literal hashes (such as `C#` and `F#`) in Markdown chapter titles
+- Keep leading bold emphasis in spoken Markdown chapters instead of splitting it into a separate chapter title
 - Mark the current language in the tray's Language menu when it is not one of the short list (#316)
 - Read Markdown container labels and titles without speaking their colon markers (#315)
 - Keep titles, abbreviated dates and spaced German abbreviations together when reading aloud (#312)
@@ -71,17 +80,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Wrap spaced Korean and other wide-script subtitle cues by display width, and measure word-timed cue limits by display width
 - Quit and Unload end an engine that is still loading, instead of waiting for it (#282)
 - Preserve external edits to `config.json` when saving settings while WhisperKey is running (#284)
+- Keep externally deleted settings absent from `config.json` when saving unrelated in-memory changes
 - Clear the last dictation, tray tooltip, and panel status on "Clear history", and report when `F8` has nothing to paste (#286)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
+- Refresh the device list once when a missing configured microphone is blocked by the voice listener (#194)
 - Keep pasted dictation out of Windows clipboard history and the cloud clipboard (#241)
 - Keep the engine loaded while a recording runs longer than `idle_unload_sec` (#283)
 - Say "file not found" instead of continuing the old text after a switch to a missing read-aloud file (#260)
 - Print one line instead of a traceback when `--selftest` cannot read the file (#263)
 - Let the main key of a modified talk key (such as `ctrl+space`) through while its modifiers are not held, so Space and other keys still type (#279)
+- Keep Space usable when a talk shortcut uses a modifier alias such as `left ctrl+space` (#279)
 - Keep ordinal numbers with the following lowercase word when splitting read-aloud sentences (#224)
 - Read short Markdown tables inside blockquotes, including nested quotes, and drop oversized quoted tables (#259)
+- Skip fenced code inside Markdown blockquotes without dropping text after the quote (#25)
 - Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
 - Keep the console and the dictation thread alive after a dictation is typed into a session: the console attach runs in a helper process, and a failing print no longer ends the worker (#280)
+- Ignore a voice target with an invalid timestamp instead of interrupting dictation or using a stale session
 - Stop hands-free dictation in steady room noise (#223)
 - Say when there is nothing to read aloud (#254)
 - Leave the running config unchanged when Settings rejects a value (#253)
@@ -89,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Report a missing voice model or microphone and show voice commands as off until they are switched on again (#245)
 - Keep the tray tooltip current when status messages are long or multiline (#249)
 - Skip FTP and file URLs when reading text aloud (#248)
+- Skip multi-paragraph HTML and Obsidian comments before splitting read-aloud chapters (#314)
 - Report stream errors when resuming or replaying read-aloud text instead of getting stuck (#250)
 - Refresh the recognizer when voice phrases change while idle (#244)
 - Keep dictation tails unless a spoken command stopped recording (#243)

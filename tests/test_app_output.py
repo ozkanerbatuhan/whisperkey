@@ -54,6 +54,7 @@ def app(app_module):
     instance._fail = Mock()
     instance.history = History(instance.cfg.history_size)
     instance._failed_job = None
+    instance._copy_only = instance._translate = False
     instance._failed_token = 0
     instance.recorder = SimpleNamespace(active=False)
     instance.overlay = Mock()
@@ -565,3 +566,31 @@ def test_worker_strips_only_spoken_stops(app, app_module, text, voice, spoken_st
         assert app.last_text == expected
     finally:
         app_module.commands.configure()
+
+
+def test_retry_preserves_translation_but_the_next_job_transcribes(app, app_module):
+    app.cfg.output_target = "paste"
+    app.cfg.spoken_punctuation = True
+    app_module.paste.return_value = True
+    app_module.clip_only.return_value = True
+    first, second = object(), object()
+    app.engine.transcribe.side_effect = [
+        RuntimeError("gpu reset"),
+        SimpleNamespace(text="Hello, comma. World.", language="tr", audio_sec=1.0, elapsed=0.1),
+        SimpleNamespace(text="Merhaba, virgül. Dünya.", language="tr", audio_sec=1.0, elapsed=0.1),
+    ]
+    app.jobs.put((app_module._TranslationRequest(first), True, False, False, False))
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    assert app.has_retry()
+    app.retry_last()
+    app.jobs.put((second, False, False, False, False))
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+
+    assert app.engine.transcribe.call_args_list == [
+        call(first, task="translate"), call(first, task="translate"), call(second),
+    ]
+    app_module.clip_only.assert_called_once_with("Hello, World.")
+    assert app_module.paste.call_args.args[0] == "Merhaba, Dünya."
+    assert not app.has_retry()

@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import sys
 import threading
@@ -330,3 +331,122 @@ def test_seek_during_a_speed_change_keeps_its_place(speaker, monkeypatch):
     assert sp._idx == 1
     assert sp._pos == 0
     assert abs(sp._pos_ratio - 0.9) < 1e-6
+
+
+def test_custom_loader_passes_speed_without_piper(speaker, tmp_path, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    monkeypatch.setitem(sys.modules, "piper", None)
+    source = tmp_path / "answer.txt"
+    source.write_text("Hello.", encoding="utf-8")
+    loaded = []
+    calls = []
+
+    def synthesize(text, speed=1.0):
+        calls.append((text, speed))
+        yield SimpleNamespace(audio_int16_array=speaker.np.zeros(4))
+
+    voice = SimpleNamespace(config=SimpleNamespace(sample_rate=24_000), synthesize=synthesize)
+
+    def loader(path):
+        loaded.append(path)
+        return voice
+
+    sp = speaker.Speaker("kokoro-v1.0.onnx", str(source), speed=1.4, loader=loader)
+    sp.start()
+    sp._render("Hello.", 1.4)
+
+    assert loaded == ["kokoro-v1.0.onnx"]
+    assert calls == [("ready", 1.0), ("Hello.", 1.4)]
+    assert sp.rate == 24_000
+    assert speaker.sd.OutputStream.call_args.kwargs["samplerate"] == 24_000
+
+
+def test_kokoro_speed_is_capped_at_two_while_piper_keeps_full_range(speaker, monkeypatch):
+    monkeypatch.setattr(speaker.Speaker, "_synth_loop", lambda self: None)
+    sp = speaker.Speaker("kokoro.onnx", "text.txt", speed=2.5, engine="kokoro")
+    assert sp.speed == 2.0
+    assert sp.faster() == 2.0
+    assert sp.slower() == 1.9
+    sp.configure("text.txt", 2.4)
+    assert sp.speed == 2.0
+
+    piper = speaker.Speaker("voice.onnx", "text.txt", speed=2.5)
+    assert piper.speed == 2.5
+    assert piper.faster() == 2.5
+
+
+def test_kokoro_adapter_clips_floats_at_24khz():
+    np = pytest.importorskip("numpy")
+    from whisperkey.kokoro import KokoroVoice
+
+    calls = []
+
+    class FakeKokoro:
+        def create(self, text, *, voice, speed, lang):
+            calls.append((text, voice, speed, lang))
+            return np.array([1.5, 0.5, 0.0, -0.5, -1.5], dtype=np.float32), 24_000
+
+    adapter = KokoroVoice(FakeKokoro(), voice="af_heart", lang="en-us")
+    assert adapter.config.sample_rate == 24_000
+    chunks = list(adapter.synthesize("Hello.", speed=1.25))
+
+    assert calls == [("Hello.", "af_heart", 1.25, "en-us")]
+    assert len(chunks) == 1
+    assert chunks[0].audio_int16_array.dtype == np.int16
+    assert chunks[0].audio_int16_array.tolist() == [32767, 16383, 0, -16383, -32767]
+
+
+def test_load_kokoro_voice_checks_local_assets_and_dependency(monkeypatch, tmp_path):
+    from whisperkey.kokoro import KokoroVoice, load_kokoro_voice
+
+    model = tmp_path / "kokoro-v1.0.onnx"
+    voices = tmp_path / "voices-v1.0.bin"
+
+    with pytest.raises(FileNotFoundError, match="Kokoro model not found"):
+        load_kokoro_voice(model, voices, "af_heart")
+
+    model.touch()
+    with pytest.raises(FileNotFoundError, match="Kokoro voices file not found"):
+        load_kokoro_voice(model, voices, "af_heart")
+
+    voices.touch()
+    with pytest.raises(ValueError, match="voice name"):
+        load_kokoro_voice(model, voices, "   ")
+
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", None)
+    with pytest.raises(RuntimeError, match="Kokoro text-to-speech dependency"):
+        load_kokoro_voice(model, voices, "af_heart")
+
+    seen = []
+
+    class FakeKokoro:
+        def __init__(self, model_path, voices_path):
+            seen.append((model_path, voices_path))
+
+    monkeypatch.setitem(sys.modules, "kokoro_onnx", SimpleNamespace(Kokoro=FakeKokoro))
+    loaded = load_kokoro_voice(model, voices, "af_heart", "en-gb")
+    assert isinstance(loaded, KokoroVoice)
+    assert loaded.config.sample_rate == 24_000
+    assert seen == [(str(model), str(voices))]
+
+
+def test_config_validates_tts_engine(tmp_path):
+    from whisperkey.config import Config
+
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "tts_engine": "KOKORO",
+        "tts_kokoro_model": "voices/custom.onnx",
+        "tts_kokoro_voices": "voices/custom.bin",
+        "tts_kokoro_voice": "bm_george",
+        "tts_kokoro_lang": "en-gb",
+    }), encoding="utf-8")
+    cfg = Config.load(path)
+    assert cfg.tts_engine == "kokoro"
+    assert cfg.tts_kokoro_model == "voices/custom.onnx"
+    assert cfg.tts_kokoro_voices == "voices/custom.bin"
+    assert cfg.tts_kokoro_voice == "bm_george"
+    assert cfg.tts_kokoro_lang == "en-gb"
+
+    path.write_text(json.dumps({"tts_engine": "other"}), encoding="utf-8")
+    assert Config.load(path).tts_engine == "piper"

@@ -33,7 +33,8 @@ It handles code-switching. A sentence that mixes two languages, with English
 technical terms dropped into it, is what the default prompt is tuned for.
 
 It also works the other way round: a key reads a text file aloud with a local
-[Piper](https://github.com/OHF-Voice/piper1-gpl) voice — for example the last
+[Piper](https://github.com/OHF-Voice/piper1-gpl) or
+[Kokoro](https://github.com/thewh1teagle/kokoro-onnx) voice — for example the last
 answer of an AI assistant — with chapters, seeking and live speed control in
 the same overlay. See [Read aloud](#read-aloud).
 
@@ -88,8 +89,12 @@ Settings and models live in `%LOCALAPPDATA%\whisperkey`.
 
 ### With Scoop (local manifest)
 
-A Scoop manifest for 64-bit Windows is included at `scoop/whisperkey.json`.
-It installs the released `0.1.0` PyPI wheel into a private virtual environment
+If a [GitHub release](https://github.com/ozkanerbatuhan/whisperkey/releases)
+includes `whisperkey.json`, download it and run `scoop bucket add versions`
+then `scoop install .\whisperkey.json` in the download folder.
+
+The repository also includes a 64-bit Windows manifest for `0.1.0` at
+`scoop/whisperkey.json`. Both install the pinned PyPI wheel into a private virtual environment
 inside the Scoop app directory using Scoop's `versions/python312` package
 and creates `whisperkey` and
 `whisperkey-silent` shims:
@@ -116,9 +121,9 @@ whisperkey-silent                    # start in the tray, no console window
 - **Data location.** Settings and downloaded models stay in
   `%LOCALAPPDATA%\whisperkey` (or `WHISPERKEY_HOME`), outside Scoop's app
   directory, so they persist across reinstalls and upgrades.
-- **Updates.** The manifest pins a specific released wheel and SHA256 without
-  auto-update configuration; update the manifest or install from an updated
-  checkout for newer releases.
+- **Updates.** Local manifests do not auto-update. Each new release gets its
+  own manifest after the PyPI wheel's SHA256 matches the build. Download the
+  manifest for the version you want.
 
 ### From source
 
@@ -168,6 +173,13 @@ the key (or a combination such as Ctrl+Shift+F9) you want. Esc cancels. Because
 the talk key is swallowed globally, a bare letter with no modifier is rejected —
 otherwise you could never type that letter again.
 
+**Translate one dictation into English.** Set `"translate_modifier": "shift"`
+in `config.json` and press Shift+F9 to start. You can release Shift right away,
+even in tap-to-toggle mode. The overlay says **translate**. Press F9 alone for
+normal dictation. Your source language stays the same, including `auto`.
+Use a multilingual model such as `medium` or `large-v3`. With a turbo model,
+the tray warns you before recording.
+
 **Tray icon.** Left click opens a small panel next to the cursor: status,
 language, engine, the overlay/sound/keep-warm switches and a shortcut reminder.
 Right click gives the full menu.
@@ -209,7 +221,7 @@ Off by default. Give it a key and a file, and that key reads the file aloud:
 | **tap the read key** | start reading; tap again to pause, again to resume |
 | **double tap** | media play/pause — the same key still controls your music |
 | **click the strip** | jump to that point |
-| **− / +** on the bar | slower / faster (0.8x–2.5x, remembered) |
+| **− / +** on the bar | slower / faster (0.8x–2.5x for Piper, 0.8x–2.0x for Kokoro; remembered) |
 | **previous / next key** | previous / next chapter |
 
 - **Chapters.** Markdown headings and paragraphs that open with a bold label
@@ -236,9 +248,9 @@ curl -L -o voices/tr_TR-dfki-medium.onnx      https://huggingface.co/rhasspy/pip
 curl -L -o voices/tr_TR-dfki-medium.onnx.json https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/dfki/medium/tr_TR-dfki-medium.onnx.json
 ```
 
-Any voice from [piper-voices](https://huggingface.co/rhasspy/piper-voices)
-works — pick your language and point `tts_voice` at it. Then set the keys in
-`config.json`:
+The [Piper voice catalog](https://huggingface.co/rhasspy/piper-voices/tree/main)
+includes Turkish, English, German, French, Spanish and many other languages.
+Pick a voice and point `tts_voice` at it. Then set the keys in `config.json`:
 
 ```json
 "tts_key": "f17",
@@ -251,6 +263,26 @@ works — pick your language and point `tts_voice` at it. Then set the keys in
 
 F13–F24 are a good fit for a macro pad or a knob: no regular keyboard sends
 them, so nothing else is swallowed.
+
+**Kokoro (optional).** To use local 24 kHz [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)
+voices instead of Piper, install the `kokoro` extra (`pip install "whisperkey-win[kokoro]"`
+or `uv pip install --python .venv/Scripts/python.exe kokoro-onnx`), place local
+`kokoro-v1.0.onnx` and `voices-v1.0.bin` files in `voices/`, and set
+`tts_engine` in `config.json` (selected at startup; the live voice picker in
+Settings stays for Piper voices):
+
+```json
+"tts_engine": "kokoro",
+"tts_kokoro_model": "voices/kokoro-v1.0.onnx",
+"tts_kokoro_voices": "voices/voices-v1.0.bin",
+"tts_kokoro_voice": "af_heart",
+"tts_kokoro_lang": "en-us"
+```
+
+The [Kokoro voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md)
+includes US and UK English, Japanese, Mandarin Chinese, Spanish, French, Hindi,
+Italian and Brazilian Portuguese. Match the voice to the language of the text.
+Pronunciation depends on the language support in the installed phonemizer.
 
 **Reading an AI assistant's answers.** `tools/save_last_answer.py` is a
 [Claude Code](https://docs.claude.com/en/docs/claude-code) Stop hook that writes
@@ -449,13 +481,15 @@ tray app or opening an audio device, run:
 python -m whisperkey --speak notes.md --output notes.wav
 ```
 
-It uses `tts_voice` (relative to the data folder, or absolute with `~`
-expanded) and `tts_speed` (clamped to 0.8–2.5) from `config.json`, applies the
-same Markdown cleanup and sentence splitting as read-aloud, and writes a mono
-16-bit PCM WAV file using the voice's sample rate. It requires `piper-tts` and
-a local voice file (nothing is downloaded automatically). An existing output
-file is left untouched unless you pass `--force`, and `--output` cannot
-overwrite the input file.
+It uses `tts_engine` (`piper` or `kokoro`), the matching local voice files
+(relative to the data folder, or absolute with `~` expanded), and `tts_speed`
+(clamped to 0.8–2.5 for Piper, 0.8–2.0 for Kokoro) from `config.json`, applies
+the same Markdown cleanup and sentence splitting as read-aloud, and writes a
+mono 16-bit PCM WAV file using the voice's sample rate (24 kHz for Kokoro).
+It requires `piper-tts` or `kokoro-onnx` and local model files (nothing is
+downloaded automatically). An
+existing output file is left untouched unless you pass `--force`, and `--output`
+cannot overwrite the input file.
 
 Installed as a package (`pip install -e .`), the same commands are available as
 `whisperkey`, `whisperkey --devices`, and so on.
@@ -476,17 +510,20 @@ Worth knowing:
 | `language` | `auto` or any Whisper language code. |
 | `language_cycle` | what the language key steps through, e.g. `["auto", "en", "de"]`. |
 | `initial_prompt` | shows the model the speaking style to expect. It measurably improves how English technical terms are spelled inside another language. Put your own vocabulary here. |
-| `spoken_punctuation` | Set to `true` in `config.json` to convert commands at a pause (punctuation) or the end of dictation, before vocabulary replacements. Off by default. English: “comma”, “period” or “full stop”, “question mark”, “exclamation mark” or “exclamation point”, “colon”, “semicolon”, “new line”, “new paragraph”. Turkish: “virgül”, “nokta”, “iki nokta”, “noktalı virgül”, “üç nokta”, “soru işareti”, “yeni satır”, “yeni paragraf”. Vietnamese: “dấu phẩy”, “dấu chấm”, “dấu chấm hỏi”, “xuống dòng”, “xuống đoạn”. For example, “Hello, comma. Next” becomes “Hello, Next”. Direct console delivery flattens line breaks to spaces. For terminal windows that execute pasted newlines, use copy-only mode and review before pasting. |
+| `spoken_punctuation` | Set to `true` in `config.json` to convert commands at a pause (punctuation) or the end of dictation, before vocabulary replacements. Off by default. English: “comma”, “period” or “full stop”, “question mark”, “exclamation mark” or “exclamation point”, “colon”, “semicolon”, “new line”, “new paragraph”. Turkish: “virgül”, “nokta”, “iki nokta”, “noktalı virgül”, “üç nokta”, “soru işareti”, “yeni satır”, “yeni paragraf”. Vietnamese: “dấu phẩy”, “dấu chấm”, “dấu chấm hỏi”, “xuống dòng”, “xuống đoạn”. Azerbaijani: “vergül”, “nöqtə”, “sual işarəsi”, “yeni sətir”, “yeni abzas”. For example, “Hello, comma. Next” becomes “Hello, Next”. Direct console delivery flattens line breaks to spaces. For terminal windows that execute pasted newlines, use copy-only mode and review before pasting. |
 | `replacements` | In Settings → Vocabulary, map heard phrases to their preferred spelling, e.g. `get hub` → `GitHub`. Matches whole words without regard to case before copying or pasting. The longest match wins and replacements are applied once. Default `{}` leaves dictation unchanged. |
 | `idle_unload_sec` | how long the engine may sit idle before it is killed. `0` = never. |
 | `max_duration` | Maximum recording time in seconds for key-started dictation (hold or tap), even with voice commands off. Set it in `config.json`, e.g. `300` for five minutes. Default `0` means unlimited. At the limit, recording stops and nonempty audio is sent for transcription, even below `min_duration`; release a held key before starting again. Voice-started dictation uses `voice_max_duration` instead. |
 | `paste_keys` | set to `shift+insert` where a terminal swallows Ctrl+V. |
 | `app_rules` | other `paste_keys`, or `copy_only`, for single programs. Set it in `config.json`, e.g. `{"windowsterminal.exe": {"paste_keys": "shift+insert"}, "notepad.exe": {"copy_only": true}}`. The program in front when the text arrives counts. If Windows does not tell its name, for example because it runs as administrator, the normal settings apply. |
 | `copy_modifier` | held with the talk key, copies the text instead of pasting it. Default `ctrl`; empty turns it off. Ignored when the talk key already contains it. |
+| `translate_modifier` | hold with the talk key to translate one dictation into English. Off by default. Ignored if part of the talk key or the same as `copy_modifier`. |
 | `sound_volume` | feedback volume (0–1). The sounds are `src/whisperkey/assets/sounds/*.wav`, generated by `tools/make_sounds.py`. |
 | `tts_key` | read-aloud key; empty turns read-aloud off. `tts_prev_key` / `tts_next_key` move between chapters while the reading bar is up; otherwise they send `tts_prev_idle` / `tts_next_idle` (e.g. `ctrl+shift+tab` / `ctrl+tab` - a knob that also switches terminal tabs). |
+| `tts_engine` | read-aloud and `--speak` engine, selected at startup: `piper` (default) or `kokoro`. |
 | `tts_voice`, `tts_source` | the Piper voice (relative to the data folder) and the file that is read. |
-| `tts_speed`, `double_tap` | reading speed (0.8–2.5) and the double-tap window in seconds (default 0.35). |
+| `tts_kokoro_model`, `tts_kokoro_voices`, `tts_kokoro_voice`, `tts_kokoro_lang` | local Kokoro ONNX model and voice pack (relative to the data folder), voice id (default `af_heart`) and language code (default `en-us`). |
+| `tts_speed`, `double_tap` | reading speed (0.8–2.5 for Piper, capped at 2.0 for Kokoro) and the double-tap window in seconds (default 0.35). |
 | `voice`, `voice_name`, `voice_model` | voice commands on/off, the wake name (asked on first start) and the Vosk model folder (its language picks the phrase templates). |
 | `voice_silence`, `voice_phrases` | silence (s) that ends a spoken dictation; `{"dictate": "hey there"}` for one phrase or `{"dictate": ["hey there", "start typing"]}` for alternatives — only what differs from the defaults is stored. |
 | `voice_start_timeout`, `voice_max_duration` | cancel a spoken dictation if no speech starts within 8 s; finish it after at most 300 s (both in seconds, configurable). |
@@ -561,7 +598,7 @@ many need no microphone or GPU. Larger open items are in
 | **Dictation features** | [translate mode](https://github.com/ozkanerbatuhan/whisperkey/issues/107), [transcribing while you speak](https://github.com/ozkanerbatuhan/whisperkey/issues/196) | Python |
 | **Packaging** | [a standalone .exe](https://github.com/ozkanerbatuhan/whisperkey/issues/109), [Scoop and winget](https://github.com/ozkanerbatuhan/whisperkey/issues/110) | Windows |
 | **Other platforms** | [macOS](https://github.com/ozkanerbatuhan/whisperkey/issues/81), [Linux](https://github.com/ozkanerbatuhan/whisperkey/issues/82), [the platform layer first](https://github.com/ozkanerbatuhan/whisperkey/issues/80) | a Mac or a Linux desktop |
-| **Read aloud** | [Kokoro voices](https://github.com/ozkanerbatuhan/whisperkey/issues/111), Markdown cleanup [bugs](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+%22Read+aloud%22) | Python, no GPU |
+| **Read aloud** | Markdown cleanup [bugs](https://github.com/ozkanerbatuhan/whisperkey/issues?q=is%3Aissue+is%3Aopen+%22Read+aloud%22) | Python, no GPU |
 
 Every pull request gets a written review, usually within a day.
 
