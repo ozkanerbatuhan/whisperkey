@@ -432,7 +432,7 @@ def test_invalid_paste_shortcut_uses_default(config_cls, tmp_path, capsys):
     assert "[warning] paste_keys" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("modifier", ["strg", "shfit"])
+@pytest.mark.parametrize("modifier", ["strg", "shfit", "ctrl+shfit", "ctrl, shift"])
 def test_unknown_copy_modifier_warns_and_uses_ctrl(config_cls, tmp_path, capsys, modifier):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"copy_modifier": modifier, "beam_size": 3}), encoding="utf-8")
@@ -441,7 +441,7 @@ def test_unknown_copy_modifier_warns_and_uses_ctrl(config_cls, tmp_path, capsys,
     assert f"[warning] copy_modifier is invalid ({modifier!r}); using default" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("modifier", ["", "shift", "control", "left ctrl"])
+@pytest.mark.parametrize("modifier", ["", "shift", "control", "left ctrl", "ctrl+shift"])
 def test_valid_copy_modifier_is_preserved(config_cls, tmp_path, capsys, modifier):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"copy_modifier": modifier}), encoding="utf-8")

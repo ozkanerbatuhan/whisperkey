@@ -78,6 +78,7 @@ def app_module(monkeypatch):
                  "whisperkey.ui.onboarding", "whisperkey.ui.overlay", "whisperkey.ui.panel",
                  "whisperkey.ui.settings", "whisperkey.ui.theme", "whisperkey.ui.tray"):
         monkeypatch.setitem(sys.modules, name, Mock())
+    sys.modules["keyboard"].parse_hotkey.return_value = (((1,),),)
     spec = importlib.util.spec_from_file_location(
         "whisperkey._test_voice_app", Path(whisperkey.__file__).with_name("app.py"))
     module = importlib.util.module_from_spec(spec)
