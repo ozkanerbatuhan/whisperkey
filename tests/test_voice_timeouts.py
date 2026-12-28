@@ -55,6 +55,7 @@ def dictation(monkeypatch):
     app._shortcuts = queue.SimpleQueue()
     app._mic_failed_at = 0.0
     app._key_limit_reached = False
+    app._copy_only = app._translate = False
     app._quitting = False
     app._voice_dictation = app._voice_send = False
     app._beep = Mock()
@@ -587,3 +588,74 @@ def test_cancel_while_stream_is_opening(dictation):
     assert not app.machine.recording
     assert not app._voice_dictation
     assert app.jobs.empty()
+
+
+@pytest.mark.parametrize("talk,modifier,held,copy,translate", [
+    ("f9", "", {"shift"}, False, False),
+    ("f9", "Left Alt", {"alt"}, False, True),
+    ("alt+f9", "alt", {"alt"}, False, False),
+    ("f9", "Right Ctrl", {"ctrl"}, True, False),
+    ("f9", "alt", {"ctrl", "alt"}, True, True),
+])
+def test_translate_modifier_at_key_down(dictation, monkeypatch, talk, modifier, held, copy, translate):
+    app, clock, audio = dictation
+    app.cfg.model = "medium"
+    app.cfg.hotkey, app.cfg.copy_modifier, app.cfg.translate_modifier = talk, "ctrl", modifier
+    pressed = set(held)
+    monkeypatch.setattr("whisperkey.hotkeys.Hotkeys.modifier_held", pressed.__contains__)
+    app._on_down()
+    pressed.clear()  # release before the microphone opens
+    clock.now += 1.0
+    app._on_up()
+    drain_shortcuts(app)
+    recording, copy_only, *_ = app.jobs.get_nowait()
+    assert copy_only is copy
+    assert (recording.samples if translate else recording) is audio
+
+
+def test_translate_survives_toggle_and_timeout_then_resets(dictation):
+    app, clock, audio = dictation
+    app.cfg.model, app.cfg.max_duration = "medium", 5.0
+    app.recorder.using_default = False
+    pressed = clock.now
+    app._press(pressed, False, translate=True)
+    assert app._show.call_args.args[0] == "translate"
+    app._release(pressed + 0.1)
+    assert app.machine.mode is Mode.TOGGLE
+    assert "translate" in app._show.call_args.args[0]
+    clock.now = app.recorder.started_at + 5.0
+    app._tick_voice()
+    assert app.jobs.get_nowait()[0].samples is audio
+
+    app.recorder.using_default = True
+    app._press(clock.now, False, translate=True)
+    label = app._show.call_args.args[0]
+    assert "translate" in label and "default" in label
+    app._on_cancel()
+    app._press(clock.now, False)
+    app._release(clock.now)
+    assert app.jobs.get_nowait() == (audio, False, False, False, False)
+
+
+def test_translate_rejects_turbo_before_recording_and_ignores_auto_repeat(dictation):
+    from whisperkey.engine import translate_model_error
+
+    app, clock, audio = dictation
+    app.cfg.model = "large-v3-turbo"
+    app.tray, app._ui = Mock(), Mock()
+    app.speaker = SimpleNamespace(state="playing", pause=Mock())
+    app._press(clock.now, False, translate=True)
+    app._press(clock.now + 0.03, False)
+    app._release(clock.now + 0.1)
+    app.recorder.start.assert_not_called()
+    app.engine.start_async.assert_not_called()
+    app.speaker.pause.assert_not_called()
+    app._ui.assert_called_once_with(app.tray.notify, translate_model_error(app.cfg.model))
+    assert "translate" in app._show.call_args.args[0]
+    assert app.machine.mode is Mode.IDLE and app.jobs.empty()
+
+    app.speaker.state = "idle"
+    clock.now += 1.0
+    app._press(clock.now, False)
+    app._release(clock.now)
+    assert app.jobs.get_nowait() == (audio, False, False, False, False)

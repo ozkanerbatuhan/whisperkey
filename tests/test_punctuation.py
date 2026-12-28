@@ -15,12 +15,14 @@ def test_marks_replace_automatic_punctuation():
     assert spoken_punctuation("Nasıl soru işareti", "tr") == "Nasıl?"
     assert spoken_punctuation("Bugün nasılsın? Soru işareti. Yeni satır. İyiyim! Nokta.", "tr") == "Bugün nasılsın?\nİyiyim."
     assert spoken_punctuation("Xin chào, dấu phẩy. Bạn khỏe không, dấu chấm hỏi. Tốt, dấu chấm.", "vi") == "Xin chào, Bạn khỏe không? Tốt."
+    assert spoken_punctuation("Salam, vergül. Necəsən? Sual işarəsi. Yaxşıyam, nöqtə.", "az") == "Salam, Necəsən? Yaxşıyam."
 
 
 def test_breaks_preserve_sentence_endings():
     assert spoken_punctuation("One. New line. Two new paragraph", "en") == "One.\nTwo\n\n"
     assert spoken_punctuation("Bir YENİ SATIR, iki yeni paragraf.", "tr") == "Bir\niki\n\n"
     assert spoken_punctuation("Dòng một xuống dòng. Dòng hai xuống đoạn. Đoạn mới", "vi") == "Dòng một\nDòng hai\n\nĐoạn mới"
+    assert spoken_punctuation("Bir. YENİ SƏTİR. İki yeni abzas", "az") == "Bir.\nİki\n\n"
     assert spoken_punctuation("New line.", "en") == "\n"
 
 
@@ -29,6 +31,7 @@ def test_leave_ordinary_words_and_other_languages_alone():
     assert spoken_punctuation(text, "en") == text
     assert spoken_punctuation("Bu nokta önemli.", "tr") == "Bu nokta önemli."
     assert spoken_punctuation("tôi thích dấu ấn của bạn", "vi") == "tôi thích dấu ấn của bạn"
+    assert spoken_punctuation("Bu nöqtə vacibdir.", "az") == "Bu nöqtə vacibdir."
     assert spoken_punctuation("comma", "tr") == "comma"
     assert spoken_punctuation("comma", "fr") == "comma"
 

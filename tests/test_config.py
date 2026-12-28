@@ -1,5 +1,6 @@
 import importlib
 import json
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +12,17 @@ def config_module(tmp_path, monkeypatch):
     with monkeypatch.context() as patch:
         patch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
         patch.setenv("WHISPERKEY_HOME", str(tmp_path))
+        if sys.platform.startswith("linux"):
+            # Linux's dumpkeys needs a privileged console. Keep the shortcut
+            # parser and config validation real, replacing just the key map.
+            scan_codes = {"ctrl": (29,), "shift": (42,), "v": (47,), "insert": (110,)}
+
+            def lookup(key):
+                if key not in scan_codes:
+                    raise ValueError(f"Unknown key {key!r}")
+                return scan_codes[key]
+
+            patch.setattr("keyboard.key_to_scan_codes", lookup)
         from whisperkey import config
 
         # load and save bind their default paths when the class is defined.
@@ -27,6 +39,24 @@ def config_cls(config_module):
 
 def test_missing_file_uses_defaults(config_cls):
     assert config_cls.load() == config_cls()
+
+
+def test_macos_package_data_dir_and_overrides(config_module, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    with monkeypatch.context() as env:
+        env.setattr("sys.platform", "darwin")
+        env.setattr(Path, "home", staticmethod(lambda: home))
+        env.delenv("WHISPERKEY_HOME")
+        env.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+        package = tmp_path / "site-packages" / "whisperkey" / "config.py"
+        env.setattr(config_module, "__file__", str(package))
+        assert config_module._data_dir() == home / "Library" / "Application Support" / "whisperkey"
+
+        (tmp_path / "pyproject.toml").touch()
+        env.setattr(config_module, "__file__", str(tmp_path / "src" / "whisperkey" / "config.py"))
+        assert config_module._data_dir() == tmp_path.resolve()
+        env.setenv("WHISPERKEY_HOME", str(tmp_path / "custom"))
+        assert config_module._data_dir() == tmp_path / "custom"
 
 
 def test_invalid_json_uses_defaults(config_cls, tmp_path):
@@ -470,6 +500,32 @@ def test_save_keeps_external_edits_made_after_load(config_cls, tmp_path):
     assert saved["language_cycle"] == ["auto", "en", "tr"]
     assert saved["max_duration"] == 30
     assert saved["future_flag"] is True
+
+
+def test_save_keeps_external_key_deletions_made_after_load(config_cls, tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "initial_prompt": "custom vocab", "max_duration": 30, "future_flag": True,
+    }), encoding="utf-8")
+    settings = config_cls.load()
+    path.write_text('{"future_flag": true}', encoding="utf-8")
+
+    # Changing the language twice must not restore the values removed on disk.
+    for language in ("en", "auto"):
+        settings.language = language
+        settings.save()
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        assert saved["language"] == language
+        assert "initial_prompt" not in saved
+        assert "max_duration" not in saved
+        assert saved["beam_size"] == config_cls().beam_size
+        assert saved["future_flag"] is True
+
+    settings.max_duration = 45
+    settings.save()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["max_duration"] == 45
+    assert "initial_prompt" not in saved
 
 
 def test_save_prefers_in_memory_change_when_same_key_changed_in_both_places(config_cls, tmp_path):

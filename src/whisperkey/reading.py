@@ -15,9 +15,11 @@ _BLOCK_TAGS = frozenset(
     "figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main menu nav ol p pre "
     "section summary table tbody td tfoot th thead tr ul".split()
 )
+_QUOTE_STEP = re.compile(r" {0,3}>[ \t]?")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_CODE_SPAN = r"(?<!`)(?P<ticks>`+)(?!`)(?:[^\r\n]|\r?\n(?![ \t]*\r?\n))+?(?<!`)(?P=ticks)(?!`)"
 _ESCAPED_OR_CODE = re.compile(
-    r"(`[^`]*`)|\\([\n!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
+    rf"(?P<code>{_CODE_SPAN})|\\(?P<esc>[\n!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{{|}}~])"
 )
 
 
@@ -25,8 +27,19 @@ def _without_fences(text: str) -> str:
     """Skip fenced code, including a final block still being streamed."""
     kept = []
     opening = ""
+    quote_depth = 0
     for line in text.splitlines(keepends=True):
-        match = _FENCE.match(line.rstrip("\r\n"))
+        depth = pos = 0
+        while prefix := _QUOTE_STEP.match(line, pos):
+            depth += 1
+            pos = prefix.end()
+        if opening and depth < quote_depth:
+            # An unclosed fence cannot extend beyond its blockquote.
+            opening = ""
+            kept.append("\n")
+        if opening and depth > quote_depth:
+            continue  # a quoted example cannot close the outer fence
+        match = _FENCE.match(line[pos:].rstrip("\r\n"))
         if match:
             marker, rest = match.groups()
             if opening:
@@ -37,6 +50,7 @@ def _without_fences(text: str) -> str:
                 continue
             if marker[0] == "~" or "`" not in rest:
                 opening = marker
+                quote_depth = depth
                 continue
         if not opening:
             kept.append(line)
@@ -258,6 +272,23 @@ _INLINE_IMAGE = re.compile(rf"!\[([^\]]*)\]\({_LINK_DEST_TOKEN}*\)")
 _INLINE_LINK = re.compile(rf"\[([^\]]+)\]\({_LINK_DEST_TOKEN}+\)")
 
 
+_HTML_COMMENT = r"<!--.*?-->"
+_OBSIDIAN_COMMENT = r"%%.*?%%"
+_INLINE_CODE = r"(?<!`)(?P<ticks>`+)(?!`)(?:(?!\r?\n[ \t]*\r?\n).)+?(?<!`)(?P=ticks)(?!`)"
+_COMMENT_OR_CODE = re.compile(
+    rf"(?P<code>{_INLINE_CODE})|(?P<html>{_HTML_COMMENT})|{_OBSIDIAN_COMMENT}", re.S
+)
+
+
+def _drop_comments(text: str) -> str:
+    """Drop complete HTML and Obsidian comments outside inline code spans."""
+    if "<!--" not in text and "%%" not in text:
+        return text
+    return _COMMENT_OR_CODE.sub(
+        lambda m: m.group("code") or (" " if m.group("html") else ""), text
+    )
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, links and markup; read short tables."""
     return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
@@ -281,8 +312,26 @@ def _clean_markup(text: str) -> str:
         r"^((?: {0,3}>[ \t]?)* {0,3}#{1,6}(?=[ \t]).*?)[ \t]+#+[ \t]*$",
         r"\1", text, flags=re.M,
     )
+    # Shield HTML examples (including URLs in attributes) until after URL cleanup.
+    # Match escaped punctuation too, so escaped backticks don't start a span.
+    html_code: dict[str, str] = {}
+    code_mark = "\ue002"
+
+    def _mask_html_code(match: re.Match[str]) -> str:
+        code = match.group("code")
+        if code is None or not re.search(r"<!--|</?[A-Za-z]", code):
+            return match.group(0)
+        token = f"{code_mark}{len(html_code)}{code_mark}"
+        html_code[token] = code
+        return token
+
+    if "<" in text and "`" in text:
+        probe = text + html.unescape(text) if "&" in text else text
+        while code_mark in probe:
+            code_mark *= 2
+        text = _ESCAPED_OR_CODE.sub(_mask_html_code, text)
     # Before the arrow rule, which would turn the closing "-->" into ", ".
-    text = re.sub(r"<!--.*?-->", " ", text, flags=re.S)
+    text = re.sub(_HTML_COMMENT, " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
     # Match a whole break before list cleanup can turn "* * *" into "* *".
     text = re.sub(r"^ {0,3}([*_-])(?:[ \t]*\1){2,}[ \t]*(?:\n|$)", "", text, flags=re.M)
@@ -310,7 +359,7 @@ def _clean_markup(text: str) -> str:
     )
     text = html.unescape(text).replace("\xa0", " ")
     # Obsidian comments (may span lines; an unmatched "%%" like "100%% sure" stays).
-    text = re.sub(r"%%.*?%%", "", text, flags=re.S)
+    text = re.sub(_OBSIDIAN_COMMENT, "", text, flags=re.S)
     # Images before links: the link rule would leave the leading "!" behind.
     text = _INLINE_IMAGE.sub(r"\1", text)
     # A link needs a destination; an image may have an empty one, as before.
@@ -320,12 +369,19 @@ def _clean_markup(text: str) -> str:
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     # Leave trailing punctuation, and a closing bracket the address did not open.
-    text = re.sub(r"(?P<pre>[([]*)(?P<url>(?:https?|ftp|file)://\S+)", _drop_url, text)
+    url_char = rf"(?:(?!{code_mark})\S)" if html_code else r"\S"
+    text = re.sub(rf"(?P<pre>[([]*)(?P<url>(?:https?|ftp|file)://{url_char}+)", _drop_url, text)
     # Require a dotted host after www. and skip both sides of email addresses.
     text = re.sub(
-        r"(?P<pre>[([]*)(?P<url>(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w\S*)",
+        rf"(?P<pre>[([]*)(?P<url>(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w{url_char}*)",
         _drop_url, text, flags=re.I,
     )
+    if html_code:
+        text = re.sub(
+            rf"{code_mark}\d+{code_mark}",
+            lambda m: html_code.get(m[0], m[0]),
+            text,
+        )
     # Protect backslash-escaped ASCII punctuation outside inline code spans
     # so markdown cleanup and emphasis rules leave the literal character intact.
     escaped: list[str] = []
@@ -336,15 +392,27 @@ def _clean_markup(text: str) -> str:
     while close_tok in text:
         close_tok += "\ue001"
 
+    def _protect_literal(raw: str) -> str:
+        idx = len(escaped)
+        escaped.append(raw)
+        return f"{open_tok}{idx}{close_tok}"
+
     def _protect(match: re.Match[str]) -> str:
-        if match.group(1) is not None:
-            return match.group(1)
-        if match.group(2) == "\n":
+        if (code := match.group("code")) is not None:
+            if "<!--" not in code:
+                return code
+            # Keep literal HTML comment closers from turning into arrow pauses.
+            return re.sub(
+                r"(<!--.*?)(-->)",
+                lambda m: m.group(1) + _protect_literal(m.group(2)),
+                code,
+                flags=re.S,
+            )
+        esc = match.group("esc")
+        if esc == "\n":
             # A Markdown hard break keeps the newline, not the backslash.
             return "\n"
-        idx = len(escaped)
-        escaped.append(match.group(2))
-        return f"{open_tok}{idx}{close_tok}"
+        return _protect_literal(esc)
 
     text = _ESCAPED_OR_CODE.sub(_protect, text)
     # Drop math before identifier cleanup; code spans keep their literal dollars.
@@ -504,7 +572,12 @@ def _drop_setext_underlines(text: str) -> str:
 
 
 _HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+\S")
-_LABEL = re.compile(r"^\s*(?:[-*+]\s+)?\*\*([^*\n]{1,48}?)[:.]?\*\*[:.]?\s*")
+# A label has punctuation inside or after the bold span, or a line of its
+# own. In "**Never** share passwords", Never belongs in the spoken text.
+_LABEL = re.compile(
+    r"^\s*(?:[-*+]\s+)?\*\*([^*\r\n]{1,48}?)"
+    r"(?:[:.]\*\*[:.]?|\*\*[:.](?=\s|$)|\*\*(?=[ \t]*(?:\r?\n|$)))\s*"
+)
 
 
 def chapters(raw: str) -> list[tuple[str, str]]:
@@ -517,6 +590,7 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     raw = _drop_front_matter(raw)
     raw = _without_fences(raw)
     raw = _drop_indented_code(raw)
+    raw = _drop_comments(raw)
     out: list[list[str]] = []          # [title, body]
     marked = False
     for para in re.split(r"\n\s*\n", raw):

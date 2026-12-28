@@ -89,8 +89,12 @@ Settings and models live in `%LOCALAPPDATA%\whisperkey`.
 
 ### With Scoop (local manifest)
 
-A Scoop manifest for 64-bit Windows is included at `scoop/whisperkey.json`.
-It installs the released `0.1.0` PyPI wheel into a private virtual environment
+If a [GitHub release](https://github.com/ozkanerbatuhan/whisperkey/releases)
+includes `whisperkey.json`, download it and run `scoop bucket add versions`
+then `scoop install .\whisperkey.json` in the download folder.
+
+The repository also includes a 64-bit Windows manifest for `0.1.0` at
+`scoop/whisperkey.json`. Both install the pinned PyPI wheel into a private virtual environment
 inside the Scoop app directory using Scoop's `versions/python312` package
 and creates `whisperkey` and
 `whisperkey-silent` shims:
@@ -117,9 +121,9 @@ whisperkey-silent                    # start in the tray, no console window
 - **Data location.** Settings and downloaded models stay in
   `%LOCALAPPDATA%\whisperkey` (or `WHISPERKEY_HOME`), outside Scoop's app
   directory, so they persist across reinstalls and upgrades.
-- **Updates.** The manifest pins a specific released wheel and SHA256 without
-  auto-update configuration; update the manifest or install from an updated
-  checkout for newer releases.
+- **Updates.** Local manifests do not auto-update. Each new release gets its
+  own manifest after the PyPI wheel's SHA256 matches the build. Download the
+  manifest for the version you want.
 
 ### From source
 
@@ -168,6 +172,13 @@ None of these are fixed. In **Settings → Shortcuts**, click a field and press
 the key (or a combination such as Ctrl+Shift+F9) you want. Esc cancels. Because
 the talk key is swallowed globally, a bare letter with no modifier is rejected —
 otherwise you could never type that letter again.
+
+**Translate one dictation into English.** Set `"translate_modifier": "shift"`
+in `config.json` and press Shift+F9 to start. You can release Shift right away,
+even in tap-to-toggle mode. The overlay says **translate**. Press F9 alone for
+normal dictation. Your source language stays the same, including `auto`.
+Use a multilingual model such as `medium` or `large-v3`. With a turbo model,
+the tray warns you before recording.
 
 **Tray icon.** Left click opens a small panel next to the cursor: status,
 language, engine, the overlay/sound/keep-warm switches and a shortcut reminder.
@@ -499,13 +510,14 @@ Worth knowing:
 | `language` | `auto` or any Whisper language code. |
 | `language_cycle` | what the language key steps through, e.g. `["auto", "en", "de"]`. |
 | `initial_prompt` | shows the model the speaking style to expect. It measurably improves how English technical terms are spelled inside another language. Put your own vocabulary here. |
-| `spoken_punctuation` | Set to `true` in `config.json` to convert commands at a pause (punctuation) or the end of dictation, before vocabulary replacements. Off by default. English: “comma”, “period” or “full stop”, “question mark”, “exclamation mark” or “exclamation point”, “colon”, “semicolon”, “new line”, “new paragraph”. Turkish: “virgül”, “nokta”, “iki nokta”, “noktalı virgül”, “üç nokta”, “soru işareti”, “yeni satır”, “yeni paragraf”. Vietnamese: “dấu phẩy”, “dấu chấm”, “dấu chấm hỏi”, “xuống dòng”, “xuống đoạn”. For example, “Hello, comma. Next” becomes “Hello, Next”. Direct console delivery flattens line breaks to spaces. For terminal windows that execute pasted newlines, use copy-only mode and review before pasting. |
+| `spoken_punctuation` | Set to `true` in `config.json` to convert commands at a pause (punctuation) or the end of dictation, before vocabulary replacements. Off by default. English: “comma”, “period” or “full stop”, “question mark”, “exclamation mark” or “exclamation point”, “colon”, “semicolon”, “new line”, “new paragraph”. Turkish: “virgül”, “nokta”, “iki nokta”, “noktalı virgül”, “üç nokta”, “soru işareti”, “yeni satır”, “yeni paragraf”. Vietnamese: “dấu phẩy”, “dấu chấm”, “dấu chấm hỏi”, “xuống dòng”, “xuống đoạn”. Azerbaijani: “vergül”, “nöqtə”, “sual işarəsi”, “yeni sətir”, “yeni abzas”. For example, “Hello, comma. Next” becomes “Hello, Next”. Direct console delivery flattens line breaks to spaces. For terminal windows that execute pasted newlines, use copy-only mode and review before pasting. |
 | `replacements` | In Settings → Vocabulary, map heard phrases to their preferred spelling, e.g. `get hub` → `GitHub`. Matches whole words without regard to case before copying or pasting. The longest match wins and replacements are applied once. Default `{}` leaves dictation unchanged. |
 | `idle_unload_sec` | how long the engine may sit idle before it is killed. `0` = never. |
 | `max_duration` | Maximum recording time in seconds for key-started dictation (hold or tap), even with voice commands off. Set it in `config.json`, e.g. `300` for five minutes. Default `0` means unlimited. At the limit, recording stops and nonempty audio is sent for transcription, even below `min_duration`; release a held key before starting again. Voice-started dictation uses `voice_max_duration` instead. |
 | `paste_keys` | set to `shift+insert` where a terminal swallows Ctrl+V. |
 | `app_rules` | other `paste_keys`, or `copy_only`, for single programs. Set it in `config.json`, e.g. `{"windowsterminal.exe": {"paste_keys": "shift+insert"}, "notepad.exe": {"copy_only": true}}`. The program in front when the text arrives counts. If Windows does not tell its name, for example because it runs as administrator, the normal settings apply. |
 | `copy_modifier` | held with the talk key, copies the text instead of pasting it. Default `ctrl`; empty turns it off. Ignored when the talk key already contains it. |
+| `translate_modifier` | hold with the talk key to translate one dictation into English. Off by default. Ignored if part of the talk key or the same as `copy_modifier`. |
 | `sound_volume` | feedback volume (0–1). The sounds are `src/whisperkey/assets/sounds/*.wav`, generated by `tools/make_sounds.py`. |
 | `tts_key` | read-aloud key; empty turns read-aloud off. `tts_prev_key` / `tts_next_key` move between chapters while the reading bar is up; otherwise they send `tts_prev_idle` / `tts_next_idle` (e.g. `ctrl+shift+tab` / `ctrl+tab` - a knob that also switches terminal tabs). |
 | `tts_engine` | read-aloud and `--speak` engine, selected at startup: `piper` (default) or `kokoro`. |

@@ -3,7 +3,9 @@ r"""Loading and saving settings. A broken file never stops the program.
 Where the data lives:
   * `WHISPERKEY_HOME` if it is set,
   * otherwise the repository root when running from a source checkout,
-  * otherwise `%LOCALAPPDATA%\whisperkey` (a pip install).
+  * otherwise `~/Library/Application Support/whisperkey` on macOS,
+    `%LOCALAPPDATA%\whisperkey` on Windows, or
+    `$XDG_DATA_HOME/whisperkey` (`~/.local/share/whisperkey`) on Linux (a pip install).
 
 `config.json` and the downloaded models both live there.
 """
@@ -14,6 +16,7 @@ import copy
 import difflib
 import json
 import os
+import sys
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from math import inf, isnan
@@ -27,6 +30,8 @@ def _data_dir() -> Path:
     checkout = Path(__file__).resolve().parents[2]
     if (checkout / "pyproject.toml").exists():
         return checkout
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "whisperkey"
     base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")
     return (Path(base) if base else Path.home() / ".local" / "share") / "whisperkey"
 
@@ -281,6 +286,7 @@ class Config:
     lang_key: str = "f10"
     repaste_key: str = "f8"
     copy_modifier: str = "ctrl"     # holding this turns the hotkey into copy-only
+    translate_modifier: str = ""    # holding this translates speech to English
     tap_threshold: float = 0.4
 
     # pasting
@@ -447,16 +453,18 @@ class Config:
         data: dict = {}
         preserved_disk_keys: set[str] = set()
         if merging:
-            # Keep values edited in the file while whisperkey ran; if the same
-            # key changed in memory too, whisperkey's in-memory change wins.
+            # Keep values edited or removed in the file while whisperkey ran; if
+            # the same key changed in memory too, whisperkey's in-memory change wins.
             for key, value in current.items():
                 mem_changed = not _same_value(value, self._loaded_values[key])
+                disk_removed = key not in disk and key in self._loaded_raw
                 disk_changed = key in disk and (
                     key not in self._loaded_raw
                     or not _same_value(disk[key], self._loaded_raw[key])
                 )
-                if not mem_changed and disk_changed:
-                    data[key] = copy.deepcopy(disk[key])
+                if not mem_changed and (disk_changed or disk_removed):
+                    if not disk_removed:
+                        data[key] = copy.deepcopy(disk[key])
                     preserved_disk_keys.add(key)
                 else:
                     data[key] = value

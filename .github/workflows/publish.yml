@@ -43,3 +43,30 @@ jobs:
           path: dist/
 
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  scoop:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Pin the published wheel in the Scoop manifest
+        # PyPI's JSON API can lag behind a successful upload.
+        run: |
+          for delay in 0 10 30; do
+            sleep "$delay"
+            python tools/release_scoop.py dist/whisperkey_win-*.whl && exit 0
+          done
+          exit 1
+      - name: Attach the Scoop manifest to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" dist/whisperkey.json

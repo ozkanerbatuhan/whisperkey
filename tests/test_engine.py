@@ -319,7 +319,7 @@ def test_worker_reports_lower_precision_after_transcription(engine, monkeypatch)
     monkeypatch.setattr(engine, "_open", Mock(side_effect=[cuda, model_with_text()]))
     monkeypatch.setattr("whisperkey.engine.Engine", Mock(return_value=engine))
     conn = Mock()
-    conn.recv.side_effect = [("job", [0], "en"), ("quit",)]
+    conn.recv.side_effect = [("job", [0], "en", "transcribe"), ("quit",)]
 
     _worker(conn, {})
 
@@ -556,7 +556,7 @@ def test_transcribe_starts_again_when_unload_abandons_the_load(monkeypatch):
         assert not worker.is_alive()
         assert "error" not in outcome, repr(outcome.get("error"))
         assert outcome["result"].text == "after unload"
-        ready_parent.send.assert_any_call(("job", [0.0] * 16000, proxy.cfg.language))
+        ready_parent.send.assert_any_call(("job", [0.0] * 16000, proxy.cfg.language, "transcribe"))
     finally:
         alive["up"] = False
         gate.set()
@@ -635,3 +635,31 @@ def test_close_before_the_starting_child_is_published_ends_it(monkeypatch):
         gate.set()
         starter.join(2)
         proxy.close()
+
+
+def test_translation_applies_to_one_job_on_the_same_worker(engine, monkeypatch):
+    engine.cfg.model = "medium"
+    model = model_with_text()
+    monkeypatch.setattr(engine, "_open", Mock(return_value=model))
+    monkeypatch.setattr("whisperkey.engine.Engine", Mock(return_value=engine))
+    parent = Mock()
+    parent.recv.return_value = ("ok", "hello", "tr", 1.0, 0.1, [])
+    proxy = EngineProxy(engine.cfg)
+    monkeypatch.setattr(proxy, "start", lambda: None)
+    proxy._conn = parent
+    try:
+        proxy.transcribe([0], "tr", task="translate")
+        proxy.transcribe([1], "tr")
+        jobs = [c.args[0] for c in parent.send.call_args_list]
+    finally:
+        proxy.close()
+
+    # Replay both jobs exactly as the proxy sent them.
+    child = Mock()
+    child.recv.side_effect = [*jobs, ("quit",)]
+    _worker(child, {})
+
+    assert [c.kwargs["task"] for c in model.transcribe.call_args_list] == [
+        "translate",
+        "transcribe",
+    ]

@@ -34,6 +34,58 @@ def test_default_input(backend, name, fallback):
     assert backend._initialize.called is fallback
 
 
+def test_missing_mic_refresh_pauses_and_reopens_only_the_listener(backend):
+    streams = Streams()
+    owner = object()
+    first, reopened, recorder = Mock(), Mock(), Mock()
+    backend.InputStream.side_effect = [first, reopened, recorder]
+    events = Mock()
+    events.attach_mock(first, "first")
+    events.attach_mock(backend, "backend")
+    streams.start_pausable(owner, backend.InputStream, device=1)
+
+    stream, fallback = streams.record(backend, Mock(side_effect=[None, 4]), "Headset")
+
+    assert stream is recorder and not fallback
+    assert [item for item in events.mock_calls if item in [
+        call.first.stop(), call.first.close(), call.backend._terminate(),
+        call.backend._initialize(), call.backend.InputStream(device=4),
+    ]] == [
+        call.first.stop(), call.first.close(), call.backend._terminate(),
+        call.backend._initialize(), call.backend.InputStream(device=4),
+    ]
+    assert backend.InputStream.call_args_list == [call(device=1), call(device=1), call(device=4)]
+    streams.close_pausable(owner)
+    reopened.close.assert_called_once_with()
+
+
+def test_listener_refresh_is_attempted_once_when_mic_stays_missing(backend):
+    streams = Streams()
+    backend.InputStream.side_effect = [Mock() for _ in range(5)]
+    streams.start_pausable(object(), backend.InputStream)
+    for refresh_allowed in (False, True, True):
+        recording, fallback = streams.record(
+            backend, Mock(return_value=None), "Headset", allow_refresh=refresh_allowed
+        )
+        assert fallback
+        streams.close(recording)
+        assert backend._initialize.call_count == int(refresh_allowed)
+    backend._terminate.assert_called_once_with()
+
+
+def test_listener_close_failure_does_not_reset_portaudio(backend):
+    streams = Streams()
+    listener = backend.InputStream.return_value
+    listener.close.side_effect = OSError("stream close failed")
+    streams.start_pausable(object(), backend.InputStream)
+
+    with pytest.raises(OSError, match="stream close failed"):
+        streams.record(backend, Mock(return_value=None), "Headset")
+
+    backend._terminate.assert_not_called()
+    backend._initialize.assert_not_called()
+
+
 def test_failed_start_closes_before_refresh(backend):
     failed = Mock()
     failed.start.side_effect = OSError()

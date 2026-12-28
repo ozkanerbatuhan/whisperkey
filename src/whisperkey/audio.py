@@ -83,7 +83,7 @@ class Recorder:
         # log scale: speech typically lands in the 0.01-0.3 RMS range
         self._level = min(1.0, max(0.0, (np.log10(rms + 1e-6) + 2.6) / 2.0))
 
-    def start(self) -> None:
+    def start(self, *, allow_refresh: bool = True) -> None:
         if self._active:
             return
         with self._lock:
@@ -92,6 +92,7 @@ class Recorder:
         try:
             self._stream, self.using_default = streams.record(
                 sd, resolve_device, self.device,
+                allow_refresh=allow_refresh,
                 samplerate=self.samplerate,
                 channels=1,
                 dtype="float32",

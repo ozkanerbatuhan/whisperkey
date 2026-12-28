@@ -20,12 +20,14 @@ import time
 import tkinter as tk
 from functools import partial
 from pathlib import Path
+from typing import NamedTuple
 
 import keyboard
 
 from . import commands, console, output
 from .audio import MicError, Recorder
 from .config import DATA_DIR, MODEL_DIR, Config
+from .engine import translate_model_error
 from .engine_proc import EngineProxy
 from .history import History
 from .hotkeys import Hotkeys, KeyCapture, copy_only_modifier, pretty
@@ -55,6 +57,11 @@ def _log(message: str) -> None:
         pass
 
 
+class _TranslationRequest(NamedTuple):
+    # Keep the choice with the recording, including while queued for a retry.
+    samples: object
+
+
 class App:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -65,6 +72,7 @@ class App:
         self._failed_job = None          # (audio, copy_only, voice, spoken_stop) or None
         self._failed_token = 0           # bumped so a queued retry of an older failure is dropped
         self._copy_only = False
+        self._translate = False
         self._settings = None
         self._quitting = False
 
@@ -157,7 +165,10 @@ class App:
             return
         # a timed message can appear while the microphone is on (F10, or the
         # previous dictation finishing): never say "ready" during a recording
-        text, color = ("listening", T.LIVE) if self.recorder.active else ("ready", T.INK_DIM)
+        if self.recorder.active:
+            text, color = self._recording_label(), T.LIVE
+        else:
+            text, color = "ready", T.INK_DIM
         self.tray.set_accent(color)
         self.tray.set_tooltip(text)
         self.panel.set_status(text, color)
@@ -169,7 +180,7 @@ class App:
         self._ui(self.panel.set_status, "ready", T.INK_DIM)
 
     def status_line(self) -> str:
-        state = "listening" if self.recorder.active else "ready"
+        state = self._recording_label() if self.recorder.active else "ready"
         memory = self.engine.backend
         return f"{state} - language {self.cfg.language}, engine {memory}"
 
@@ -190,23 +201,38 @@ class App:
                 self._fail(f"shortcut failed: {exc}")
 
     def _on_down(self) -> None:
-        # Opening the mic can outlast a tap or the copy modifier press.
+        # Opening the mic can outlast a tap or modifier press.
         now = time.monotonic()
-        mod = copy_only_modifier(self.cfg.hotkey, self.cfg.copy_modifier)
-        self._enqueue(self._press, now, mod is not None and Hotkeys.modifier_held(mod))
+        copy_mod = copy_only_modifier(self.cfg.hotkey, self.cfg.copy_modifier)
+        translate_mod = copy_only_modifier(self.cfg.hotkey, self.cfg.translate_modifier)
+        if translate_mod == copy_mod:
+            translate_mod = None
+        self._enqueue(
+            self._press,
+            now,
+            copy_mod is not None and Hotkeys.modifier_held(copy_mod),
+            translate_mod is not None and Hotkeys.modifier_held(translate_mod),
+        )
 
     def _on_up(self) -> None:
         self._enqueue(self._release, time.monotonic())
 
-    def _press(self, now: float, copy_only: bool) -> None:
+    def _press(self, now: float, copy_only: bool, translate: bool = False) -> None:
         with self._recording_lock:
             if self._key_limit_reached:
-                return  # a held key must be released after its recording timed out
+                return  # a held key must be released after a timeout or rejected start
             if now < self._mic_failed_at:
                 return  # auto-repeat queued while the microphone failed to open
             action = self.machine.key_down(now)
             if action is Action.START:
+                if translate and (error := translate_model_error(self.cfg.model)):
+                    self.machine.cancel()
+                    self._key_limit_reached = True  # ignore auto-repeat until key up
+                    self._ui(self.tray.notify, error)
+                    self._fail("use medium or large-v3 to translate")
+                    return
                 self._copy_only = copy_only
+                self._translate = translate
                 self._start()
             elif action is Action.STOP:
                 self._stop()
@@ -218,12 +244,13 @@ class App:
             if action is Action.STOP:
                 self._stop()
             elif self.machine.mode is Mode.TOGGLE:
-                self._show_recording(f"listening ({pretty(self.cfg.hotkey)} ends it)")
+                self._show_recording(self._recording_label(toggle=True))
 
     def _on_cancel(self) -> None:
         with self._recording_lock:
             if self.machine.cancel() is Action.CANCEL:
                 self._voice_dictation = self._voice_send = False
+                self._copy_only = self._translate = False
                 self.recorder.cancel()
                 self._sync_recorder()
                 self._beep("stop")
@@ -420,6 +447,7 @@ class App:
             with self._recording_lock:
                 if self.machine.voice_start() is Action.START:
                     self._copy_only = False
+                    self._translate = False
                     self._start(voice=True)
                     if self._voice_dictation:
                         ends = next(iter(commands.DICTATING), "")
@@ -526,19 +554,32 @@ class App:
 
     # ---------------------------------------------------------------- recording
 
+    def _recording_label(self, *, toggle: bool = False) -> str:
+        if self._translate:
+            base = "translate, copy" if self._copy_only else "translate"
+        else:
+            base = "copying" if self._copy_only else "listening"
+        return f"{base} ({pretty(self.cfg.hotkey)} ends it)" if toggle else base
+
     def _show_recording(self, label: str) -> None:
         if self.recorder.using_default:
-            label = "mic missing - using default"
+            label = ("translate (using default mic)" if self._translate
+                     else "mic missing - using default")
         self._show(label, T.LIVE)
 
     def _start(self, voice: bool = False) -> None:
+        reading = self.speaker is not None and self.speaker.state != "idle"
         if self.speaker is not None and self.speaker.state == "playing":
             self.speaker.pause()          # do not talk over the dictation
         try:
-            self.recorder.start()
+            if reading:
+                self.recorder.start(allow_refresh=False)
+            else:
+                self.recorder.start()
         except MicError as exc:
             self._mic_failed_at = time.monotonic()
             self.machine.cancel()
+            self._copy_only = self._translate = False
             self._fail(f"microphone did not open: {exc}")
             return
         if voice:
@@ -549,15 +590,16 @@ class App:
         # fire the process now so loading overlaps with speech
         self.engine.start_async()
         self._beep("start")
-        label = "copying" if self._copy_only else "listening"
-        self._show_recording(label)
+        self._show_recording(self._recording_label())
 
     def _stop(self, *, at_limit: bool = False, spoken_stop: bool = False) -> None:
         samplerate = self.recorder.samplerate
         audio = self.recorder.stop()
         self._sync_recorder()
         voice, send = self._voice_dictation, self._voice_send
+        copy_only, translate = self._copy_only, self._translate
         self._voice_dictation = self._voice_send = False
+        self._copy_only = self._translate = False
         if voice:
             self._voice_ended = time.monotonic()
             self._send_pending = False
@@ -572,7 +614,9 @@ class App:
             return
         self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
         self._job_waiting = True
-        self.jobs.put((audio, self._copy_only, voice, send, spoken_stop))
+        if translate:
+            audio = _TranslationRequest(audio)
+        self.jobs.put((audio, copy_only, voice, send, spoken_stop))
 
     def _fail(self, message: str) -> None:
         # the overlay disappears after 2.5 s; keep the reason in the console
@@ -619,8 +663,13 @@ class App:
                 audio, copy_only, voice, send, spoken_stop = job
             if audio is None:
                 return
+            translate = isinstance(audio, _TranslationRequest)
             try:
-                result = self.engine.transcribe(audio)
+                result = (
+                    self.engine.transcribe(audio.samples, task="translate")
+                    if translate
+                    else self.engine.transcribe(audio)
+                )
             except DownloadError as exc:
                 self._keep_failed(audio, copy_only, voice, spoken_stop)
                 self._fail(str(exc))
@@ -638,7 +687,9 @@ class App:
                 # the closing "Dayı tamam" is heard by Whisper too
                 result.text = drop_hallucinations(commands.strip_tail(result.text))
             if self.cfg.spoken_punctuation:
-                result.text = spoken_punctuation(result.text, result.language)
+                result.text = spoken_punctuation(
+                    result.text, "en" if translate else result.language,
+                )
             result.text = apply_replacements(result.text, self.cfg.replacements)
             if not result.text:
                 _log(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
@@ -652,7 +703,8 @@ class App:
             self.last_text = result.text
             self.history.add(result.text)
             self._ui(self.tray.refresh)
-            _log(f"[{result.language}] {result.text}   "
+            tag = f"{result.language}->en" if translate else result.language
+            _log(f"[{tag}] {result.text}   "
                  f"({result.audio_sec:.1f} s audio / {result.elapsed:.1f} s processing)")
 
             try:
