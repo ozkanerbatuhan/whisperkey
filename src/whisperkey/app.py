@@ -21,9 +21,7 @@ import tkinter as tk
 from functools import partial
 from pathlib import Path
 
-import keyboard
-
-from . import commands, console, output
+from . import commands, output
 from .audio import MicError, Recorder
 from .config import DATA_DIR, MODEL_DIR, Config
 from .engine_proc import EngineProxy
@@ -31,8 +29,8 @@ from .history import History
 from .hotkeys import Hotkeys, KeyCapture, copy_only_modifier, pretty
 from .listener import Listener
 from .model_download import DownloadError
-from .paster import copy_only as clip_only
-from .paster import paste
+from .platform import console, paste, send_keys
+from .platform import set_clipboard as clip_only
 from .punctuation import spoken_punctuation
 from .reading import apply_replacements, drop_hallucinations
 from .sounds import Sounds
@@ -243,7 +241,7 @@ class App:
             return
         idle = self.cfg.tts_next_idle if step > 0 else self.cfg.tts_prev_idle
         if idle:
-            keyboard.send(idle)
+            send_keys(idle)
 
     def _off_ui(self, fn, *args) -> None:
         """Overlay clicks arrive on the UI thread; speaker work may render audio."""
@@ -265,7 +263,7 @@ class App:
         timer, self._tap_timer = self._tap_timer, None
         if timer is not None and timer.is_alive():
             timer.cancel()
-            self._enqueue(keyboard.send, "play/pause media")
+            self._enqueue(send_keys, "play/pause media")
             return
         self._tap_timer = threading.Timer(self.cfg.double_tap, self._tts_toggle)
         self._tap_timer.start()
@@ -657,7 +655,7 @@ class App:
                 )
                 if foreground_pasted and send:
                     time.sleep(0.15)    # let the paste land before Enter
-                    keyboard.send("enter")
+                    send_keys("enter")
                     label = f"sent: {label or self._preview(result.text)}"
             except Exception as exc:
                 self._fail(f"delivery failed: {exc}")

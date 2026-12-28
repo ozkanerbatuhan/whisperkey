@@ -180,7 +180,7 @@ def _valid_paste_keys(value: object, name: str, action: str) -> bool:
     if not value.strip():
         print(f"[warning] {name} must not be blank; {action}")
         return False
-    from keyboard import parse_hotkey
+    from .platform.keyboard import parse_hotkey
 
     try:
         parse_hotkey(value)

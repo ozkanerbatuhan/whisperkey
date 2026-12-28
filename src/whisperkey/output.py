@@ -8,7 +8,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 from .config import Config
-from .ui.monitors import foreground_process
+from .platform import foreground_process
 
 # Bound the encoded URI, since protocol handlers may impose their own limits.
 MAX_CLAUDE_URL_LENGTH = 2000

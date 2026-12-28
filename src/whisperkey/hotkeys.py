@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import threading
 
-import keyboard
-
 from .config import Config
+from .platform import keyboard
 
 # Modifiers are always written in this order in a combination; the keyboard
 # library expects the "ctrl+shift+f9" form and will not match an inconsistent one.

@@ -1,4 +1,4 @@
-from whisperkey import console
+from whisperkey.platform import console
 
 
 def _typed(recs):

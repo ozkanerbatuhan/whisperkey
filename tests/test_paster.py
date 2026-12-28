@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from whisperkey import paster  # noqa: E402
+from whisperkey.platform import paster  # noqa: E402
 
 
 def _make_win32_mocks(lock_ptr=0x2000, set_result=0x1000):

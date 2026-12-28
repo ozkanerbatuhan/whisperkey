@@ -72,17 +72,18 @@ def test_listener_stopped_on_purpose_reports_nothing(monkeypatch, tmp_path):
 @pytest.fixture
 def app_module(monkeypatch):
     # app.py loads tkinter, the keyboard hooks and the audio side at import time
-    for name in ("tkinter", "keyboard", "whisperkey.audio", "whisperkey.console",
-                 "whisperkey.engine_proc", "whisperkey.hotkeys", "whisperkey.listener",
-                 "whisperkey.paster", "whisperkey.sounds", "whisperkey.speaker",
+    for name in ("tkinter", "keyboard", "whisperkey.audio", "whisperkey.engine_proc",
+                 "whisperkey.hotkeys", "whisperkey.listener", "whisperkey.platform.console",
+                 "whisperkey.platform.paster", "whisperkey.sounds", "whisperkey.speaker",
                  "whisperkey.ui.onboarding", "whisperkey.ui.overlay", "whisperkey.ui.panel",
                  "whisperkey.ui.settings", "whisperkey.ui.theme", "whisperkey.ui.tray"):
         monkeypatch.setitem(sys.modules, name, Mock())
-    monkeypatch.setattr(whisperkey, "console", sys.modules["whisperkey.console"], raising=False)
     spec = importlib.util.spec_from_file_location(
         "whisperkey._test_voice_app", Path(whisperkey.__file__).with_name("app.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    for name in ("paste", "clip_only", "console", "send_keys"):
+        monkeypatch.setattr(module, name, Mock())
     return module
 
 
