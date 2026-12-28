@@ -718,14 +718,19 @@ def drop_hallucinations(text: str) -> str:
     return out
 
 
-def apply_replacements(text: str, table: dict[str, str]) -> str:
-    """Correct whole words and phrases in one pass, longest first at each position."""
-    if not table or not text:
-        return text
-
+def replacement_rule(table: dict[str, str]):
+    """Return the matcher and substitution for both plain and timed text."""
     # The matching group identifies the original key even when lowercasing
     # the transcript would change its length (e.g. Turkish dotted I).
     keys = sorted(table, key=len, reverse=True)
     choices = "|".join(f"({re.escape(key)})" for key in keys)
     pattern = re.compile(rf"(?<!\w)(?:{choices})(?!\w)", re.IGNORECASE)
-    return pattern.sub(lambda match: table[keys[match.lastindex - 1]], text)
+    return pattern, lambda match: table[keys[match.lastindex - 1]]
+
+
+def apply_replacements(text: str, table: dict[str, str]) -> str:
+    """Correct whole words and phrases in one pass, longest first at each position."""
+    if not table or not text:
+        return text
+    pattern, replace = replacement_rule(table)
+    return pattern.sub(replace, text)
