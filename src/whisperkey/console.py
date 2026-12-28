@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import struct
 import subprocess
 import sys
@@ -152,9 +153,10 @@ def target(path: str, max_age: float = 12 * 3600) -> int | None:
     try:
         data = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
         pid = int(data["pid"])
-    except (OSError, ValueError, KeyError, TypeError):
+        timestamp = float(data["time"])
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return None
-    if time.time() - float(data.get("time", 0)) > max_age:
+    if not math.isfinite(timestamp) or time.time() - timestamp > max_age:
         return None
     return pid if _alive(pid) else None
 

@@ -81,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read short Markdown tables inside blockquotes, including nested quotes, and drop oversized quoted tables (#259)
 - Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
 - Keep the console and the dictation thread alive after a dictation is typed into a session: the console attach runs in a helper process, and a failing print no longer ends the worker (#280)
+- Ignore a voice target with an invalid timestamp instead of interrupting dictation or using a stale session
 - Stop hands-free dictation in steady room noise (#223)
 - Say when there is nothing to read aloud (#254)
 - Leave the running config unchanged when Settings rejects a value (#253)
