@@ -398,11 +398,43 @@ def test_reference_definitions_do_not_become_chapters():
     assert chapters(raw) == [("See the manual.", "See the manual.")]
 
 
+def test_reading_wrapped_paragraphs_follows_the_sentences():
+    raw = (
+        "The meeting was moved to Friday because\r\n"
+        "the room is not free on Thursday. Please\r\n"
+        "tell the others."
+    )
+    expected = [
+        "The meeting was moved to Friday because the room is not free on Thursday.",
+        "Please tell the others.",
+    ]
+    assert sentences(clean(raw)) == expected
+    assert [s for _, body in chapters(raw) for s in sentences(body)] == expected
+
+
+@pytest.mark.parametrize(("raw", "spoken"), [
+    ("- a wrapped\n  item\n- next\n- last", "a wrapped item\nnext\nlast"),
+    ("1. first\n   item\n   - nested\n2. last", "first item\nnested\nlast"),
+    ("> an example\n> with a wrap\noutside", "an example with a wrap\noutside"),
+    ("## Heading\nfirst\nparagraph\n\nnext", "Heading\nfirst paragraph\n\nnext"),
+    ("Intro\nHeading\n===\nfirst\nparagraph", "Intro\nHeading\nfirst paragraph"),
+    ("今天天气\n很好。", "今天天气很好。"),
+    ("你好，\n世界。", "你好，世界。"),
+    ("明日は\n晴れです。", "明日は晴れです。"),
+])
+def test_clean_joins_only_soft_breaks(raw, spoken):
+    assert clean(raw) == spoken
+
+
+def test_wrapped_text_keeps_explicit_breaks():
+    assert sentences(clean("one  \ntwo\\\nthree<br>four")) == ["one", "two", "three", "four"]
+
+
 def test_clean_drops_indented_code_blocks():
     assert clean("text\n\n    x = 1\n    y = 2\n\nafter") == "text\n\nafter"
     assert clean("\tx = 1\n\nafter") == "after"
     # A list continuation is indented but not preceded by a blank line.
-    assert clean("- item\n    more text") == "item\n more text"
+    assert clean("- item\n    more text") == "item more text"
 
 
 def test_clean_keeps_list_continuations_and_nested_lists_after_blank_lines():
