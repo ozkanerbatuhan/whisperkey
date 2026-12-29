@@ -502,18 +502,20 @@ _ABBREVIATIONS = {
     "e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn.",
     "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
     "doç.", "bkz.", "yy.", "sn.", "usw.",
-    "ph.d.", "mt.", "lt.", "capt.", "sra.", "mme.",
+    "ph.d.", "mt.", "lt.", "capt.", "sra.", "mme.", "ca.", "bzw.", "dra.", "cf.",
 }
 # Like "no.", these also end ordinary sentences, so they only count before a number.
 _NUMBER_ABBREVIATIONS = {
-    "p.", "pp.", "vol.", "ch.", "sec.",
+    "p.", "pp.", "vol.", "ch.", "sec.", "nr.", "eq.", "ref.",
     "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
 }
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
 _OPENERS = "([\"'“‘"
 # Treat each German pair as one token without making a lone "d." or "h." an abbreviation.
 _SENTENCE_TOKEN = re.compile(
-    rf"(?P<spaced>[{re.escape(_OPENERS)}]*(?:z\.\s+b\.|d\.\s+h\.))(?!\w)\S*|\S+", re.I
+    rf"[{re.escape(_OPENERS)}]*(?:(?P<spaced>z\.\s+b\.|d\.\s+h\.)"
+    r"|(?P<citation>et\s+al\.))(?!\w)\S*|\S+",
+    re.I,
 )
 _CLOSERS = "\"'”’)]}"
 _DAY_NUMBER = re.compile(r"(?:0?[1-9]|[12][0-9]|3[01])\.")
@@ -560,6 +562,12 @@ def sentences(text: str) -> list[str]:
                     or (lower == "no." and before_number)
                     # A closing quote or bracket after the full stop ends the reference.
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
+                    # "et al." can finish a sentence when no citation or lowercase word follows.
+                    or (
+                        token["citation"]
+                        and token.group().endswith(".")
+                        and (before_number or after.startswith(("(", "[")) or after[:1].islower())
+                    )
                     # Ordinals like "5. sınıf" continue before a lowercase word.
                     or (
                         word[:-1].isdigit()

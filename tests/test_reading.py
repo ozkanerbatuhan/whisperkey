@@ -903,6 +903,35 @@ def test_read_aloud_keeps_common_abbreviations_together(text):
     assert sentences(text + " Next.") == [text, "Next."]
 
 
+@pytest.mark.parametrize("text", [
+    "Das kostet ca. 5 Euro.",
+    "Rot bzw. blau.",
+    "Siehe Nr. 5 unten.",
+    "La Dra. Ruiz habla.",
+    "Compare cf. Smith.",
+    "Smith et al. 2020 found it.",
+    "Smith et al. (2020) found it.",
+    "Smith et al. [5] found it.",
+    "Smith et al. found it.",
+    "Eq. 5 holds.",
+    "See Ref. 7 too.",
+])
+def test_read_aloud_keeps_abbreviations_with_their_continuations(text):
+    assert sentences(text + " Next.") == [text, "Next."]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("This was shown by Smith et al. The next study disagreed.",
+     ["This was shown by Smith et al.", "The next study disagreed."]),
+    ("It ends with al. lower case follows.", ["It ends with al.", "lower case follows."]),
+    ("Read the ref. Then stop.", ["Read the ref.", "Then stop."]),
+    ('They wrote "Eq." 5 times.', ['They wrote "Eq."', "5 times."]),
+    ("Smith et al.\n2020 was different.", ["Smith et al.", "2020 was different."]),
+])
+def test_read_aloud_keeps_boundaries_after_contextual_abbreviations(text, expected):
+    assert sentences(text) == expected
+
+
 def test_months_and_single_letters_can_still_end_sentences():
     assert sentences("I called Jan. She answered.") == ["I called Jan.", "She answered."]
     assert sentences("We left in May. 5 stayed.") == ["We left in May.", "5 stayed."]
