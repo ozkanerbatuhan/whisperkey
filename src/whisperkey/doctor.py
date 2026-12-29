@@ -30,7 +30,7 @@ def mask_home(text: str) -> str:
 
 
 def short_path(path: Path | str) -> str:
-    return mask_home(str(path))
+    return mask_home(str(path)).replace(os.sep, "/")
 
 
 def _reason(exc: Exception) -> str:
