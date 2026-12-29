@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from whisperkey.speech_threshold import NoiseEstimator  # noqa: E402
+from whisperkey.speech_threshold import NoiseEstimator, has_signal  # noqa: E402
 
 
 def test_quiet_room_keeps_existing_ema():
@@ -131,3 +131,17 @@ def test_short_quiet_pause_restarts_the_steady_window():
     for _ in range(299):
         assert estimator.update(350.0) == pytest.approx(quiet_floor)
     assert estimator.update(350.0) == pytest.approx(350.0)
+
+
+@pytest.mark.parametrize(
+    ("samples", "expected"),
+    [
+        ([0.0] * 16000, False),                 # exact zeros: muted
+        ([0.0001] * 16000, False),              # constant driver value: muted
+        ([], False),
+        ([1e-6, -1e-6] * 8000, True),           # very quiet noise still varies
+        ([0.0] * 8000 + [0.01, -0.02], True),   # zeros, then speech
+    ],
+)
+def test_has_signal_uses_variation_not_loudness(samples, expected):
+    assert has_signal(samples) is expected

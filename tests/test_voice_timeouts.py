@@ -64,7 +64,7 @@ def dictation(monkeypatch):
     app._beep = Mock()
     app._show = Mock()
     app._hide = Mock()
-    audio = [0.1] * app.cfg.samplerate
+    audio = [0.1, -0.1] * (app.cfg.samplerate // 2)
 
     def start():
         clock.now += 10.0  # opening the microphone may take time
@@ -356,7 +356,7 @@ def test_short_key_recording_is_preserved_at_limit(dictation, at_limit, sample_c
     app, clock, _ = dictation
     app.cfg.max_duration = 0.1
     app.listener = None
-    audio = [0.1] * sample_count
+    audio = [0.1, -0.1] * (sample_count // 2)
 
     def stop():
         app.recorder.active = False

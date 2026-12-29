@@ -37,6 +37,7 @@ from .punctuation import spoken_punctuation
 from .reading import apply_replacements, drop_hallucinations
 from .sounds import Sounds
 from .speaker import Speaker
+from .speech_threshold import has_signal
 from .states import Action, Mode, PttMachine
 from .ui import theme as T
 from .ui.onboarding import CommandsDialog, NameDialog
@@ -609,6 +610,13 @@ class App:
             not at_limit and len(audio) / samplerate < self.cfg.min_duration
         ):
             self._hide()
+            return
+        if not has_signal(audio):
+            # Exact zeros or a constant value mean no signal reached us, most
+            # likely a muted microphone. Say so at once instead of starting
+            # the model only to report "no speech".
+            _log("[whisperkey] no signal in recording; microphone may be muted")
+            self._show("The microphone is silent. Is it muted?", T.FAIL, 2500)
             return
         self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
         self._job_waiting = True

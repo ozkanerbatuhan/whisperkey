@@ -594,3 +594,30 @@ def test_retry_preserves_translation_but_the_next_job_transcribes(app, app_modul
     app_module.clip_only.assert_called_once_with("Hello, World.")
     assert app_module.paste.call_args.args[0] == "Merhaba, Dünya."
     assert not app.has_retry()
+
+
+@pytest.mark.parametrize(
+    ("audio", "queued"),
+    [
+        ([0.0] * 16000, False),               # muted: exact zeros
+        ([0.0001] * 16000, False),            # muted: constant driver value
+        ([1e-6, -1e-6] * 8000, True),         # very quiet noise still transcribes
+        ([0.0] * 8000 + [0.01, -0.02] * 4000, True),  # zeros, then speech
+    ],
+)
+def test_stop_reports_muted_microphone_without_queueing(app, app_module, audio, queued):
+    app.recorder = SimpleNamespace(
+        active=False, samplerate=16000, stop=lambda: audio)
+    app._sync_recorder = Mock()
+    app._hide = Mock()
+    app._voice_dictation = app._voice_send = False
+    app._translate = False
+
+    app._stop()
+
+    assert app.jobs.empty() is not queued
+    if queued:
+        app._show.assert_called_once_with("transcribing", app_module.T.AMBER, busy=True)
+    else:
+        app._show.assert_called_once_with(
+            "The microphone is silent. Is it muted?", app_module.T.FAIL, 2500)

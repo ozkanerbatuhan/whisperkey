@@ -1,4 +1,4 @@
-"""Audio-independent RMS noise floor estimator for speech detection."""
+"""Audio-independent signal checks and RMS noise floor estimation."""
 
 import math
 from collections import deque
@@ -69,3 +69,19 @@ class NoiseEstimator:
             self.noise = self._elevated_min
             self._reset_elevated()
         return self.noise
+
+
+def has_signal(samples) -> bool:
+    """True if samples vary at all.
+
+    A muted microphone often delivers exact zeros, and some drivers send a
+    tiny constant value instead. Either way nothing varies. A quiet room
+    still varies, however small the samples are, so variation -- not a
+    loudness threshold -- is what separates "muted" from "quiet".
+    """
+    iterator = iter(samples)
+    try:
+        first = next(iterator)
+    except StopIteration:
+        return False
+    return any(sample != first for sample in iterator)
