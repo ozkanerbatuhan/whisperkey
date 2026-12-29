@@ -154,8 +154,10 @@ def decode_text(data: bytes) -> str:
 
 
 def _split_table_row(line: str) -> list[str]:
-    row = line.strip().removeprefix("|").removesuffix("|")
-    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", row)]
+    cells = re.split(r"(?<!\\)\|", line.strip().removeprefix("|"))
+    if cells[-1] == "":
+        cells.pop()
+    return [cell.strip().replace(r"\|", "|") for cell in cells]
 
 
 def _read_tables(text: str) -> str:
