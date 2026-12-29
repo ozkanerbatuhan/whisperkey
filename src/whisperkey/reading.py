@@ -325,6 +325,18 @@ def clean(text: str) -> str:
     return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
 
 
+_INLINE_FOOTNOTE = re.compile(r"(?<!\\)\^\[(?:[^\[\]\n]|\[[^\[\]\n]*\](?:\([^()\n]*\))?)*\]")
+_BLOCK_ID = re.compile(r"(?:^|(?<=[ \t]))\^[A-Za-z0-9-]+[ \t\r]*$", re.M)
+
+
+def _wikilink_words(match: re.Match[str]) -> str:
+    """Speak a wikilink as its alias, or as its note and heading names, not its block id."""
+    if match.group(3):
+        return match.group(3)
+    target = re.sub(r"\^[A-Za-z0-9-]+$", "", match.group(1))
+    return ", ".join(part.strip() for part in target.split("#") if part.strip())
+
+
 def _clean_markup(text: str) -> str:
     """`clean()` for text whose code blocks are already gone."""
     text = _drop_setext_underlines(text)
@@ -391,13 +403,15 @@ def _clean_markup(text: str) -> str:
     text = html.unescape(text).replace("\xa0", " ")
     # Obsidian comments (may span lines; an unmatched "%%" like "100%% sure" stays).
     text = re.sub(_OBSIDIAN_COMMENT, "", text, flags=re.S)
+    # An Obsidian inline footnote is not read, and its text may hold a link.
+    text = _INLINE_FOOTNOTE.sub("", text)
     # Images before links: the link rule would leave the leading "!" behind.
     text = _INLINE_IMAGE.sub(r"\1", text)
     # A link needs a destination; an image may have an empty one, as before.
     text = _INLINE_LINK.sub(r"\1", text)
     # Obsidian embeds before wikilinks: the wikilink rule would leave the leading "!".
     text = re.sub(r"!\[\[[^\]]+\]\]", "", text)
-    text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
+    text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", _wikilink_words, text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     # Leave trailing punctuation, and a closing bracket the address did not open.
     url_char = rf"(?:(?!{code_mark})\S)" if html_code else r"\S"
@@ -460,6 +474,8 @@ def _clean_markup(text: str) -> str:
     text = _strip_quotes(text)
     # A definition marker needs a non-empty preceding line; keep standalone colons.
     text = re.sub(r"(?<=\S)([ \t]*\n):[ \t]+", r"\1", text)
+    # A block id ("^name") ends a line or stands alone; a caret mid-line is not one.
+    text = _BLOCK_ID.sub("", text)
     # Checkbox and footnote syntax first, while the list markers they hang on are still there.
     list_marker = r"(?:[-*+]|\d+[.)])"
     text = re.sub(rf"^([ \t]*{list_marker}[ \t]+)\[[ xX]\][ \t]+", r"\1", text, flags=re.M)

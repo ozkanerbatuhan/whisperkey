@@ -1330,3 +1330,16 @@ def test_toml_front_matter_edge_cases_keep_text():
     assert "title:" in clean("---\ntitle: x\n+++\n\nAfter.")
     assert chapters('+++\ntitle = "x"\n---\na = "y"\n+++\n\n# Body\n\nHello.') == [("Body", "Hello.")]
     assert 'title = "x"' in clean('---\ntitle: a\n---\n+++\ntitle = "x"\n+++\n\nAfter.')
+
+
+def test_obsidian_block_ids_heading_links_and_inline_footnotes_are_not_read():
+    assert clean("The deadline is Friday. ^deadline") == "The deadline is Friday."
+    assert clean("^deadline\n\nAfter.") == "After."
+    assert clean("See [[Notes#Budget]] and [[#Budget]].") == "See Notes, Budget and Budget."
+    assert clean("See [[Notes^abc]].") == "See Notes."
+    assert clean("See [[Notes#Budget^abc]].") == "See Notes, Budget."
+    assert clean("See [[Notes#Budget|the plan]].") == "See the plan."
+    assert clean("It grew.^[Source: annual report.] Then it fell.") == "It grew. Then it fell."
+    assert clean("It grew.^[See [the report](https://example.com).] Then.") == "It grew. Then."
+    assert clean("x^2 and a^2 + b^2") == "x^2 and a^2 + b^2"
+    assert clean("A ^ in the middle ^abc") == "A ^ in the middle"
