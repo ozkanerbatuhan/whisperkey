@@ -9,6 +9,7 @@ import codecs
 import html
 import locale
 import re
+from collections.abc import Iterator
 
 _BLOCK_TAGS = frozenset(
     "address article aside blockquote br dd details dialog div dl dt fieldset figcaption "
@@ -536,18 +537,15 @@ def _before_month(text: str) -> bool:
     return month.lower() in _MONTHS or month.replace("I", "ı").lower() in _MONTHS
 
 
-def sentences(text: str) -> list[str]:
-    # These marks end a sentence even without whitespace. Keep punctuation
-    # runs and closing quotes together before applying the usual word rules.
-    text = re.sub(rf"[。！？।॥]+[{re.escape(_CLOSERS)}」』）】》]*", r"\g<0>\n", text)
-    parts = []
-    # A line break still ends a sentence, even after an abbreviation.
-    for line in text.splitlines():
-        start = 0
-        for token in _SENTENCE_TOKEN.finditer(line):
-            word = token.group().rstrip(_CLOSERS)
-            if not word or word[-1] not in ".!?:;…":
-                continue
+def _is_abbreviation(word: str) -> bool:
+    return word.lower() in _ABBREVIATIONS or _DOTTED_ABBREVIATION.fullmatch(word) is not None
+
+
+def _sentence_breaks(line: str) -> Iterator[int]:
+    """Yield the offsets just after sentence-ending punctuation and closing quotes."""
+    for token in _SENTENCE_TOKEN.finditer(line):
+        word = token.group().rstrip(_CLOSERS)
+        if word and word[-1] in ".!?:;…":
             if word.endswith(("...", "…")):
                 if line[token.end():].lstrip()[:1].islower():
                     continue
@@ -558,7 +556,7 @@ def sentences(text: str) -> list[str]:
                 before_number = re.match(r"\d", after)
                 if (
                     token["spaced"]
-                    or lower in _ABBREVIATIONS
+                    or _is_abbreviation(word)
                     or (lower == "no." and before_number)
                     # A closing quote or bracket after the full stop ends the reference.
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
@@ -580,12 +578,38 @@ def sentences(text: str) -> list[str]:
                         and token.group().endswith(".")
                         and _before_month(after)
                     )
-                    or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
                 ):
                     continue
-            parts.append(line[start:token.end()])
-            start = token.end()
+            yield token.end()
+
+
+def period_ends_sentence(text: str, next_word: str) -> bool:
+    """Check a full stop at a word boundary, keeping explicit line breaks."""
+    if re.search(r"[\r\n]\s*$", text) or re.match(r"\s*[\r\n]", next_word):
+        return True
+    # With separate times for "Ph." and "D.,", check only through the next full stop.
+    if text.endswith(".") and not next_word[:1].isspace():
+        last = text.rsplit(maxsplit=1)[-1].lstrip(_OPENERS)
+        suffix, dot, _ = next_word.partition(".")
+        if dot and _is_abbreviation(last + suffix + dot):
+            return False
+    # Look across the boundary so both halves of "z. B." form one token.
+    text = text.rstrip()
+    return len(text) in _sentence_breaks(text + " " + next_word.lstrip())
+
+
+def sentences(text: str) -> list[str]:
+    # These marks end a sentence even without whitespace. Keep punctuation
+    # runs and closing quotes together before applying the usual word rules.
+    text = re.sub(rf"[。！？।॥]+[{re.escape(_CLOSERS)}」』）】》]*", r"\g<0>\n", text)
+    parts = []
+    # A line break still ends a sentence, even after an abbreviation.
+    for line in text.splitlines():
+        start = 0
+        for end in _sentence_breaks(line):
+            parts.append(line[start:end])
+            start = end
         parts.append(line[start:])
     return [p.strip() for p in parts if re.search(r"\w", p)]
 

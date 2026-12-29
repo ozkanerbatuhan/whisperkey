@@ -38,6 +38,62 @@ def test_cue_splits_at_pause_even_without_punctuation():
     ]
 
 
+@pytest.mark.parametrize("text", [
+    "We will meet Dr. Smith at 5 p.m. in the lobby.",
+    "Try e.g. pears.",
+    "Obst, z. B. Äpfel.",
+    "Das geht, d. h. heute.",
+    "To 3. próba.",
+    "Am 3. Oktober.",
+    "See p. 5.",
+    "A. Smith left.",
+])
+def test_word_cues_keep_abbreviations_and_ordinals_together(text):
+    words = [(i / 4, (i + 1) / 4, " " + word) for i, word in enumerate(text.split())]
+    end = words[-1][1]
+    cue = (0, end, " " + text)
+    assert build_cues([cue], [words], end) == [cue]
+
+
+@pytest.mark.parametrize("left, right", [("p.", "m."), ("Ph.", "D."), ("Ph.", "D.,")])
+def test_dotted_abbreviation_can_span_model_segments(left, right):
+    segments = [(0, 1, left), (1, 2, right)]
+    groups = [[segments[0]], [segments[1]]]
+    assert build_cues(segments, groups, 2) == [(0, 2, left + right)]
+
+
+@pytest.mark.parametrize("left, right", [
+    ("Dr.\n", "Smith"),
+    ("Dr.", "\r\nSmith"),
+    ("Stop.", "Go."),
+    ("No.", " Thanks."),
+    ("I called Jan.", " She answered."),
+    ("Plan d.", " Try again."),
+    ("Wait...", " now"),
+    ("你好。", "再见。"),
+])
+def test_word_cues_preserve_other_boundaries(left, right):
+    words = [(0, 1, left), (1, 2, right)]
+    assert build_cues([(0, 2, left + right)], [words], 2) == words
+
+
+def test_word_cues_split_real_sentences_and_keep_a_final_abbreviation():
+    words = [(0, 1, "Done."), (1, 2, " At"), (2, 3, " 5"), (3, 4, " p.m.")]
+    assert build_cues([(0, 4, "Done. At 5 p.m.")], [words], 4) == [
+        (0, 1, "Done."), (1, 4, " At 5 p.m."),
+    ]
+
+
+@pytest.mark.parametrize("first, last, name", [
+    (2, 3, " Smith"),        # One-second pause.
+    (1, 7.1, " Smith"),      # More than seven seconds.
+    (1, 2, " " + "a" * 81),  # 85 columns with the title.
+])
+def test_cue_limits_still_split_after_an_abbreviation(first, last, name):
+    words = [(0, 1, "Dr."), (first, last, name)]
+    assert build_cues([(0, last, "Dr." + name)], [words], last) == words
+
+
 def test_cue_keeps_an_indivisible_long_word_whole():
     word = "a" * 85
     words = [(0, 1, word), (1, 2, " then")]

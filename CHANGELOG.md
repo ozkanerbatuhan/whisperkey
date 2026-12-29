@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep a failed recording in memory so the tray can send it to the engine again (#288)
 - Keep day numbers with German and Turkish month names when splitting read-aloud sentences (#311)
 - Drop Portuguese Whisper credit and "obrigado por assistir" outros at the end of a dictation (#289)
+- Keep names like `Dr. Smith` and dates like `3. Oktober` together in word-timed subtitles (#376)
 - Wrap spaced Korean and other wide-script subtitle cues by display width, and measure word-timed cue limits by display width
 - Quit and Unload end an engine that is still loading, instead of waiting for it (#282)
 - Preserve external edits to `config.json` when saving settings while WhisperKey is running (#284)
