@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -663,3 +664,28 @@ def test_translation_applies_to_one_job_on_the_same_worker(engine, monkeypatch):
         "translate",
         "transcribe",
     ]
+
+
+@pytest.mark.parametrize("samplerate", [8000, 16000, 44100, 48000])
+def test_transcribe_sends_one_second_at_whispers_rate(engine, samplerate):
+    engine.cfg.samplerate = samplerate
+
+    def transcribe(samples, **kwargs):
+        end = len(samples) / 16000
+        word = SimpleNamespace(start=0.0, end=end, word=" hello")
+        segment = SimpleNamespace(start=0.0, end=end, text=" hello", words=[word])
+        return [segment], SimpleNamespace(language="en")
+
+    engine._model = Mock()
+    engine._model.transcribe.side_effect = transcribe
+    audio = np.sin(2 * np.pi * 440 * np.arange(samplerate) / samplerate).astype(np.float32)
+    result = engine.transcribe(audio, "en", word_timestamps=True)
+
+    samples = engine._model.transcribe.call_args.args[0]
+    assert samples.shape == (16000,)
+    assert samples.dtype == np.float32
+    if samplerate == 16000:
+        assert samples is audio
+    assert result.audio_sec == 1.0
+    assert result.segments == [(0.0, 1.0, " hello")]
+    assert result.words == [[(0.0, 1.0, " hello")]]

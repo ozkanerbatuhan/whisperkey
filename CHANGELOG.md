@@ -142,6 +142,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix CLI audio decoding and resampling (#155)
 - Handle help and invalid CLI arguments before starting the tray app (#154)
 - Range-check voice timeouts, voice limits, samplerate and overlay_offset (#153)
+- Resample recordings and decoded files to 16 kHz before passing them to Whisper (#363)
 - fix(config): share the number range check between load and Settings (#152)
 - Strip asterisk emphasis that sits inside a word (#141)
 - Filter English subscribe outros only at sentence boundaries (#140)

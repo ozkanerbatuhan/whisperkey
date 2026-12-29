@@ -21,10 +21,9 @@ jobs:
 
       # The GUI, audio and CUDA layers are not importable on a runner, so the
       # tested modules (states, hotkeys, sounds) are deliberately dependency
-      # free. Only what they need gets installed: numpy is for pauses.py, which
-      # works on plain arrays.
+      # free. Use numpy for plain arrays and PyAV for the resampling test.
       - name: Install test dependencies
-        run: python -m pip install --upgrade pip pytest ruff keyboard numpy
+        run: python -m pip install --upgrade pip pytest ruff keyboard numpy "av<19"
 
       - name: Lint
         run: ruff check src tests tools
