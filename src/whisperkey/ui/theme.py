@@ -21,6 +21,13 @@ DONE = "#4FB477"
 FAIL = "#E8552B"
 IDLE_TICK = "#262B33"
 
+# Keyboard focus ring for Settings controls. Tk draws the ring only when
+# highlightthickness is not 0, and it does not redraw a control that has no
+# ring. The ring is in the background color until the control has the focus, so
+# it is invisible when unfocused. It still adds one pixel on each side of the
+# control, so rows may move by 2 px; that is not yet checked on Windows.
+FOCUS_RING = dict(highlightthickness=1, highlightbackground=SHELL, highlightcolor=AMBER)
+
 FONT_UI = ("Segoe UI", 10)
 FONT_UI_SEMI = ("Segoe UI Semibold", 10)
 FONT_MONO = ("Cascadia Mono", 9)

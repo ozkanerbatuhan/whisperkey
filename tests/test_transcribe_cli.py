@@ -545,6 +545,37 @@ def test_force_cannot_replace_input(tmp_path, monkeypatch, capsys):
     assert source.read_bytes() == b"recording"
 
 
+@pytest.mark.parametrize("fmt", ["srt", "vtt"])
+@pytest.mark.parametrize("raw", [False, True])
+def test_subtitle_cleanup_across_segments(fmt, raw, tmp_path, monkeypatch, capsys):
+    # The pause and the segment boundary both fall inside "get hub".
+    groups = [
+        [(0.1, 0.5, "Use"), (1.6, 2.0, " get")],
+        [(3.2, 3.6, " hub."), (4.0, 4.8, " JS.")],
+        [(5.0, 6.0, " Thanks for watching!")],
+    ]
+    segments = [(g[0][0], g[-1][1], "".join(w[2] for w in g)) for g in groups]
+    result = SimpleNamespace(text="".join(s[2] for s in segments), language="en",
+                             audio_sec=6.0, segments=segments, words=groups)
+    monkeypatch.setattr(FakeEngine, "transcribe", lambda *args, **kwargs: result)
+    source = tmp_path / "talk.wav"
+    argv = ["--transcribe", "--format", fmt, str(source)]
+    code, out, _ = _run(monkeypatch, capsys, argv + (["--raw"] if raw else []),
+                        replacements={"get hub": "GitHub", "JS": "Java Script"})
+    assert code == 0
+    text = json.loads(out)["text"]
+    cues = source.with_suffix("." + fmt).read_text(encoding="utf-8").replace(",", ".")
+    if raw:
+        assert text == result.text
+        assert "\nget\n" in cues and "\nhub.\n" in cues
+        assert "JS." in cues and "Thanks for watching!" in cues
+    else:
+        assert text == "Use GitHub. Java Script."
+        assert "00:00:01.600 --> 00:00:03.600\nGitHub." in cues
+        assert "00:00:04.000 --> 00:00:04.800\nJava Script." in cues
+        assert "Thanks" not in cues
+
+
 @pytest.mark.parametrize("fmt", [None, "srt", "vtt"])
 def test_subtitle_mode_requests_word_timestamps_and_uses_them(
     fmt, tmp_path, monkeypatch, capsys

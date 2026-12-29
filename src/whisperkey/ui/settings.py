@@ -163,14 +163,14 @@ class SettingsWindow:
         tk.Scale(
             holder, variable=var, from_=0, to=100, orient="horizontal",
             bg=T.SHELL, fg=T.INK_DIM, troughcolor=T.WELL, activebackground=T.AMBER,
-            highlightthickness=0, bd=0, relief="flat", sliderrelief="flat",
-            font=T.FONT_UI, length=150, showvalue=True,
+            bd=0, relief="flat", sliderrelief="flat",
+            font=T.FONT_UI, length=150, showvalue=True, **T.FOCUS_RING,
         ).pack(side="left")
         tk.Button(
             holder, text="preview", command=self._preview_sound, bg=T.SHELL,
             fg=T.AMBER, activebackground=T.SHELL, activeforeground=T.INK,
             font=T.FONT_UI, relief="flat", bd=0, cursor="hand2",
-            highlightthickness=0, padx=10,
+            padx=10, **T.FOCUS_RING,
         ).pack(side="left", padx=(10, 0))
         self.row += 1
 
@@ -180,8 +180,7 @@ class SettingsWindow:
         tk.Checkbutton(
             self.body, text=text, variable=var, bg=T.SHELL, fg=T.INK,
             activebackground=T.SHELL, activeforeground=T.INK, selectcolor=T.WELL,
-            font=T.FONT_UI, anchor="w", relief="flat", highlightthickness=0,
-            bd=0,
+            font=T.FONT_UI, anchor="w", relief="flat", bd=0, **T.FOCUS_RING,
         ).grid(row=self.row, column=0, columnspan=2, sticky="w", pady=3)
         self.row += 1
 
@@ -277,7 +276,7 @@ class SettingsWindow:
         return tk.Button(
             parent, text=text, command=command, bg=T.WELL, fg=fg,
             activebackground=T.RAIL, activeforeground=T.INK, font=T.FONT_UI_SEMI,
-            relief="flat", bd=0, padx=18, pady=6, cursor="hand2",
+            relief="flat", bd=0, padx=18, pady=6, cursor="hand2", **T.FOCUS_RING,
         )
 
     # -- key capture

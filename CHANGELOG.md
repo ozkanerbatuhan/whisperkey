@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Show the keyboard focus on the Settings check boxes, the volume slider and "preview" (#382)
 - Correct stale documentation for code size, read-aloud tables, CI Python versions and spoken-punctuation languages (#293)
 - Move Paste again and slow shortcut work off the keyboard hook (#200)
 - Group Windows keyboard, clipboard, window, monitor, console, sound and CUDA helpers under `whisperkey.platform` (#80)
@@ -61,9 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Keep common abbreviations and in-sentence citations together when reading aloud (#368)
 - Reject typing, editing, window and paste shortcuts in every global shortcut field in Settings (#365).
 - Warn and fall back to Ctrl when `copy_modifier` names an unknown key. An empty value still disables copy-only mode (#369).
 - Read Obsidian callouts aloud by title or, when untitled, by type, skipping the fold marker (#366)
+- Skip LaTeX formulas in `\(...\)` and `\[...\]` when reading aloud (#367).
 - Keep HTML tags, line breaks, and comments inside inline code spans when reading aloud
 - Handle up to three levels of balanced parentheses in Markdown link and image destinations (#29)
 - Decode UTF-32 LE and BE read-aloud files with a BOM instead of misreading them as UTF-16 or the system code page (#169)
@@ -80,6 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep a failed recording in memory so the tray can send it to the engine again (#288)
 - Keep day numbers with German and Turkish month names when splitting read-aloud sentences (#311)
 - Drop Portuguese Whisper credit and "obrigado por assistir" outros at the end of a dictation (#289)
+- Keep names like `Dr. Smith` and dates like `3. Oktober` together in word-timed subtitles (#376)
 - Wrap spaced Korean and other wide-script subtitle cues by display width, and measure word-timed cue limits by display width
 - Quit and Unload end an engine that is still loading, instead of waiting for it (#282)
 - Preserve external edits to `config.json` when saving settings while WhisperKey is running (#284)
@@ -87,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clear the last dictation, tray tooltip, and panel status on "Clear history", and report when `F8` has nothing to paste (#286)
 - Prefer an exact case-insensitive match when resolving the configured microphone, falling back to substring match (#285)
 - Refresh the device list once when a missing configured microphone is blocked by the voice listener (#194)
+- Retry a missing microphone after 30 seconds while voice commands are on (#371)
 - Keep pasted dictation out of Windows clipboard history and the cloud clipboard (#241)
 - Keep the engine loaded while a recording runs longer than `idle_unload_sec` (#283)
 - Say "file not found" instead of continuing the old text after a switch to a missing read-aloud file (#260)
@@ -97,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read short Markdown tables inside blockquotes, including nested quotes, and drop oversized quoted tables (#259)
 - Skip fenced code inside Markdown blockquotes without dropping text after the quote (#25)
 - Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
+- Apply transcript cleanup and timed phrase replacements to SRT and WebVTT unless --raw is set (#375)
 - Keep the console and the dictation thread alive after a dictation is typed into a session: the console attach runs in a helper process, and a failing print no longer ends the worker (#280)
 - Ignore a voice target with an invalid timestamp instead of interrupting dictation or using a stale session
 - Stop hands-free dictation in steady room noise (#223)
@@ -104,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Leave the running config unchanged when Settings rejects a value (#253)
 - Apply the read-aloud file and speed from Settings without a restart (#252)
 - Report a missing voice model or microphone and show voice commands as off until they are switched on again (#245)
+- Keep first-stage voice commands working when the command model fails to load (#364)
 - Keep the tray tooltip current when status messages are long or multiline (#249)
 - Skip FTP and file URLs when reading text aloud (#248)
 - Skip multi-paragraph HTML and Obsidian comments before splitting read-aloud chapters (#314)
@@ -140,6 +147,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix CLI audio decoding and resampling (#155)
 - Handle help and invalid CLI arguments before starting the tray app (#154)
 - Range-check voice timeouts, voice limits, samplerate and overlay_offset (#153)
+- Resample recordings and decoded files to 16 kHz before passing them to Whisper (#363)
 - fix(config): share the number range check between load and Settings (#152)
 - Strip asterisk emphasis that sits inside a word (#141)
 - Filter English subscribe outros only at sentence boundaries (#140)

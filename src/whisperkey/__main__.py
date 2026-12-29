@@ -172,7 +172,10 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
                             text = apply_replacements(drop_hallucinations(text), cfg.replacements)
                         line = {"file": path, "text": text, "language": result.language}
                         if output is not None:
-                            cues = build_cues(result.segments, result.words, result.audio_sec)
+                            cues = build_cues(
+                                result.segments, result.words, result.audio_sec,
+                                replacements=None if raw else cfg.replacements,
+                            )
                             _write_subtitles(output, format_subtitles(cues, fmt), force)
                             assert output_key is not None
                             written_outputs.add(output_key)

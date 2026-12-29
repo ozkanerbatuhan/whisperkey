@@ -9,6 +9,7 @@ import codecs
 import html
 import locale
 import re
+from collections.abc import Iterator
 
 _BLOCK_TAGS = frozenset(
     "address article aside blockquote br dd details dialog div dl dt fieldset figcaption "
@@ -289,6 +290,36 @@ def _drop_comments(text: str) -> str:
     )
 
 
+def _drop_backslash_math(text: str) -> str:
+    """Distinguish LaTeX delimiters from Markdown escapes like f\\(x\\)."""
+    if r"\(" not in text and r"\[" not in text:
+        return text
+
+    kept = []
+    start = 0
+    opener = None
+    # Reuse the Markdown scanner so code spans and doubled backslashes stay literal.
+    for match in _ESCAPED_OR_CODE.finditer(text):
+        esc = match["esc"]
+        if esc is None:
+            opener = None
+        elif esc in "([":
+            opener = match
+        elif opener and esc in ")]":
+            left, opener = opener, None
+            if left["esc"] + esc not in ("()", "[]"):
+                continue
+            body = text[left.end():match.start()]
+            if esc == ")" and "\n" in body:
+                continue
+            # Escaped underscores and literal backslashes aren't math signals.
+            if re.search(r"\\[a-zA-Z]|[=^_]", _ESCAPED_OR_CODE.sub(" ", body)):
+                kept.append(text[start:left.start()])
+                start = match.end()
+    kept.append(text[start:])
+    return " ".join(kept)
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, links and markup; read short tables."""
     return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
@@ -414,7 +445,7 @@ def _clean_markup(text: str) -> str:
             return "\n"
         return _protect_literal(esc)
 
-    text = _ESCAPED_OR_CODE.sub(_protect, text)
+    text = _ESCAPED_OR_CODE.sub(_protect, _drop_backslash_math(text))
     # Drop math before identifier cleanup; code spans keep their literal dollars.
     text = re.sub(
         r"(`[^`]*`)|\$\$.*?\$\$", lambda m: m.group(1) or " ", text, flags=re.S,
@@ -472,18 +503,20 @@ _ABBREVIATIONS = {
     "e.g.", "i.e.", "etc.", "vs.", "dr.", "mr.", "mrs.", "vb.", "örn.",
     "prof.", "jr.", "sr.", "st.", "inc.", "ltd.", "approx.", "fig.",
     "doç.", "bkz.", "yy.", "sn.", "usw.",
-    "ph.d.", "mt.", "lt.", "capt.", "sra.", "mme.",
+    "ph.d.", "mt.", "lt.", "capt.", "sra.", "mme.", "ca.", "bzw.", "dra.", "cf.",
 }
 # Like "no.", these also end ordinary sentences, so they only count before a number.
 _NUMBER_ABBREVIATIONS = {
-    "p.", "pp.", "vol.", "ch.", "sec.",
+    "p.", "pp.", "vol.", "ch.", "sec.", "nr.", "eq.", "ref.",
     "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
 }
 _DOTTED_ABBREVIATION = re.compile(r"(?:[A-Za-z]\.){2,}")
 _OPENERS = "([\"'“‘"
 # Treat each German pair as one token without making a lone "d." or "h." an abbreviation.
 _SENTENCE_TOKEN = re.compile(
-    rf"(?P<spaced>[{re.escape(_OPENERS)}]*(?:z\.\s+b\.|d\.\s+h\.))(?!\w)\S*|\S+", re.I
+    rf"[{re.escape(_OPENERS)}]*(?:(?P<spaced>z\.\s+b\.|d\.\s+h\.)"
+    r"|(?P<citation>et\s+al\.))(?!\w)\S*|\S+",
+    re.I,
 )
 _CLOSERS = "\"'”’)]}"
 _DAY_NUMBER = re.compile(r"(?:0?[1-9]|[12][0-9]|3[01])\.")
@@ -504,18 +537,15 @@ def _before_month(text: str) -> bool:
     return month.lower() in _MONTHS or month.replace("I", "ı").lower() in _MONTHS
 
 
-def sentences(text: str) -> list[str]:
-    # These marks end a sentence even without whitespace. Keep punctuation
-    # runs and closing quotes together before applying the usual word rules.
-    text = re.sub(rf"[。！？।॥]+[{re.escape(_CLOSERS)}」』）】》]*", r"\g<0>\n", text)
-    parts = []
-    # A line break still ends a sentence, even after an abbreviation.
-    for line in text.splitlines():
-        start = 0
-        for token in _SENTENCE_TOKEN.finditer(line):
-            word = token.group().rstrip(_CLOSERS)
-            if not word or word[-1] not in ".!?:;…":
-                continue
+def _is_abbreviation(word: str) -> bool:
+    return word.lower() in _ABBREVIATIONS or _DOTTED_ABBREVIATION.fullmatch(word) is not None
+
+
+def _sentence_breaks(line: str) -> Iterator[int]:
+    """Yield the offsets just after sentence-ending punctuation and closing quotes."""
+    for token in _SENTENCE_TOKEN.finditer(line):
+        word = token.group().rstrip(_CLOSERS)
+        if word and word[-1] in ".!?:;…":
             if word.endswith(("...", "…")):
                 if line[token.end():].lstrip()[:1].islower():
                     continue
@@ -526,10 +556,16 @@ def sentences(text: str) -> list[str]:
                 before_number = re.match(r"\d", after)
                 if (
                     token["spaced"]
-                    or lower in _ABBREVIATIONS
+                    or _is_abbreviation(word)
                     or (lower == "no." and before_number)
                     # A closing quote or bracket after the full stop ends the reference.
                     or (lower in _NUMBER_ABBREVIATIONS and before_number and token.group().endswith("."))
+                    # "et al." can finish a sentence when no citation or lowercase word follows.
+                    or (
+                        token["citation"]
+                        and token.group().endswith(".")
+                        and (before_number or after.startswith(("(", "[")) or after[:1].islower())
+                    )
                     # Ordinals like "5. sınıf" continue before a lowercase word.
                     or (
                         word[:-1].isdigit()
@@ -542,12 +578,38 @@ def sentences(text: str) -> list[str]:
                         and token.group().endswith(".")
                         and _before_month(after)
                     )
-                    or _DOTTED_ABBREVIATION.fullmatch(word)
                     or (len(word) == 2 and word[0].isupper())
                 ):
                     continue
-            parts.append(line[start:token.end()])
-            start = token.end()
+            yield token.end()
+
+
+def period_ends_sentence(text: str, next_word: str) -> bool:
+    """Check a full stop at a word boundary, keeping explicit line breaks."""
+    if re.search(r"[\r\n]\s*$", text) or re.match(r"\s*[\r\n]", next_word):
+        return True
+    # With separate times for "Ph." and "D.,", check only through the next full stop.
+    if text.endswith(".") and not next_word[:1].isspace():
+        last = text.rsplit(maxsplit=1)[-1].lstrip(_OPENERS)
+        suffix, dot, _ = next_word.partition(".")
+        if dot and _is_abbreviation(last + suffix + dot):
+            return False
+    # Look across the boundary so both halves of "z. B." form one token.
+    text = text.rstrip()
+    return len(text) in _sentence_breaks(text + " " + next_word.lstrip())
+
+
+def sentences(text: str) -> list[str]:
+    # These marks end a sentence even without whitespace. Keep punctuation
+    # runs and closing quotes together before applying the usual word rules.
+    text = re.sub(rf"[。！？।॥]+[{re.escape(_CLOSERS)}」』）】》]*", r"\g<0>\n", text)
+    parts = []
+    # A line break still ends a sentence, even after an abbreviation.
+    for line in text.splitlines():
+        start = 0
+        for end in _sentence_breaks(line):
+            parts.append(line[start:end])
+            start = end
         parts.append(line[start:])
     return [p.strip() for p in parts if re.search(r"\w", p)]
 
@@ -718,14 +780,19 @@ def drop_hallucinations(text: str) -> str:
     return out
 
 
-def apply_replacements(text: str, table: dict[str, str]) -> str:
-    """Correct whole words and phrases in one pass, longest first at each position."""
-    if not table or not text:
-        return text
-
+def replacement_rule(table: dict[str, str]):
+    """Return the matcher and substitution for both plain and timed text."""
     # The matching group identifies the original key even when lowercasing
     # the transcript would change its length (e.g. Turkish dotted I).
     keys = sorted(table, key=len, reverse=True)
     choices = "|".join(f"({re.escape(key)})" for key in keys)
     pattern = re.compile(rf"(?<!\w)(?:{choices})(?!\w)", re.IGNORECASE)
-    return pattern.sub(lambda match: table[keys[match.lastindex - 1]], text)
+    return pattern, lambda match: table[keys[match.lastindex - 1]]
+
+
+def apply_replacements(text: str, table: dict[str, str]) -> str:
+    """Correct whole words and phrases in one pass, longest first at each position."""
+    if not table or not text:
+        return text
+    pattern, replace = replacement_rule(table)
+    return pattern.sub(replace, text)

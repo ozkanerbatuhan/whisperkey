@@ -3,6 +3,8 @@
 from html import escape
 from unicodedata import east_asian_width
 
+from .reading import drop_hallucinations, replacement_rule
+
 MAX_CUE_SECONDS = 7
 MAX_CUE_CHARS = 84
 MAX_LINE_CHARS = MAX_CUE_CHARS // 2
@@ -84,6 +86,15 @@ def _wrap_cue(text):
     return _wrap_unspaced(text, widths)
 
 
+def _ends_sentence(text, next_word):
+    bare = text.rstrip().rstrip("”’\"')]")
+    if bare.endswith(".") and not bare.endswith("..."):
+        from .reading import period_ends_sentence
+
+        return period_ends_sentence(text, next_word)
+    return bare.endswith(SENTENCE_END)
+
+
 def _word_cues(words):
     start = end = 0.0
     text = ""
@@ -91,9 +102,9 @@ def _word_cues(words):
         if not word.strip():
             continue
         if text and (
-            text.rstrip().rstrip("”’\"')]").endswith(SENTENCE_END)
-            or first - end >= PAUSE_SECONDS
+            first - end >= PAUSE_SECONDS
             or last - start > MAX_CUE_SECONDS
+            or _ends_sentence(text, word)
             or _display_width((text + word).strip()) > MAX_CUE_CHARS
         ):
             yield start, end, text
@@ -106,18 +117,61 @@ def _word_cues(words):
         yield start, end, text
 
 
-def build_cues(segments, word_groups, audio_sec: float):
-    """Split on words across model segments, retaining segments without word timings."""
-    cues = []
-    words = []
+def _units(segments, word_groups):
     for index, segment in enumerate(segments):
         group = word_groups[index] if index < len(word_groups) else []
         if group:
-            words.extend(group)
+            for word in group:
+                yield (*word, True)
+        else:
+            yield (*segment, False)
+
+
+def _clean_units(units, replacements):
+    """Match once over the whole transcript, before pauses can split a phrase."""
+    text = drop_hallucinations("".join(unit[2] for unit in units))
+    matches = iter(())
+    if replacements:
+        pattern, replace = replacement_rule(replacements)
+        matches = pattern.finditer(text)
+    match = next(matches, None)
+    remaining = iter(units)
+    offset = 0
+    for start, end, token, timed in remaining:
+        if offset >= len(text):
+            break
+        limit = offset + len(token)
+        pieces = []
+        while match and match.start() < limit:
+            # A replacement inherits the first start and the last end, even
+            # when it covers words from different model segments.
+            while match.end() > limit:
+                _, last, word, has_timing = next(remaining)
+                limit += len(word)
+                end = max(end, last)
+                timed = timed and has_timing
+            pieces.extend((text[offset:match.start()], replace(match)))
+            offset = match.end()
+            match = next(matches, None)
+        pieces.append(text[offset:limit])
+        yield start, end, "".join(pieces), timed
+        offset = limit
+
+
+def build_cues(segments, word_groups, audio_sec: float, *, replacements=None):
+    """Split on words across segments. None keeps raw text, {} still drops phantom endings."""
+    units = _units(segments, word_groups)
+    if replacements is not None:
+        units = _clean_units(list(units), replacements)
+    cues = []
+    words = []
+    for start, end, text, timed in units:
+        if timed:
+            words.append((start, end, text))
         else:
             cues.extend(_word_cues(words))
             words.clear()
-            cues.append(segment)
+            cues.append((start, end, text))
     cues.extend(_word_cues(words))
     # Model timestamps sometimes extend beyond the audio. Keep the text while leaving
     # room for the formatter's minimum one-millisecond cue.

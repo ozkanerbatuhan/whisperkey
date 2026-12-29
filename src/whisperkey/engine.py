@@ -85,6 +85,27 @@ def translate_model_error(model: str) -> str | None:
     )
 
 
+def _resample_to_16k(audio, samplerate: int):
+    """Whisper treats any input array as 16 kHz, regardless of its source."""
+    if samplerate == 16000 or not len(audio):
+        return audio
+
+    import av
+    import numpy as np
+
+    resampler = av.AudioResampler(format="flt", layout="mono", rate=16000)
+    chunks = []
+    # Limit the size of the temporary AV frames when transcribing a long file.
+    for start in range(0, len(audio), samplerate):
+        block = np.ascontiguousarray(audio[start:start + samplerate], dtype=np.float32)
+        frame = av.AudioFrame.from_ndarray(block.reshape(1, -1), format="flt", layout="mono")
+        frame.sample_rate = samplerate
+        chunks.extend(out.to_ndarray()[0] for out in resampler.resample(frame))
+    # Include the samples buffered by the resampling filter at the end.
+    chunks.extend(out.to_ndarray()[0] for out in resampler.resample(None))
+    return np.concatenate(chunks) if chunks else np.empty(0, dtype=np.float32)
+
+
 class Engine:
     def __init__(self, cfg: Config, on_state=None, on_fallback=print):
         self.cfg = cfg
@@ -206,7 +227,9 @@ class Engine:
                 raise ValueError(error)
         lang = language if language is not None else self.cfg.language
         lang = None if lang == "auto" else lang
-        audio_sec = len(audio) / self.cfg.samplerate
+        samplerate = self.cfg.samplerate
+        audio_sec = len(audio) / samplerate
+        audio = _resample_to_16k(audio, samplerate)
         with self._lock:
             self.load()
             t0 = time.time()
