@@ -21,6 +21,17 @@ DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 SWP_FRAMECHANGED = 0x0001 | 0x0002 | 0x0004 | 0x0020  # NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED
 
 
+def enable_dpi_awareness() -> None:
+    """Use system DPI so Windows doesn't stretch Tk's 96 DPI bitmap."""
+    try:
+        # A host that already chose an awareness mode keeps it (E_ACCESSDENIED).
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # PROCESS_SYSTEM_DPI_AWARE
+    except (AttributeError, OSError):
+        # Before Windows 8.1 the equivalent call lived in user32.
+        with contextlib.suppress(AttributeError, OSError):
+            ctypes.windll.user32.SetProcessDPIAware()
+
+
 def get_clipboard() -> str | None:
     from .paster import get_text
 

@@ -68,6 +68,10 @@ def test_other_systems_start_without_calling_win32():
 
 def test_commands_that_are_not_the_app_do_not_take_the_mutex(monkeypatch):
     monkeypatch.setattr(
+        "whisperkey.platform.enable_dpi_awareness",
+        lambda: (_ for _ in ()).throw(AssertionError("changed process DPI")),
+    )
+    monkeypatch.setattr(
         "whisperkey.single_instance.acquire",
         lambda: (_ for _ in ()).throw(AssertionError("mutex taken")),
     )
@@ -102,6 +106,7 @@ def test_a_second_copy_exits_before_opening_a_window(monkeypatch, capsys):
 def test_the_first_copy_starts_the_app_and_keeps_the_holder(monkeypatch):
     holder = object()
     started = []
+    monkeypatch.setattr("whisperkey.platform.enable_dpi_awareness", lambda: started.append("dpi"))
     monkeypatch.setattr("whisperkey.single_instance.acquire", lambda: holder)
     monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls: cls()))
 
@@ -116,8 +121,9 @@ def test_the_first_copy_starts_the_app_and_keeps_the_holder(monkeypatch):
     module.App = FakeApp
     monkeypatch.setitem(sys.modules, "whisperkey.app", module)
     assert cli.main([]) == 0
-    assert started[1] == "run"
-    assert started[0]._instance_lock is holder
+    assert started[0] == "dpi"
+    assert started[1]._instance_lock is holder
+    assert started[2] == "run"
 
 
 def test_engine_worker_does_not_take_the_mutex():

@@ -22,6 +22,7 @@ from ..platform import dark_titlebar
 from ..startup import enabled as starts_with_windows
 from . import theme as T
 from .keyfield import KeyField
+from .placement import place_dialog
 from .vocabulary import Vocabulary
 
 MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
@@ -38,6 +39,7 @@ VOICE_ACTIONS = [
 
 class SettingsWindow:
     def __init__(self, root: tk.Tk, app):
+        self.px = px = T.Pixels(root)
         self.app = app
         self.cfg = app.cfg
         self.win = tk.Toplevel(root)
@@ -52,11 +54,11 @@ class SettingsWindow:
         self._capturing: KeyField | None = None
         self.row = 0
         # two columns: dictation on the left, read-aloud and voice on the right
-        outer = tk.Frame(self.win, bg=T.SHELL, padx=22, pady=10)
+        outer = tk.Frame(self.win, bg=T.SHELL, padx=px(22), pady=px(10))
         outer.pack(fill="both", expand=True)
         self.tabs = ttk.Notebook(outer, style="d.TNotebook")
-        self.left = tk.Frame(self.tabs, bg=T.SHELL, padx=8, pady=3)
-        self.preferences = tk.Frame(self.tabs, bg=T.SHELL, padx=8, pady=3)
+        self.left = tk.Frame(self.tabs, bg=T.SHELL, padx=px(8), pady=px(3))
+        self.preferences = tk.Frame(self.tabs, bg=T.SHELL, padx=px(8), pady=px(3))
         self.vocabulary = Vocabulary(self.tabs, self.cfg)
         self.tabs.add(self.left, text="Dictation")
         self.tabs.add(self.vocabulary, text="Vocabulary")
@@ -64,17 +66,17 @@ class SettingsWindow:
         self.right = tk.Frame(outer, bg=T.SHELL)
         self.foot = tk.Frame(outer, bg=T.SHELL)
         self.tabs.grid(row=0, column=0, sticky="ns")
-        self.right.grid(row=0, column=1, sticky="n", padx=(32, 0))
+        self.right.grid(row=0, column=1, sticky="n", padx=(px(32), 0))
         self.foot.grid(row=1, column=0, columnspan=2, sticky="ew")
         self.foot.columnconfigure(0, weight=1)
         for col in (self.left, self.preferences, self.right):
-            col.columnconfigure(1, weight=1, minsize=210)
+            col.columnconfigure(1, weight=1, minsize=px(210))
         self.body = self.left
 
         self._build()
         self.win.update_idletasks()
         dark_titlebar(self.win)
-        self._center(root)
+        place_dialog(self.win, outer)
 
     # -- appearance
 
@@ -93,7 +95,7 @@ class SettingsWindow:
                         arrowcolor=T.INK_DIM, **edges)
         style.map("d.Vertical.TScrollbar", background=[("active", T.RAIL), ("disabled", T.SHELL)])
         style.configure("d.TNotebook.Tab", background=T.WELL, foreground=T.INK, **edges,
-                        padding=(12, 5), font=T.FONT_UI_SEMI)
+                        padding=(self.px(12), self.px(5)), font=T.FONT_UI_SEMI)
         style.map("d.TNotebook.Tab", foreground=[("selected", T.AMBER)],
                   background=[("selected", T.RAIL)], lightcolor=[("selected", T.RAIL)])
         style.configure(
@@ -104,28 +106,22 @@ class SettingsWindow:
         )
         style.map("d.TCombobox", fieldbackground=[("readonly", T.WELL)])
 
-    def _center(self, root: tk.Tk) -> None:
-        w, h = self.win.winfo_width(), self.win.winfo_height()
-        x = (self.win.winfo_screenwidth() - w) // 2
-        y = (self.win.winfo_screenheight() - h) // 3
-        self.win.geometry(f"+{x}+{y}")
-
     # -- row builders
 
     def _section(self, title: str) -> None:
-        pad = (8, 3) if self.row else (0, 3)
+        pad = (self.px(8) if self.row else 0, self.px(3))
         tk.Label(self.body, text=title, bg=T.SHELL, fg=T.INK,
                  font=T.FONT_UI_SEMI, anchor="w").grid(
             row=self.row, column=0, columnspan=2, sticky="w", pady=pad)
         self.row += 1
         tk.Frame(self.body, bg=T.RAIL, height=1).grid(
-            row=self.row, column=0, columnspan=2, sticky="ew", pady=(0, 4))
+            row=self.row, column=0, columnspan=2, sticky="ew", pady=(0, self.px(4)))
         self.row += 1
 
     def _label(self, text: str) -> None:
         tk.Label(self.body, text=text, bg=T.SHELL, fg=T.INK_DIM,
                  font=T.FONT_UI, anchor="w").grid(
-            row=self.row, column=0, sticky="w", pady=2, padx=(0, 16))
+            row=self.row, column=0, sticky="w", pady=self.px(2), padx=(0, self.px(16)))
 
     def _combo(self, key: str, text: str, values: list[str], value: str) -> None:
         self._label(text)
@@ -133,7 +129,7 @@ class SettingsWindow:
         self.vars[key] = var
         ttk.Combobox(self.body, textvariable=var, values=values, state="readonly",
                      style="d.TCombobox", width=24).grid(
-            row=self.row, column=1, sticky="ew", pady=2)
+            row=self.row, column=1, sticky="ew", pady=self.px(2))
         self.row += 1
 
     def _entry(self, key: str, text: str, value: str, width: int = 26) -> None:
@@ -143,35 +139,35 @@ class SettingsWindow:
         tk.Entry(self.body, textvariable=var, width=width, bg=T.WELL, fg=T.INK,
                  insertbackground=T.INK, relief="flat", highlightthickness=1,
                  highlightbackground=T.RAIL, highlightcolor=T.AMBER,
-                 font=T.FONT_UI).grid(row=self.row, column=1, sticky="ew", pady=2)
+                 font=T.FONT_UI).grid(row=self.row, column=1, sticky="ew", pady=self.px(2))
         self.row += 1
 
     def _keyfield(self, key: str, text: str, value: str, optional: bool = False) -> None:
         self._label(text)
         field = KeyField(self.body, value, self._capture_start, self._capture_cancel)
         field.optional = optional       # Backspace clears it (feature off)
-        field.grid(row=self.row, column=1, sticky="ew", pady=2)
+        field.grid(row=self.row, column=1, sticky="ew", pady=self.px(2))
         self.keyfields[key] = field
         self.row += 1
 
     def _slider(self, key: str, text: str, value: float) -> None:
         self._label(text)
         holder = tk.Frame(self.body, bg=T.SHELL)
-        holder.grid(row=self.row, column=1, sticky="ew", pady=2)
+        holder.grid(row=self.row, column=1, sticky="ew", pady=self.px(2))
         var = tk.IntVar(value=int(round(value * 100)))
         self.vars[key] = var
         tk.Scale(
             holder, variable=var, from_=0, to=100, orient="horizontal",
             bg=T.SHELL, fg=T.INK_DIM, troughcolor=T.WELL, activebackground=T.AMBER,
             bd=0, relief="flat", sliderrelief="flat",
-            font=T.FONT_UI, length=150, showvalue=True, **T.FOCUS_RING,
+            font=T.FONT_UI, length=self.px(150), showvalue=True, **T.FOCUS_RING,
         ).pack(side="left")
         tk.Button(
             holder, text="preview", command=self._preview_sound, bg=T.SHELL,
             fg=T.AMBER, activebackground=T.SHELL, activeforeground=T.INK,
             font=T.FONT_UI, relief="flat", bd=0, cursor="hand2",
-            padx=10, **T.FOCUS_RING,
-        ).pack(side="left", padx=(10, 0))
+            padx=self.px(10), **T.FOCUS_RING,
+        ).pack(side="left", padx=(self.px(10), 0))
         self.row += 1
 
     def _check(self, key: str, text: str, value: bool) -> None:
@@ -181,7 +177,7 @@ class SettingsWindow:
             self.body, text=text, variable=var, bg=T.SHELL, fg=T.INK,
             activebackground=T.SHELL, activeforeground=T.INK, selectcolor=T.WELL,
             font=T.FONT_UI, anchor="w", relief="flat", bd=0, **T.FOCUS_RING,
-        ).grid(row=self.row, column=0, columnspan=2, sticky="w", pady=3)
+        ).grid(row=self.row, column=0, columnspan=2, sticky="w", pady=self.px(3))
         self.row += 1
 
     # -- content
@@ -260,23 +256,23 @@ class SettingsWindow:
         tk.Label(self.body, text="Several phrases: separate them with commas. "
                                  "Change the wake name and the defaults follow.",
                  bg=T.SHELL, fg=T.INK_DIM, font=T.FONT_UI, anchor="w").grid(
-            row=self.row, column=0, columnspan=2, sticky="w", pady=(2, 0))
+            row=self.row, column=0, columnspan=2, sticky="w", pady=(self.px(2), 0))
         self.row += 1
 
         self.note = tk.Label(self.foot, text="", bg=T.SHELL, fg=T.AMBER,
                              font=T.FONT_UI, anchor="w")
-        self.note.grid(row=0, column=0, sticky="w", pady=(6, 0))
+        self.note.grid(row=0, column=0, sticky="w", pady=(self.px(6), 0))
 
         bar = tk.Frame(self.foot, bg=T.SHELL)
-        bar.grid(row=0, column=1, sticky="e", pady=(6, 0))
-        self._button(bar, "Close", self.close, T.INK_DIM).pack(side="right", padx=(8, 0))
+        bar.grid(row=0, column=1, sticky="e", pady=(self.px(6), 0))
+        self._button(bar, "Close", self.close, T.INK_DIM).pack(side="right", padx=(self.px(8), 0))
         self._button(bar, "Save", self.save, T.AMBER).pack(side="right")
 
     def _button(self, parent, text: str, command, fg: str) -> tk.Button:
         return tk.Button(
             parent, text=text, command=command, bg=T.WELL, fg=fg,
             activebackground=T.RAIL, activeforeground=T.INK, font=T.FONT_UI_SEMI,
-            relief="flat", bd=0, padx=18, pady=6, cursor="hand2", **T.FOCUS_RING,
+            relief="flat", bd=0, padx=self.px(18), pady=self.px(6), cursor="hand2", **T.FOCUS_RING,
         )
 
     # -- key capture

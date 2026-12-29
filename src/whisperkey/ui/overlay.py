@@ -35,6 +35,7 @@ class Overlay:
 
     def __init__(self, root: tk.Tk, offset: int = 90):
         self.root = root
+        self.px = T.Pixels(root)
         self.offset = offset
         self._visible = False
         self._peak = 0.0
@@ -56,7 +57,7 @@ class Overlay:
         self.win.withdraw()
 
         self.canvas = tk.Canvas(
-            self.win, width=T.WIDTH, height=T.HEIGHT,
+            self.win, width=self.px(T.WIDTH), height=self.px(T.HEIGHT),
             bg=T.KEY, highlightthickness=0, bd=0,
         )
         self.canvas.pack()
@@ -70,9 +71,17 @@ class Overlay:
         overlay_style(self.win)
 
     def _place(self) -> None:
-        self.win.geometry(overlay_geometry(foreground_area(), T.WIDTH, T.HEIGHT, self.offset))
+        self.win.geometry(overlay_geometry(
+            foreground_area(), self.px(T.WIDTH), self.px(T.HEIGHT), self.px(self.offset),
+        ))
 
     # -- drawing
+
+    def _scale_items(self, tag: str) -> None:
+        # Transform each new group once. Canvas.scale moves text anchors but
+        # leaves the point-sized fonts to Tk.
+        scale = self.px.scale
+        self.canvas.scale(tag, 0, 0, scale, scale)
 
     def _mono(self):
         families = set(tkfont.families(self.root))
@@ -81,7 +90,7 @@ class Overlay:
     def _build(self) -> None:
         c = self.canvas
         _round_rect(c, 1, 1, T.WIDTH - 1, T.HEIGHT - 1, T.RADIUS,
-                    fill=T.SHELL, outline=T.RAIL)
+                    fill=T.SHELL, outline=T.RAIL, width=self.px(1))
 
         # the left-edge stripe: its color is the state
         self.stripe = _round_rect(c, 11, 15, 15, T.HEIGHT - 15, 2,
@@ -104,6 +113,7 @@ class Overlay:
                                    fill=T.IDLE_TICK, outline="")
             )
         self.peak_mark = c.create_rectangle(0, 0, 0, 0, fill="#FFFFFF", outline="")
+        self._scale_items("all")
 
     def _paint_meter(self, level: float) -> None:
         lit = int(level * T.TICKS)
@@ -120,7 +130,8 @@ class Overlay:
         idx = min(T.TICKS - 1, int(self._peak * T.TICKS))
         if self._peak > 0.02:
             x1, _, x2, _ = self.canvas.coords(self.ticks[idx])
-            self.canvas.coords(self.peak_mark, x1, 33.5, x2, 36)
+            scale = self.px.scale
+            self.canvas.coords(self.peak_mark, x1, 33.5 * scale, x2, 36 * scale)
             self.canvas.itemconfigure(self.peak_mark, state="normal")
         else:
             self.canvas.itemconfigure(self.peak_mark, state="hidden")
@@ -181,6 +192,7 @@ class Overlay:
         # generous hit boxes: the glyphs themselves are a few pixels wide
         for tag, cx in (("plus", x - 4), ("minus", x - 56)):
             c.create_rectangle(cx - 9, 6, cx + 9, 30, fill="", outline="", tags=("rd", tag))
+        self._scale_items("rd")
         c.tag_bind("seek", "<Button-1>", self._click_seek)
         c.tag_bind("plus", "<Button-1>", lambda e: self.on_speed and self.on_speed(+1))
         c.tag_bind("minus", "<Button-1>", lambda e: self.on_speed and self.on_speed(-1))
@@ -190,7 +202,8 @@ class Overlay:
 
     def _click_seek(self, event) -> None:
         if self.on_seek:
-            self.on_seek(max(0.0, min(1.0, (event.x - self.BAR_L) / (self.BAR_R - self.BAR_L))))
+            x = event.x / self.px.scale
+            self.on_seek(max(0.0, min(1.0, (x - self.BAR_L) / (self.BAR_R - self.BAR_L))))
 
     def _enter(self, _event) -> None:
         # pointer on the bar: do not vanish under the mouse
@@ -239,6 +252,7 @@ class Overlay:
         head = self.BAR_L + fraction * width
         c.create_rectangle(head - 1, self.BAR_T - 3, head + 1, self.BAR_B + 3,
                            fill="#FFFFFF", outline="", tags=("seg",))
+        self._scale_items("seg")
         # clicks land on the strip too, not only on the background
         c.tag_bind("seg", "<Button-1>", self._click_seek)
 

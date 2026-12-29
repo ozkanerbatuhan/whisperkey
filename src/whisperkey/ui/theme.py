@@ -28,6 +28,7 @@ IDLE_TICK = "#262B33"
 # control, so rows may move by 2 px; that is not yet checked on Windows.
 FOCUS_RING = dict(highlightthickness=1, highlightbackground=SHELL, highlightcolor=AMBER)
 
+# Positive font sizes are points. Tk already scales them with the system DPI.
 FONT_UI = ("Segoe UI", 10)
 FONT_UI_SEMI = ("Segoe UI Semibold", 10)
 FONT_MONO = ("Cascadia Mono", 9)
@@ -38,3 +39,14 @@ HEIGHT = 56
 RADIUS = 10
 TICKS = 34
 CLIP_ZONE = 4            # this many trailing ticks warn about clipping
+
+
+class Pixels:
+    """Convert 96 DPI layout distances to the pixels used by Tk and Win32."""
+
+    def __init__(self, widget):
+        # Tk's floating-point pixels per inch can be slightly off (e.g. 143.86).
+        self.scale = widget.winfo_pixels("1i") / 96
+
+    def __call__(self, value: int) -> int:
+        return round(value * self.scale)

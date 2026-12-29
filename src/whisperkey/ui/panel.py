@@ -13,7 +13,7 @@ import tkinter as tk
 from ..hotkeys import pretty
 from ..platform import pointer_area
 from . import theme as T
-from .placement import panel_geometry
+from .placement import MARGIN, panel_geometry
 
 
 class Panel:
@@ -21,6 +21,7 @@ class Panel:
 
     def __init__(self, root: tk.Tk, app):
         self.root = root
+        self.px = T.Pixels(root)
         self.app = app
         self.cfg = app.cfg
         self.visible = False
@@ -33,7 +34,7 @@ class Panel:
         self.win.configure(bg=T.RAIL)          # a 1 px frame around the body
         self.win.withdraw()
 
-        self.body = tk.Frame(self.win, bg=T.SHELL, padx=16, pady=13)
+        self.body = tk.Frame(self.win, bg=T.SHELL, padx=self.px(16), pady=self.px(13))
         self.body.pack(fill="both", expand=True, padx=1, pady=1)
         self.body.columnconfigure(1, weight=1)
 
@@ -45,7 +46,7 @@ class Panel:
 
     def _rule(self, row: int) -> None:
         tk.Frame(self.body, bg=T.RAIL, height=1).grid(
-            row=row, column=0, columnspan=2, sticky="ew", pady=9)
+            row=row, column=0, columnspan=2, sticky="ew", pady=self.px(9))
 
     def _dim(self, text: str, row: int, col: int = 0) -> tk.Label:
         label = tk.Label(self.body, text=text, bg=T.SHELL, fg=T.INK_DIM,
@@ -54,14 +55,16 @@ class Panel:
         return label
 
     def _build(self) -> None:
+        px = self.px
         head = tk.Frame(self.body, bg=T.SHELL)
         head.grid(row=0, column=0, columnspan=2, sticky="ew")
         head.columnconfigure(1, weight=1)
 
-        self.dot = tk.Canvas(head, width=10, height=10, bg=T.SHELL,
+        self.dot = tk.Canvas(head, width=px(10), height=px(10), bg=T.SHELL,
                              highlightthickness=0, bd=0)
-        self.dot.grid(row=0, column=0, padx=(0, 8))
+        self.dot.grid(row=0, column=0, padx=(0, px(8)))
         self._dot_id = self.dot.create_oval(1, 1, 9, 9, fill=T.INK_DIM, outline="")
+        self.dot.scale("all", 0, 0, px.scale, px.scale)
 
         self.state_label = tk.Label(head, text="ready", bg=T.SHELL, fg=T.INK,
                                     font=T.FONT_UI_SEMI, anchor="w")
@@ -82,10 +85,10 @@ class Panel:
             label = code.upper()
             button = tk.Button(
                 segment, text=label, font=T.FONT_UI, relief="flat", bd=0,
-                padx=13, pady=3, cursor="hand2", highlightthickness=0,
+                padx=px(13), pady=px(3), cursor="hand2", highlightthickness=0,
                 command=(lambda c=code: self._pick_language(c)),
             )
-            button.pack(side="left", padx=1, pady=1)
+            button.pack(side="left", padx=px(1), pady=px(1))
             self.lang_buttons[code] = button
 
         self._dim("Engine", 3)
@@ -114,7 +117,7 @@ class Panel:
                 activeforeground=T.INK, font=T.FONT_UI_SEMI, relief="flat",
                 bd=0, cursor="hand2", highlightthickness=0, width=6,
             )
-            button.grid(row=5 + i, column=1, sticky="e", pady=1)
+            button.grid(row=5 + i, column=1, sticky="e", pady=px(1))
             self.toggles[key] = button
 
         self._rule(9)
@@ -124,10 +127,10 @@ class Panel:
         self.keys_label.grid(row=10, column=0, columnspan=2, sticky="w")
 
         bar = tk.Frame(self.body, bg=T.SHELL)
-        bar.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(11, 0))
+        bar.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(px(11), 0))
         self._link(bar, "Quit", self._quit, T.INK_DIM).pack(side="right")
         self._link(bar, "Settings", self._settings, T.AMBER).pack(
-            side="right", padx=(0, 14))
+            side="right", padx=(0, px(14)))
         self._link(bar, "Voice commands", self._commands, T.INK_DIM).pack(side="left")
 
     def _commands(self) -> None:
@@ -213,8 +216,8 @@ class Panel:
     def _place(self) -> None:
         self.win.update_idletasks()
         w, h = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
-        px, py = self.root.winfo_pointerxy()
-        self.win.geometry(panel_geometry(pointer_area(px, py), w, h, px, py))
+        x, y = self.root.winfo_pointerxy()
+        self.win.geometry(panel_geometry(pointer_area(x, y), w, h, x, y, margin=self.px(MARGIN)))
 
     def show(self) -> None:
         self.refresh()

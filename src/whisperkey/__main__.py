@@ -349,6 +349,11 @@ def main(argv: list[str] | None = None) -> int:
         print("whisperkey is already running in the tray.", file=sys.stderr)
         return 1
 
+    # Set the process mode before importing Tk or creating any windows.
+    from .platform import enable_dpi_awareness
+
+    enable_dpi_awareness()
+
     from .app import App
     from .hotkeys import conflicts
 
