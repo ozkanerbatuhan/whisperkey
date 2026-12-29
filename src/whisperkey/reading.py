@@ -289,6 +289,36 @@ def _drop_comments(text: str) -> str:
     )
 
 
+def _drop_backslash_math(text: str) -> str:
+    """Distinguish LaTeX delimiters from Markdown escapes like f\\(x\\)."""
+    if r"\(" not in text and r"\[" not in text:
+        return text
+
+    kept = []
+    start = 0
+    opener = None
+    # Reuse the Markdown scanner so code spans and doubled backslashes stay literal.
+    for match in _ESCAPED_OR_CODE.finditer(text):
+        esc = match["esc"]
+        if esc is None:
+            opener = None
+        elif esc in "([":
+            opener = match
+        elif opener and esc in ")]":
+            left, opener = opener, None
+            if left["esc"] + esc not in ("()", "[]"):
+                continue
+            body = text[left.end():match.start()]
+            if esc == ")" and "\n" in body:
+                continue
+            # Escaped underscores and literal backslashes aren't math signals.
+            if re.search(r"\\[a-zA-Z]|[=^_]", _ESCAPED_OR_CODE.sub(" ", body)):
+                kept.append(text[start:left.start()])
+                start = match.end()
+    kept.append(text[start:])
+    return " ".join(kept)
+
+
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, links and markup; read short tables."""
     return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
@@ -414,7 +444,7 @@ def _clean_markup(text: str) -> str:
             return "\n"
         return _protect_literal(esc)
 
-    text = _ESCAPED_OR_CODE.sub(_protect, text)
+    text = _ESCAPED_OR_CODE.sub(_protect, _drop_backslash_math(text))
     # Drop math before identifier cleanup; code spans keep their literal dollars.
     text = re.sub(
         r"(`[^`]*`)|\$\$.*?\$\$", lambda m: m.group(1) or " ", text, flags=re.S,
