@@ -1,6 +1,9 @@
 """Coordinate device discovery with recording, voice commands and playback."""
 
 import threading
+import time
+
+_MISSING_REFRESH_COOLDOWN_S = 30.0
 
 
 class Streams:
@@ -8,7 +11,8 @@ class Streams:
         self.lock = threading.RLock()
         self._open = set()
         self._pausable = None           # live listener stream entry, at most one
-        self._refreshed_missing = None  # missing mic name already refreshed while listener was open
+        self._refreshed_missing = None
+        self._refresh_after = 0.0
 
     def start(self, factory, **options):
         with self.lock:
@@ -109,6 +113,7 @@ class Streams:
             is_running = entry["is_running"]
             if is_running is None or is_running():
                 self._refreshed_missing = key
+                self._refresh_after = time.monotonic() + _MISSING_REFRESH_COOLDOWN_S
             backend._terminate()
             backend._initialize()
         finally:
@@ -150,9 +155,8 @@ class Streams:
         try:
             with self.lock:
                 key = name.lower() if name else None
-                if not key:
-                    self._refreshed_missing = None
-                elif self._refreshed_missing is not None and self._refreshed_missing != key:
+                # Retrying on every recording would interrupt the listener each time.
+                if self._refreshed_missing != key or time.monotonic() >= self._refresh_after:
                     self._refreshed_missing = None
 
                 device = resolve(name)

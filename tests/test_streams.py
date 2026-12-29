@@ -73,6 +73,35 @@ def test_listener_refresh_is_attempted_once_when_mic_stays_missing(backend):
     backend._terminate.assert_called_once_with()
 
 
+def test_missing_mic_can_appear_after_the_first_refresh(backend, monkeypatch):
+    streams = Streams()
+    backend.InputStream.side_effect = lambda **_: Mock(active=True)
+    streams.start_pausable(object(), backend.InputStream)
+    now = 100.0
+    monkeypatch.setattr("time.monotonic", lambda: now)
+    # The device is plugged in after the first refresh, but the old list is cached.
+    resolve = Mock(side_effect=lambda name: 4 if backend._initialize.call_count >= 2 else None)
+
+    def record():
+        stream, fallback = streams.record(backend, resolve, "Headset")
+        streams.close(stream)
+        return fallback
+
+    assert record()
+    now += 29
+    assert record()
+    playback = streams.start(backend.OutputStream)
+    now += 1
+    assert record()
+    backend._initialize.assert_called_once_with()
+    playback.close.assert_not_called()
+    streams.close(playback)
+
+    assert not record()
+    assert backend._initialize.call_count == 2
+    backend.InputStream.assert_called_with(device=4)
+
+
 def test_listener_close_failure_does_not_reset_portaudio(backend):
     streams = Streams()
     listener = backend.InputStream.return_value
