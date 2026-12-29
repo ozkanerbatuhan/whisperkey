@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Warn when the microphone stops during dictation and transcribe the audio captured so far (#378)
 - Keep common abbreviations and in-sentence citations together when reading aloud (#368)
 - Reject typing, editing, window and paste shortcuts in every global shortcut field in Settings (#365).
 - Warn and fall back to Ctrl when `copy_modifier` names an unknown key. An empty value still disables copy-only mode (#369).
