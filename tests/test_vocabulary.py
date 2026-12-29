@@ -72,6 +72,34 @@ def test_rejected_save_leaves_the_running_config_unchanged(window, bad):
     window.app.apply_settings.assert_not_called()
 
 
+@pytest.mark.parametrize("name", [
+    "hotkey", "lang_key", "repaste_key", "tts_key", "tts_prev_key", "tts_next_key",
+])
+@pytest.mark.parametrize("key", ["ctrl+v", "ctrl+c", "shift+a", "alt+tab", "shift+insert"])
+def test_reserved_shortcuts_are_rejected_on_capture_and_save(window, name, key):
+    window.vars["paste_keys"] = field("shift+insert")
+    shortcut = field(key)
+    window.keyfields[name] = shortcut
+    window._captured(shortcut, key)
+    shortcut.apply.assert_called_once_with(None)
+    assert "talk key" not in window.note.configure.call_args.kwargs["text"]
+
+    window.save()
+    window.cfg.save.assert_not_called()
+    window.app.apply_settings.assert_not_called()
+
+
+@pytest.mark.parametrize("key", ["", "play/pause media", "ctrl+shift+tab"])
+def test_save_accepts_default_shortcuts_and_optional_read_key(window, key):
+    for name in ("hotkey", "lang_key", "repaste_key"):
+        window.keyfields[name] = field(getattr(window.cfg, name))
+    window.keyfields["tts_key"] = field(key)
+    window.keyfields["tts_key"].optional = True
+    window.save()
+    window.cfg.save.assert_called_once()
+    assert window.cfg.tts_key == key
+
+
 def test_save_refuses_a_phrase_shared_by_two_commands(window):
     window.vars["phrase:done"] = field("sam over")
     window.vars["phrase:send"] = field("Sam over!")
