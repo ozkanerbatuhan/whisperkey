@@ -98,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read short Markdown tables inside blockquotes, including nested quotes, and drop oversized quoted tables (#259)
 - Skip fenced code inside Markdown blockquotes without dropping text after the quote (#25)
 - Prevent `--force` from replacing subtitles already written earlier in the same batch (#262)
+- Apply transcript cleanup and timed phrase replacements to SRT and WebVTT unless --raw is set (#375)
 - Keep the console and the dictation thread alive after a dictation is typed into a session: the console attach runs in a helper process, and a failing print no longer ends the worker (#280)
 - Ignore a voice target with an invalid timestamp instead of interrupting dictation or using a stale session
 - Stop hands-free dictation in steady room noise (#223)
