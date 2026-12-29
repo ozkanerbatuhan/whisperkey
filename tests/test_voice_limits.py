@@ -296,3 +296,26 @@ def test_wake_name_refreshes_grammar_while_idle(voice, monkeypatch):
     assert "sam" in grammars[0]
     assert "robin" in grammars[1]
     assert "sam" not in grammars[1]
+
+
+@pytest.mark.parametrize("warm", [False, True])
+def test_command_model_failure_keeps_first_stage_and_warns_once(voice, monkeypatch, capsys, warm):
+    voice.listener._whisper = voice.whisper
+    load = Mock(side_effect=ValueError("unknown model"))
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=load))
+    monkeypatch.setitem(sys.modules, "whisperkey.engine", Mock())
+
+    if warm:
+        voice.listener.warm_command_model()
+    voice.free.PartialResult.return_value = '{"partial": "computer listen"}'
+    voice.trigger()
+    voice.free.PartialResult.return_value = '{"partial": "computer read"}'
+    voice.trigger("computer read")
+    voice.free.PartialResult.return_value = '{"partial": "unrelated words"}'
+    voice.trigger()
+
+    load.assert_called_once()
+    assert capsys.readouterr().out.count("unknown model") == 1
+    assert voice.count("dictate") == 1
+    assert voice.count("read") == 1
+    assert voice.count("unheard") == 1
