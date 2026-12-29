@@ -518,6 +518,7 @@ _SENTENCE_TOKEN = re.compile(
     r"|(?P<citation>et\s+al\.))(?!\w)\S*|\S+",
     re.I,
 )
+NO_SPACE_SENTENCE_ENDINGS = "。！？؟۔।॥"
 _CLOSERS = "\"'”’)]}"
 _DAY_NUMBER = re.compile(r"(?:0?[1-9]|[12][0-9]|3[01])\.")
 _NEXT_WORD = re.compile(r"[^\W\d_]+(?!\w)")
@@ -602,7 +603,7 @@ def period_ends_sentence(text: str, next_word: str) -> bool:
 def sentences(text: str) -> list[str]:
     # These marks end a sentence even without whitespace. Keep punctuation
     # runs and closing quotes together before applying the usual word rules.
-    text = re.sub(rf"[。！？।॥]+[{re.escape(_CLOSERS)}」』）】》]*", r"\g<0>\n", text)
+    text = re.sub(rf"[{NO_SPACE_SENTENCE_ENDINGS}]+[{re.escape(_CLOSERS)}」』）】》]*", r"\g<0>\n", text)
     parts = []
     # A line break still ends a sentence, even after an abbreviation.
     for line in text.splitlines():

@@ -59,6 +59,17 @@ def test_read_aloud_splits_at_single_and_double_danda():
     assert sentences("यह एक है। यह दो है॥अंत") == ["यह एक है।", "यह दो है॥", "अंत"]
 
 
+@pytest.mark.parametrize("first, second", [
+    ("كيف حالك؟", "أنا بخير."),
+    ("یہ ایک جملہ ہے۔", "یہ دوسرا ہے۔"),
+    ("यह वाक्य है।", "यह दूसरा है।"),
+    ("“यह वाक्य है॥”", "यह दूसरा है।"),
+    ("How are you?", "I am fine."),
+])
+def test_read_aloud_preserves_sentence_endings(first, second):
+    assert sentences(f"{first} {second}") == [first, second]
+
+
 def test_mixed_scripts_keep_ascii_word_boundaries():
     assert sentences("開始。Dr. Lee?Yes!Go. Next.") == ["開始。", "Dr. Lee?Yes!Go.", "Next."]
 
