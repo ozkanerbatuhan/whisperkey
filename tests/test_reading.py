@@ -1330,3 +1330,69 @@ def test_toml_front_matter_edge_cases_keep_text():
     assert "title:" in clean("---\ntitle: x\n+++\n\nAfter.")
     assert chapters('+++\ntitle = "x"\n---\na = "y"\n+++\n\n# Body\n\nHello.') == [("Body", "Hello.")]
     assert 'title = "x"' in clean('---\ntitle: a\n---\n+++\ntitle = "x"\n+++\n\nAfter.')
+
+
+@pytest.mark.parametrize(("start", "end"), [
+    ("<script>", "</script>"),
+    ('<ScRiPt type="module">', "</SCRIPT>"),
+    ('<STYLE media="screen">', "</style>"),
+])
+def test_read_aloud_skips_script_and_style_blocks(start, end):
+    inline = f"Before{start}hidden{end}after."
+    assert clean(inline) == "Before after."
+    assert chapters(inline) == [("Before after.", "Before after.")]
+    block = f"{start}\nlet x = 1;\n\n## Hidden\n\np {{ color: red }}\n{end}"
+    raw = f"Before.\n\n{block}\n\nAfter."
+    assert clean(raw).split() == ["Before.", "After."]
+    assert chapters(raw) == [("Before.", "Before."), ("After.", "After.")]
+
+
+@pytest.mark.parametrize("tag", ["script", "style"])
+def test_read_aloud_keeps_code_examples_and_text_after_unclosed_tags(tag):
+    example = f"Use `<{tag}>` and `</{tag}>`."
+    spoken = example.replace("`", "")
+    assert clean(example) == spoken
+    assert chapters(example) == [(spoken, spoken)]
+    raw = f"Before.\n\n<{tag}>Still here.\n\nAfter."
+    assert clean(raw).split() == ["Before.", "Still", "here.", "After."]
+    assert [body for _, body in chapters(raw)] == ["Before.", "Still here.", "After."]
+
+
+def test_read_aloud_ignores_closing_tag_in_code():
+    raw = "Before.\n\n<script>Still here.\n\nType `</script>` here."
+    assert clean(raw).split() == ["Before.", "Still", "here.", "Type", "</script>", "here."]
+    assert [body for _, body in chapters(raw)] == ["Before.", "Still here.", "Type </script> here."]
+
+
+def test_read_aloud_skips_script_with_quoted_angle_and_indented_closer():
+    raw = "Before.\n\n<script data-test='x < y'>hidden()\n\n    </script>\n\nAfter."
+    assert clean(raw).split() == ["Before.", "After."]
+    assert chapters(raw) == [("Before.", "Before."), ("After.", "After.")]
+
+
+def test_many_unclosed_script_tags_keep_the_text():
+    raw = "<script>" * 10000 + "Keep this.</p>"
+    start = time.perf_counter()
+    assert clean(raw) == "Keep this."
+    assert chapters(raw) == [("Keep this.", "Keep this.")]
+    assert time.perf_counter() - start < 1
+
+
+def test_read_aloud_skips_script_containing_style_markup():
+    raw = 'Before. <script>const css = "<style>body{}</style>"; alert(2);</script> After.'
+    assert clean(raw) == "Before. After."
+    assert chapters(raw) == [("Before. After.", "Before. After.")]
+
+
+def test_opening_script_tag_in_comment_does_not_hide_prose():
+    raw = "Before. %% <script> %% Keep this. <script>skip()</script> After."
+    assert clean(raw) == "Before. Keep this. After."
+    assert [body for _, body in chapters(raw)] == ["Before. Keep this. After."]
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_indented_script_example_does_not_hide_later_paragraphs(newline):
+    raw = "Before.\n\n    <script>\n\nKeep this.\n\n<script>hidden()</script>"
+    raw = raw.replace("\n", newline)
+    assert clean(raw).split() == ["Before.", "Keep", "this."]
+    assert [body for _, body in chapters(raw)] == ["Before.", "Keep this."]
