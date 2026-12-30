@@ -36,7 +36,7 @@ body:
       description: Paste the short setup report (or `whisperkey.bat --doctor`); it contains no private settings.
       render: text
     validations:
-      required: true
+      required: false
   - type: textarea
     id: console
     attributes:
