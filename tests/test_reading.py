@@ -1358,3 +1358,23 @@ def test_toml_front_matter_edge_cases_keep_text():
     assert "title:" in clean("---\ntitle: x\n+++\n\nAfter.")
     assert chapters('+++\ntitle = "x"\n---\na = "y"\n+++\n\n# Body\n\nHello.') == [("Body", "Hello.")]
     assert 'title = "x"' in clean('---\ntitle: a\n---\n+++\ntitle = "x"\n+++\n\nAfter.')
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("## Install {#install}", "Install"),
+        ("## Install {#install .wide}", "Install"),
+        ("## Install {#install .wide role=tab}", "Install"),
+        ("## Install ## {#install}", "Install"),
+        ("## The {name} field", "The {name} field"),
+        ("## Use {x}", "Use {x}"),
+    ],
+)
+def test_clean_heading_attributes(raw, expected):
+    assert reading.clean(raw) == expected
+
+
+def test_chapters_heading_attributes():
+    assert reading.chapters("## Install {#install}\n\nRun setup.") == [
+        ("Install", "Run setup.")
+    ]

@@ -339,6 +339,14 @@ def _clean_markup(text: str) -> str:
         lambda match: match[1].capitalize() + ":" + (f" {match[2]}" if match[2] else ""), text,
     )
     text = _read_tables(text)
+    # Remove trailing heading attributes (IDs, classes and key-value pairs).
+    text = re.sub(
+        r"^((?: {0,3}>[ \t]?)* {0,3}#{1,6}[ \t]+.*?)[ \t]+\{"
+        r"(?:#[\w-]+|\.[\w-]+|[\w-]+=[^\s{}]+)"
+        r"(?:[ \t]+(?:#[\w-]+|\.[\w-]+|[\w-]+=[^\s{}]+))*\}[ \t]*$",
+        r"\1", text, flags=re.M,
+    )
+
     # Strip closing hashes before inline markup or entities can expose literal hashes.
     # Keep the opener until list cleanup so heading text cannot become another block.
     text = re.sub(
