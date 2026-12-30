@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep common abbreviations and in-sentence citations together when reading aloud (#368)
 - Reject typing, editing, window and paste shortcuts in every global shortcut field in Settings (#365).
 - Warn and fall back to Ctrl when `copy_modifier` names an unknown key. An empty value still disables copy-only mode (#369).
+- Warn and disable translation when `translate_modifier` names an unknown key, matching `copy_modifier` validation. An empty value still means off (#409).
 - Read Obsidian callouts aloud by title or, when untitled, by type, skipping the fold marker (#366)
 - Skip LaTeX formulas in `\(...\)` and `\[...\]` when reading aloud (#367).
 - Keep HTML tags, line breaks, and comments inside inline code spans when reading aloud
