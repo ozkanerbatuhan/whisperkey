@@ -3,13 +3,13 @@
 from html import escape
 from unicodedata import east_asian_width
 
-from .reading import drop_hallucinations, replacement_rule
+from .reading import NO_SPACE_SENTENCE_ENDINGS, drop_hallucinations, replacement_rule
 
 MAX_CUE_SECONDS = 7
 MAX_CUE_CHARS = 84
 MAX_LINE_CHARS = MAX_CUE_CHARS // 2
 PAUSE_SECONDS = 1
-SENTENCE_END = (".", "!", "?", "。", "！", "？")
+SENTENCE_END = tuple(".!?" + NO_SPACE_SENTENCE_ENDINGS)
 # CJK glyphs render about twice as wide as Latin ones, so a 42-column
 # line holds roughly 21 of them.
 CLOSING_MARKS = "、，。！？：；）」』】〕〉》"
