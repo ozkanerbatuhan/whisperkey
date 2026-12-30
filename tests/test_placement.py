@@ -8,7 +8,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from whisperkey.ui.placement import overlay_geometry, panel_geometry, place_dialog  # noqa: E402
+from whisperkey.ui.placement import (  # noqa: E402
+    overlay_geometry,
+    panel_geometry,
+    place_dialog,
+    scroll_delta,
+    settings_geometry,
+)
 
 
 @pytest.mark.parametrize("area, expected", [
@@ -23,6 +29,26 @@ def test_overlay_centers_above_work_area_bottom(area, expected):
 
 def test_large_overlay_offset_stops_at_work_area_top():
     assert overlay_geometry((0, 48, 1280, 720), 360, 40, 900) == "360x40+460+48"
+
+
+@pytest.mark.parametrize("area, expected", [
+    ((0, 0, 1920, 1080), "1159x730+372+103"),
+    ((0, 0, 1024, 600), "1008x561+0+0"),
+    ((-1024, 48, 0, 600), "1008x513+-1024+48"),
+    # Enough room for just the vertical or horizontal bar.
+    ((1280, -720, 2646, 0), "1174x681+1368+-720"),
+    ((0, 0, 1024, 980), "1008x745+0+65"),
+])
+def test_settings_leave_room_for_the_title_bar_and_frame(area, expected):
+    assert settings_geometry(area, 1159, 730, border=8, title=31, bars=(15, 15)) == expected
+
+
+@pytest.mark.parametrize("start, size, expected", [
+    (-10, 40, -14), (25, 40, 0), (56, 40, 0), (70, 40, 14),
+    (0, 98, -1), (5, 100, 5), (30, 150, 30),
+])
+def test_scroll_only_as_far_as_needed_to_show_the_focused_field(start, size, expected):
+    assert scroll_delta(start, size, visible=100) == expected
 
 
 @pytest.mark.parametrize("area, pointer, expected", [
@@ -57,6 +83,40 @@ def load_ui(monkeypatch):
         return module
 
     return load
+
+
+def test_scaled_settings_scroll_the_form_but_keep_the_footer_fixed(load_ui, monkeypatch):
+    for name in ("whisperkey.audio", "whisperkey.ui.keyfield", "whisperkey.ui.vocabulary"):
+        monkeypatch.setitem(sys.modules, name, Mock())
+    module = load_ui("settings")
+    module.foreground_area = lambda: (0, 0, 1920, 1080)
+    module.dark_titlebar = Mock()
+    module.SettingsWindow._build = Mock()
+    root = Mock()
+    root.winfo_pixels.return_value = 144
+    win = module.tk.Toplevel.return_value
+    win.winfo_x.return_value = win.winfo_y.return_value = 0
+    win.winfo_rootx.return_value = 12
+    win.winfo_rooty.return_value = 47
+    win.winfo_reqwidth.return_value = 1740
+    win.winfo_reqheight.return_value = 1095
+    bar = module.ttk.Scrollbar.return_value
+    bar.winfo_reqwidth.return_value = bar.winfo_reqheight.return_value = 23
+
+    def frame(parent, **kwargs):
+        widget = Mock(master=parent)
+        w, h = (1674, 1005) if parent is module.tk.Canvas.return_value else (300, 60)
+        widget.winfo_reqwidth.return_value = w
+        widget.winfo_reqheight.return_value = h
+        return widget
+
+    module.tk.Frame.side_effect = frame
+    settings = module.SettingsWindow(root, Mock())
+    # Only the vertical bar is needed. Tk already measured it and the form in pixels.
+    win.geometry.assert_called_with("1763x1021+66+0")
+    assert settings.canvas.configure.call_args.kwargs["scrollregion"] == (0, 0, 1674, 1005)
+    assert settings.foot.master is win
+    win.minsize.assert_called_once_with(366, 180)
 
 
 @pytest.mark.parametrize("dpi, expected", [

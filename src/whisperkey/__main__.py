@@ -4,7 +4,7 @@
   python -m whisperkey --devices    list microphones
   python -m whisperkey --selftest X transcribe a file (no GUI, no microphone)
   python -m whisperkey --warmup     download/load the model and exit
-  python -m whisperkey --transcribe [--raw] [--language xx] [--translate] [--format srt|vtt] [--force] A.wav B.wav ...
+  python -m whisperkey --transcribe [--raw] [--language xx] [--translate] [--format srt|vtt|txt] [--force] A.wav B.wav ...
                                     one JSON line per file, one model load
 """
 
@@ -83,7 +83,7 @@ def _subtitle_path(source: Path, fmt: str, force: bool) -> Path:
         if not force:
             raise FileExistsError(f"{output} exists; use --force to replace it")
         if source.exists() and output.samefile(source):
-            raise ValueError("subtitle output would overwrite the recording")
+            raise ValueError("output would overwrite the recording")
     return output
 
 
@@ -99,7 +99,7 @@ def _write_subtitles(output: Path, text: str, force: bool) -> None:
             stream.write(text)
         return
 
-    # Finish writing before replacing an existing subtitle file.
+    # Finish writing before replacing an existing output file.
     from tempfile import NamedTemporaryFile
 
     stream = NamedTemporaryFile(dir=output.parent, delete=False)
@@ -138,6 +138,7 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
 
     out = sys.stdout
     succeeded = False
+    word_timestamps = fmt in ("srt", "vtt")
     written_outputs: set[str] = set()
     with contextlib.redirect_stdout(sys.stderr):
         engine = Engine(cfg)
@@ -155,28 +156,34 @@ def _transcribe(paths: list[str], language: str | None, cfg: Config, *,
                         output_key = _subtitle_key(candidate) if candidate is not None else None
                         if output_key is not None and output_key in written_outputs:
                             raise FileExistsError(
-                                f"subtitle output already written in this run: {candidate}"
+                                f"output already written in this run: {candidate}"
                             )
                         output = _subtitle_path(Path(path), fmt, force) if fmt else None
                         audio = _load_mono(path, cfg.samplerate)
                         if translate:
                             result = engine.transcribe(
-                                audio, language, word_timestamps=fmt is not None, task="translate",
+                                audio, language, word_timestamps=word_timestamps, task="translate",
                             )
                         else:
                             result = engine.transcribe(
-                                audio, language, word_timestamps=fmt is not None,
+                                audio, language, word_timestamps=word_timestamps,
                             )
                         text = result.text
                         if not raw:
                             text = apply_replacements(drop_hallucinations(text), cfg.replacements)
+                        if fmt == "txt":
+                            text = text.rstrip("\r\n")
                         line = {"file": path, "text": text, "language": result.language}
                         if output is not None:
-                            cues = build_cues(
-                                result.segments, result.words, result.audio_sec,
-                                replacements=None if raw else cfg.replacements,
-                            )
-                            _write_subtitles(output, format_subtitles(cues, fmt), force)
+                            if fmt == "txt":
+                                content = text + "\n" if text else ""
+                            else:
+                                cues = build_cues(
+                                    result.segments, result.words, result.audio_sec,
+                                    replacements=None if raw else cfg.replacements,
+                                )
+                                content = format_subtitles(cues, fmt)
+                            _write_subtitles(output, content, force)
                             assert output_key is not None
                             written_outputs.add(output_key)
                             line["output"] = str(output)
@@ -296,9 +303,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="translate speech to English for --transcribe")
     parser.add_argument("--raw", action="store_true",
                         help="print the engine text of --transcribe without cleanup")
-    parser.add_argument("--format", choices=("srt", "vtt"), help="write subtitles beside each recording")
+    parser.add_argument("--format", choices=("srt", "vtt", "txt"),
+                        help="write subtitles (srt, vtt) or plain text (txt) beside each recording")
     parser.add_argument("--output", type=Path, metavar="WAV", help="output file for --speak")
-    parser.add_argument("--force", action="store_true", help="replace an existing subtitle or WAV file")
+    parser.add_argument("--force", action="store_true", help="replace an existing subtitle, text or WAV file")
     parser.add_argument("files", nargs="*", metavar="FILE", help="recordings for --transcribe")
 
     # Keep literal filenames out of both passes of parse_intermixed_args.

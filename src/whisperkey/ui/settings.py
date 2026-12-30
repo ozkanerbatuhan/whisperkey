@@ -18,11 +18,11 @@ from ..config import (
     list_voices,
 )
 from ..hotkeys import check_hotkey, conflicts, pretty
-from ..platform import dark_titlebar
+from ..platform import dark_titlebar, foreground_area
 from ..startup import enabled as starts_with_windows
 from . import theme as T
 from .keyfield import KeyField
-from .placement import place_dialog
+from .placement import scroll_delta, settings_geometry
 from .vocabulary import Vocabulary
 
 MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
@@ -42,10 +42,11 @@ class SettingsWindow:
         self.px = px = T.Pixels(root)
         self.app = app
         self.cfg = app.cfg
+        area = foreground_area()
         self.win = tk.Toplevel(root)
+        self.win.withdraw()
         self.win.title("whisperkey settings")
         self.win.configure(bg=T.SHELL)
-        self.win.resizable(False, False)
         self.win.protocol("WM_DELETE_WINDOW", self.close)
 
         self._style()
@@ -54,8 +55,12 @@ class SettingsWindow:
         self._capturing: KeyField | None = None
         self.row = 0
         # two columns: dictation on the left, read-aloud and voice on the right
-        outer = tk.Frame(self.win, bg=T.SHELL, padx=px(22), pady=px(10))
-        outer.pack(fill="both", expand=True)
+        view = tk.Frame(self.win, bg=T.SHELL)
+        view.pack(fill="both", expand=True, padx=px(22), pady=(px(10), 0))
+        self.canvas = tk.Canvas(view, bg=T.SHELL, bd=0, highlightthickness=0, takefocus=False)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        outer = tk.Frame(self.canvas, bg=T.SHELL)
+        self.canvas.create_window(0, 0, window=outer, anchor="nw")
         self.tabs = ttk.Notebook(outer, style="d.TNotebook")
         self.left = tk.Frame(self.tabs, bg=T.SHELL, padx=px(8), pady=px(3))
         self.preferences = tk.Frame(self.tabs, bg=T.SHELL, padx=px(8), pady=px(3))
@@ -64,19 +69,17 @@ class SettingsWindow:
         self.tabs.add(self.vocabulary, text="Vocabulary")
         self.tabs.add(self.preferences, text="Appearance")
         self.right = tk.Frame(outer, bg=T.SHELL)
-        self.foot = tk.Frame(outer, bg=T.SHELL)
+        self.foot = tk.Frame(self.win, bg=T.SHELL)
         self.tabs.grid(row=0, column=0, sticky="ns")
         self.right.grid(row=0, column=1, sticky="n", padx=(px(32), 0))
-        self.foot.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.foot.pack(side="bottom", before=view, fill="x", padx=px(22), pady=(0, px(10)))
         self.foot.columnconfigure(0, weight=1)
         for col in (self.left, self.preferences, self.right):
             col.columnconfigure(1, weight=1, minsize=px(210))
         self.body = self.left
 
         self._build()
-        self.win.update_idletasks()
-        dark_titlebar(self.win)
-        place_dialog(self.win, outer)
+        self._center(area, view, outer)
 
     # -- appearance
 
@@ -91,9 +94,10 @@ class SettingsWindow:
         # clam draws light edges around tabs and scrollbars unless told otherwise
         edges = dict(bordercolor=T.RAIL, lightcolor=T.SHELL, darkcolor=T.SHELL)
         style.configure("d.TNotebook", background=T.SHELL, borderwidth=0, **edges)
-        style.configure("d.Vertical.TScrollbar", background=T.WELL, troughcolor=T.SHELL,
-                        arrowcolor=T.INK_DIM, **edges)
-        style.map("d.Vertical.TScrollbar", background=[("active", T.RAIL), ("disabled", T.SHELL)])
+        for name in ("d.Vertical.TScrollbar", "d.Horizontal.TScrollbar"):
+            style.configure(name, background=T.WELL, troughcolor=T.SHELL,
+                            arrowcolor=T.INK_DIM, **edges)
+            style.map(name, background=[("active", T.RAIL), ("disabled", T.SHELL)])
         style.configure("d.TNotebook.Tab", background=T.WELL, foreground=T.INK, **edges,
                         padding=(self.px(12), self.px(5)), font=T.FONT_UI_SEMI)
         style.map("d.TNotebook.Tab", foreground=[("selected", T.AMBER)],
@@ -105,6 +109,95 @@ class SettingsWindow:
             darkcolor=T.RAIL, selectbackground=T.WELL, selectforeground=T.INK,
         )
         style.map("d.TCombobox", fieldbackground=[("readonly", T.WELL)])
+
+    def _scrollbars(self, view, w, h):
+        view.rowconfigure(0, weight=1)
+        view.columnconfigure(0, weight=1)
+        canvas = self.canvas
+        across = ttk.Scrollbar(view, orient="horizontal", command=canvas.xview,
+                               style="d.Horizontal.TScrollbar")
+        down = ttk.Scrollbar(view, command=canvas.yview, style="d.Vertical.TScrollbar")
+        canvas.configure(width=w, height=h, scrollregion=(0, 0, w, h),
+                         xscrollcommand=across.set, yscrollcommand=down.set)
+
+        def layout(event):
+            # Adding one bar can leave too little room for the other axis.
+            spare_x, spare_y = event.width - w, event.height - h
+            if spare_x < 0 or (spare_y < 0 and spare_x < down.winfo_reqwidth()):
+                across.grid(row=1, column=0, sticky="ew")
+            else:
+                across.grid_remove()
+            if spare_y < 0 or (spare_x < 0 and spare_y < across.winfo_reqheight()):
+                down.grid(row=0, column=1, sticky="ns")
+            else:
+                down.grid_remove()
+
+        # Measure the natural size before either bar can add to it.
+        self.win.update_idletasks()
+        view.bind("<Configure>", layout)
+        canvas.bind("<Configure>", self._show_focus)
+        self.win.bind("<MouseWheel>", self._wheel)
+        self.win.bind("<FocusIn>", self._show_focus)
+        # Tk 8.6.12 omits FocusIn when Shift+Tab returns to the parent notebook.
+        self.win.bind("<FocusOut>", self._show_focus)
+        return down.winfo_reqwidth(), across.winfo_reqheight()
+
+    def _center(self, area, view, form) -> None:
+        # Give the hidden window a position before measuring its frame on Windows.
+        self.win.geometry(f"+{area[0]}+{area[1]}")
+        self.win.update_idletasks()
+        bars = self._scrollbars(view, form.winfo_reqwidth(), form.winfo_reqheight())
+        dark_titlebar(self.win)
+        border = self.win.winfo_rootx() - self.win.winfo_x()
+        title = self.win.winfo_rooty() - self.win.winfo_y()
+        width, height = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
+        self.win.geometry(settings_geometry(area, width, height, border, title, bars))
+        self.win.minsize(self.foot.winfo_reqwidth() + 2 * self.px(22),
+                         self.foot.winfo_reqheight() + self.px(80))
+        self.win.deiconify()
+
+    def _wheel(self, event) -> str | None:
+        # The drop-down list has its own grab and consumes the wheel itself.
+        if self.win.tk.call("grab", "current", self.win):
+            return "break"
+        if isinstance(event.widget, tk.Text) and event.widget.yview() != (0, 1):
+            return
+        steps = -int(event.delta / 120) or (-1 if event.delta > 0 else 1)
+        if self.canvas.yview() != (0, 1):
+            self.canvas.yview_scroll(steps, "units")
+        elif self.canvas.xview() != (0, 1):
+            self.canvas.xview_scroll(steps, "units")
+        else:
+            return
+        return "break"
+
+    def _show_focus(self, event) -> None:
+        if self.win.tk.call("grab", "current", self.win):
+            return
+        field = self.win.focus_get()
+        if not field or field.winfo_toplevel() != self.win:
+            return
+        if event.widget not in (field, self.canvas) and field != self.tabs:
+            return
+        # A button's focus ring may be drawn by the enclosing frame.
+        if isinstance(field.master, tk.Frame) and int(field.master["highlightthickness"]):
+            field = field.master
+        # A replacement can be outside both its own list and the settings view.
+        parent = field.master
+        while parent is not None and parent != self.win:
+            if isinstance(parent, tk.Canvas):
+                x = field.winfo_rootx() - parent.winfo_rootx()
+                y = field.winfo_rooty() - parent.winfo_rooty()
+                dx = scroll_delta(x, field.winfo_width(), parent.winfo_width())
+                dy = scroll_delta(y, field.winfo_height(), parent.winfo_height())
+                _, _, width, height = parent.bbox("all")
+                if dx:
+                    parent.xview_moveto((parent.canvasx(0) + dx) / width)
+                if dy:
+                    parent.yview_moveto((parent.canvasy(0) + dy) / height)
+                if parent != self.canvas:
+                    parent.update_idletasks()
+            parent = parent.master
 
     # -- row builders
 
@@ -127,9 +220,11 @@ class SettingsWindow:
         self._label(text)
         var = tk.StringVar(value=value)
         self.vars[key] = var
-        ttk.Combobox(self.body, textvariable=var, values=values, state="readonly",
-                     style="d.TCombobox", width=24).grid(
-            row=self.row, column=1, sticky="ew", pady=self.px(2))
+        combo = ttk.Combobox(self.body, textvariable=var, values=values, state="readonly",
+                             style="d.TCombobox", width=24)
+        combo.grid(row=self.row, column=1, sticky="ew", pady=self.px(2))
+        # Scroll the form before the class binding can change a closed selection.
+        combo.bind("<MouseWheel>", self._wheel)
         self.row += 1
 
     def _entry(self, key: str, text: str, value: str, width: int = 26) -> None:
@@ -259,9 +354,9 @@ class SettingsWindow:
             row=self.row, column=0, columnspan=2, sticky="w", pady=(self.px(2), 0))
         self.row += 1
 
-        self.note = tk.Label(self.foot, text="", bg=T.SHELL, fg=T.AMBER,
+        self.note = tk.Label(self.foot, text="", width=1, bg=T.SHELL, fg=T.AMBER,
                              font=T.FONT_UI, anchor="w")
-        self.note.grid(row=0, column=0, sticky="w", pady=(self.px(6), 0))
+        self.note.grid(row=0, column=0, sticky="ew", pady=(self.px(6), 0))
 
         bar = tk.Frame(self.foot, bg=T.SHELL)
         bar.grid(row=0, column=1, sticky="e", pady=(self.px(6), 0))
