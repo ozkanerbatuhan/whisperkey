@@ -235,6 +235,11 @@ def test_chapter_comment_markers_in_code_or_without_a_closer():
     assert chapters(raw) == [("Use <!-- to open.", "Use <!-- to open."), ("Real", "Bye.")]
 
 
+def test_clean_keeps_an_escaped_pipe_at_the_end_of_a_table_row():
+    table = "Name | Note\n--- | ---\n" + r"pipe | ends with \|"
+    assert clean(table) == "Name pipe, Note ends with |."
+
+
 def test_clean_keeps_text_directly_below_a_table():
     for table in ("| a | b |\n|---|---|\n| 1 | 2 |", "a | b\n--- | ---\n1 | 2"):
         assert clean(f"{table}\nText right after.") == "a 1, b 2.\nText right after."
