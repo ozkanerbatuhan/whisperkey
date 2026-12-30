@@ -109,6 +109,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ignore a voice target with an invalid timestamp instead of interrupting dictation or using a stale session
 - Stop hands-free dictation in steady room noise (#223)
 - Say when there is nothing to read aloud (#254)
+- Keep Save in view and scroll Settings on small screens and at larger display scales (#381)
 - Leave the running config unchanged when Settings rejects a value (#253)
 - Apply the read-aloud file and speed from Settings without a restart (#252)
 - Report a missing voice model or microphone and show voice commands as off until they are switched on again (#245)
