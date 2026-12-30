@@ -219,6 +219,29 @@ def test_clean_drops_obsidian_embeds_and_comments():
     assert clean("keep `%%code%%`") == "keep"
 
 
+@pytest.mark.parametrize(("text", "spoken"), [
+    ("{{< youtube abc >}}", ""),
+    ("Text {{% note %}}Hi{{% /note %}}", "Text Hi"),
+    ("{{<note>}}**Read this**{{</note>}}.", "Read this."),
+    ("Use {{ name }} here.", "Use {{ name }} here."),
+    ("Use `{{< youtube >}}` here.", "Use {{< youtube >}} here."),
+    ("Use `{{% note %}}` here.", "Use {{% note %}} here."),
+    ("{{< unfinished %}}", "{{< unfinished %}}"),
+])
+def test_clean_skips_hugo_shortcodes_outside_code_spans(text, spoken):
+    assert clean(text) == spoken
+
+
+@pytest.mark.parametrize(("text", "spoken"), [
+    ("[TOC]", ""),
+    ("[[_TOC_]]", ""),
+    ("First.\r\n  [TOC]\t\r\n[[_TOC_]]\r\nLast.", "First.\nLast."),
+    ("See [TOC] here.", "See [TOC] here."),
+])
+def test_clean_skips_only_standalone_toc_lines(text, spoken):
+    assert clean(text) == spoken
+
+
 @pytest.mark.parametrize(("start", "end"), [("<!--", "-->"), ("%%", "%%")])
 def test_chapters_skip_comments_across_paragraphs(start, end):
     hidden = f"{start}\nNotes\n\n## Removed\n\n**Secret:** Draft.\n{end}"
