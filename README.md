@@ -466,13 +466,21 @@ To translate a recording into English, use
 Set `model` to a multilingual translation-capable Whisper model such as
 `medium` or `large-v3`. Turbo models are rejected in translation mode.
 
+For plain text, run `whisperkey --transcribe --format txt talk.wav`. This writes
+`talk.txt` beside the recording in UTF-8 and adds its path as `output` to the
+JSON line. The file contains the same text as the JSON line, including when
+you use `--raw` or `--translate`, with one final newline. If no text remains,
+the file is empty.
+
 For subtitles, run `whisperkey --transcribe --format srt talk.wav` or use
 `--format vtt`. This writes `talk.srt` or `talk.vtt` beside the recording and
 adds an `output` path to the JSON line. Cues use word timestamps before text
 cleanup, splitting at sentence endings, pauses, and length limits. Segments
-without word timestamps keep their original boundaries. An existing subtitle
-file produces an error for that recording unless you pass `--force`. The rest
-of the batch continues.
+without word timestamps keep their original boundaries.
+
+For all three formats, an existing output file produces an error for that
+recording unless you pass `--force`. Even with `--force`, two recordings in
+one batch cannot overwrite each other's output. The rest of the batch continues.
 
 To render a text or Markdown file straight to a WAV file without starting the
 tray app or opening an audio device, run:

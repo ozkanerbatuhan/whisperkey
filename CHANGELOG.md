@@ -62,10 +62,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Skip Hugo shortcode tags and standalone table of contents markers when reading aloud (#410)
 - Split read-aloud sentences and subtitle cues at Arabic question marks, Urdu full stops, and single or double danda marks (#408)
 - Keep common abbreviations and in-sentence citations together when reading aloud (#368)
 - Reject typing, editing, window and paste shortcuts in every global shortcut field in Settings (#365).
 - Warn and fall back to Ctrl when `copy_modifier` names an unknown key. An empty value still disables copy-only mode (#369).
+- Warn and disable translation when `translate_modifier` names an unknown key, matching `copy_modifier` validation. An empty value still means off (#409).
 - Read Obsidian callouts aloud by title or, when untitled, by type, skipping the fold marker (#366)
 - Skip LaTeX formulas in `\(...\)` and `\[...\]` when reading aloud (#367).
 - Keep HTML tags, line breaks, and comments inside inline code spans when reading aloud
@@ -108,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ignore a voice target with an invalid timestamp instead of interrupting dictation or using a stale session
 - Stop hands-free dictation in steady room noise (#223)
 - Say when there is nothing to read aloud (#254)
+- Keep Save in view and scroll Settings on small screens and at larger display scales (#381)
 - Leave the running config unchanged when Settings rejects a value (#253)
 - Apply the read-aloud file and speed from Settings without a restart (#252)
 - Report a missing voice model or microphone and show voice commands as off until they are switched on again (#245)

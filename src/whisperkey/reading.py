@@ -155,8 +155,10 @@ def decode_text(data: bytes) -> str:
 
 
 def _split_table_row(line: str) -> list[str]:
-    row = line.strip().removeprefix("|").removesuffix("|")
-    return [cell.strip().replace(r"\|", "|") for cell in re.split(r"(?<!\\)\|", row)]
+    cells = re.split(r"(?<!\\)\|", line.strip().removeprefix("|"))
+    if cells[-1] == "":
+        cells.pop()
+    return [cell.strip().replace(r"\|", "|") for cell in cells]
 
 
 def _read_tables(text: str) -> str:
@@ -337,30 +339,41 @@ def _clean_markup(text: str) -> str:
         lambda match: match[1].capitalize() + ":" + (f" {match[2]}" if match[2] else ""), text,
     )
     text = _read_tables(text)
+    # Remove trailing heading attributes (IDs, classes and key-value pairs).
+    text = re.sub(
+        r"^((?: {0,3}>[ \t]?)* {0,3}#{1,6}[ \t]+.*?)[ \t]+\{"
+        r"(?:#[\w-]+|\.[\w-]+|[\w-]+=[^\s{}]+)"
+        r"(?:[ \t]+(?:#[\w-]+|\.[\w-]+|[\w-]+=[^\s{}]+))*\}[ \t]*$",
+        r"\1", text, flags=re.M,
+    )
+
     # Strip closing hashes before inline markup or entities can expose literal hashes.
     # Keep the opener until list cleanup so heading text cannot become another block.
     text = re.sub(
         r"^((?: {0,3}>[ \t]?)* {0,3}#{1,6}(?=[ \t]).*?)[ \t]+#+[ \t]*$",
         r"\1", text, flags=re.M,
     )
-    # Shield HTML examples (including URLs in attributes) until after URL cleanup.
+    # Shield markup examples (including URLs in attributes) until after URL cleanup.
     # Match escaped punctuation too, so escaped backticks don't start a span.
-    html_code: dict[str, str] = {}
+    masked_code: dict[str, str] = {}
     code_mark = "\ue002"
 
-    def _mask_html_code(match: re.Match[str]) -> str:
+    def _mask_markup_code(match: re.Match[str]) -> str:
         code = match.group("code")
-        if code is None or not re.search(r"<!--|</?[A-Za-z]", code):
+        if code is None or not re.search(r"<!--|</?[A-Za-z]|\{\{[<%]", code):
             return match.group(0)
-        token = f"{code_mark}{len(html_code)}{code_mark}"
-        html_code[token] = code
+        token = f"{code_mark}{len(masked_code)}{code_mark}"
+        masked_code[token] = code
         return token
 
-    if "<" in text and "`" in text:
+    if "`" in text and ("<" in text or "{{%" in text):
         probe = text + html.unescape(text) if "&" in text else text
         while code_mark in probe:
             code_mark *= 2
-        text = _ESCAPED_OR_CODE.sub(_mask_html_code, text)
+        text = _ESCAPED_OR_CODE.sub(_mask_markup_code, text)
+    # Strip generator markers before HTML tags or wikilinks can consume part of them.
+    text = re.sub(r"^[ \t]*(?:\[TOC\]|\[\[_TOC_\]\])[ \t]*(?:\n|$)", "", text, flags=re.M)
+    text = re.sub(r"\{\{(?:<[^{}\n]*>|%[^{}\n]*%)\}\}", "", text)
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(_HTML_COMMENT, " ", text, flags=re.S)
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
@@ -400,17 +413,17 @@ def _clean_markup(text: str) -> str:
     text = re.sub(r"\[\[([^\]|]+)(\|([^\]]+))?\]\]", lambda m: m.group(3) or m.group(1), text)
     text = re.sub(r"!?\[(?!\^)([^\[\]\n]+)\]\[(?!\^)[^\[\]\n]*\]", r"\1", text)
     # Leave trailing punctuation, and a closing bracket the address did not open.
-    url_char = rf"(?:(?!{code_mark})\S)" if html_code else r"\S"
+    url_char = rf"(?:(?!{code_mark})\S)" if masked_code else r"\S"
     text = re.sub(rf"(?P<pre>[([]*)(?P<url>(?:https?|ftp|file)://{url_char}+)", _drop_url, text)
     # Require a dotted host after www. and skip both sides of email addresses.
     text = re.sub(
         rf"(?P<pre>[([]*)(?P<url>(?<![\w@.-])www\.(?![^\s/?#]*@)[\w-]+\.\w{url_char}*)",
         _drop_url, text, flags=re.I,
     )
-    if html_code:
+    if masked_code:
         text = re.sub(
             rf"{code_mark}\d+{code_mark}",
-            lambda m: html_code.get(m[0], m[0]),
+            lambda m: masked_code.get(m[0], m[0]),
             text,
         )
     # Protect backslash-escaped ASCII punctuation outside inline code spans
