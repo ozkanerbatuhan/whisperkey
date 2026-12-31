@@ -25,10 +25,11 @@ class KeyField(tk.Frame):
         self._on_cancel = on_cancel
         self.capturing = False
 
+        px = T.Pixels(parent)
         self.button = tk.Button(
             self, text=pretty(value), command=self._clicked,
             bg=T.WELL, fg=T.INK, activebackground=T.RAIL, activeforeground=T.INK,
-            font=T.FONT_UI_SEMI, relief="flat", bd=0, padx=12, pady=5,
+            font=T.FONT_UI_SEMI, relief="flat", bd=0, padx=px(12), pady=px(5),
             cursor="hand2", anchor="center", highlightthickness=1,
             highlightbackground=T.RAIL, highlightcolor=T.RAIL, width=18,
         )

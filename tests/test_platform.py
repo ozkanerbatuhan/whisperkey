@@ -27,6 +27,26 @@ assert callable(platform.overlay_style)
 """], cwd=SRC, check=True)
 
 
+def test_system_dpi_awareness_respects_an_existing_process_mode(monkeypatch):
+    from whisperkey import platform
+
+    dlls = Mock()
+    dlls.shcore.SetProcessDpiAwareness.return_value = -2147024891  # E_ACCESSDENIED
+    monkeypatch.setattr(ctypes, "windll", dlls, raising=False)
+    platform.enable_dpi_awareness()
+    dlls.shcore.SetProcessDpiAwareness.assert_called_once_with(1)
+    dlls.user32.SetProcessDPIAware.assert_not_called()
+
+
+def test_dpi_awareness_without_shcore(monkeypatch):
+    from whisperkey import platform
+
+    user32 = Mock()
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
+    platform.enable_dpi_awareness()
+    user32.SetProcessDPIAware.assert_called_once_with()
+
+
 def test_show_overlay_preserves_styles_and_does_not_activate(monkeypatch):
     from whisperkey import platform
 
