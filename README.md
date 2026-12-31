@@ -441,6 +441,7 @@ using the CPU until the app is restarted.
 ```
 whisperkey.bat                    run with a console
 whisperkey.bat --devices          list microphones
+whisperkey.bat --doctor           short setup report for a bug report
 whisperkey.bat --warmup           download and load the model
 whisperkey.bat --selftest a.wav   transcribe a file (no GUI, no microphone)
 transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
@@ -448,6 +449,14 @@ transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
 whisperkey.bat --speak notes.md --output notes.wav
                                   render text or markdown to a WAV file
 ```
+
+`python -m whisperkey --doctor` prints a short report to paste into a bug report:
+whisperkey, Python and Windows versions, the data folder, whether `config.json` was
+read without warnings, the configured Whisper model and whether it is downloaded,
+GPU availability, microphones and the selected one, and the read-aloud and
+voice-command files. It does not load or download any model, leaves out private
+settings (`initial_prompt`, `replacements`, dictated text) and shows the user folder
+as `~`. It works while whisperkey is already running in the tray.
 
 Running `whisperkey.bat` with arguments (such as `--speak notes.md --output notes.wav`
 or `--selftest a.wav`) keeps your current working directory so relative paths resolve
@@ -466,13 +475,21 @@ To translate a recording into English, use
 Set `model` to a multilingual translation-capable Whisper model such as
 `medium` or `large-v3`. Turbo models are rejected in translation mode.
 
+For plain text, run `whisperkey --transcribe --format txt talk.wav`. This writes
+`talk.txt` beside the recording in UTF-8 and adds its path as `output` to the
+JSON line. The file contains the same text as the JSON line, including when
+you use `--raw` or `--translate`, with one final newline. If no text remains,
+the file is empty.
+
 For subtitles, run `whisperkey --transcribe --format srt talk.wav` or use
 `--format vtt`. This writes `talk.srt` or `talk.vtt` beside the recording and
 adds an `output` path to the JSON line. Cues use word timestamps before text
 cleanup, splitting at sentence endings, pauses, and length limits. Segments
-without word timestamps keep their original boundaries. An existing subtitle
-file produces an error for that recording unless you pass `--force`. The rest
-of the batch continues.
+without word timestamps keep their original boundaries.
+
+For all three formats, an existing output file produces an error for that
+recording unless you pass `--force`. Even with `--force`, two recordings in
+one batch cannot overwrite each other's output. The rest of the batch continues.
 
 To render a text or Markdown file straight to a WAV file without starting the
 tray app or opening an audio device, run:

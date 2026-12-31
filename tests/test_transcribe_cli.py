@@ -234,6 +234,7 @@ def test_help_does_not_start_app(monkeypatch, capsys):
     code, out, err = _run(monkeypatch, capsys, ["--help"])
     assert code == 0
     assert "--transcribe" in out and "--language" in out
+    assert "--format" in out and "txt" in out
     assert not err
 
 
@@ -478,11 +479,53 @@ def test_raw_without_files_is_usage_error(monkeypatch, capsys):
     assert code == 2
 
 
-def test_subtitle_output_and_overwrite(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("raw", [False, True])
+def test_txt_matches_json_in_utf8(raw, tmp_path, monkeypatch, capsys):
+    audio = tmp_path / "talk.wav"
+    original = "Café jason. Thanks for watching!"
+    args = ["--transcribe", "--format", "txt", str(audio)]
+    code, out, _ = _run(monkeypatch, capsys, args + (["--raw"] if raw else []),
+                        transcript=original, replacements={"jason": "JSON"})
+    assert code == 0
+    line = json.loads(out)
+    assert line["text"] == (original if raw else "Café JSON.")
+    assert line["output"] == str(tmp_path / "talk.txt")
+    assert Path(line["output"]).read_bytes() == (line["text"] + "\n").encode("utf-8")
+
+
+def test_txt_translation_needs_no_word_times_or_segments(tmp_path, monkeypatch, capsys):
+    def translate(self, audio, language, *, word_timestamps, task):
+        assert (language, word_timestamps, task) == ("tr", False, "translate")
+        return SimpleNamespace(text="Hello.\r\n\n", language=language)
+
+    monkeypatch.setattr(engine_mod, "Engine", FakeEngine)
+    monkeypatch.setattr(FakeEngine, "transcribe", translate)
+    monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls: cls(model="tiny")))
+    monkeypatch.setattr(cli, "_load_mono", lambda path, rate: path)
+    audio = tmp_path / "talk.wav"
+    assert cli.main(["--transcribe", "--translate", "--language", "tr",
+                     "--format", "txt", str(audio)]) == 0
+    assert json.loads(capsys.readouterr().out)["text"] == "Hello."
+    assert audio.with_suffix(".txt").read_bytes() == b"Hello.\n"
+
+
+@pytest.mark.parametrize("transcript", ["", "Thanks for watching!"])
+def test_txt_without_speech_creates_empty_file(transcript, tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    code, out, _ = _run(monkeypatch, capsys, ["--transcribe", "--format", "txt", "quiet.wav"],
+                        transcript=transcript)
+    assert code == 0
+    line = json.loads(out)
+    assert line["text"] == "" and line["output"] == "quiet.txt"
+    assert Path("quiet.txt").read_bytes() == b""
+
+
+@pytest.mark.parametrize("fmt", ["srt", "txt"])
+def test_transcribe_output_and_overwrite(fmt, tmp_path, monkeypatch, capsys):
     audio = tmp_path / "talk.en.wav"
     audio.touch()
-    output = audio.with_suffix(".srt")
-    args = ["--transcribe", "--format", "srt", str(audio)]
+    output = audio.with_suffix("." + fmt)
+    args = ["--transcribe", "--format", fmt, str(audio)]
     output.write_text("original", encoding="utf-8")
     code, out, _ = _run(monkeypatch, capsys, args)
     assert code == 1 and "--force" in json.loads(out)["error"]
@@ -492,7 +535,20 @@ def test_subtitle_output_and_overwrite(tmp_path, monkeypatch, capsys):
     assert code == 0
     assert json.loads(out) == {"file": str(audio), "text": f"said {audio}",
                                "language": "en", "output": str(output)}
-    assert output.read_text(encoding="utf-8") == "1\n00:00:00,250 --> 00:00:01,000\nHello\n\n"
+    expected = f"said {audio}\n" if fmt == "txt" else "1\n00:00:00,250 --> 00:00:01,000\nHello\n\n"
+    assert output.read_bytes() == expected.encode("utf-8")
+
+
+def test_txt_force_keeps_first_output_for_same_stem(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    code, out, _ = _run(monkeypatch, capsys, [
+        "--transcribe", "--format", "txt", "--force", "talk.wav", "talk.mp3", "later.wav",
+    ])
+    first, collision, later = map(json.loads, out.splitlines())
+    assert code == 0 and first["output"] == "talk.txt"
+    assert "already written in this run" in collision["error"]
+    assert Path("talk.txt").read_bytes() == b"said talk.wav\n"
+    assert later["output"] == "later.txt"
 
 
 def test_force_does_not_replace_subtitles_written_earlier_in_the_batch(
@@ -576,7 +632,7 @@ def test_subtitle_cleanup_across_segments(fmt, raw, tmp_path, monkeypatch, capsy
         assert "Thanks" not in cues
 
 
-@pytest.mark.parametrize("fmt", [None, "srt", "vtt"])
+@pytest.mark.parametrize("fmt", [None, "txt", "srt", "vtt"])
 def test_subtitle_mode_requests_word_timestamps_and_uses_them(
     fmt, tmp_path, monkeypatch, capsys
 ):
@@ -599,9 +655,9 @@ def test_subtitle_mode_requests_word_timestamps_and_uses_them(
     code, out, _ = _run(monkeypatch, capsys, args)
 
     assert code == 0
-    assert seen == [fmt is not None]
+    assert seen == [fmt in ("srt", "vtt")]
     assert json.loads(out)["text"] == "First. Second."
-    if fmt:
+    if fmt in ("srt", "vtt"):
         subtitles = source.with_suffix(f".{fmt}").read_text(encoding="utf-8")
         sep = "," if fmt == "srt" else "."
         assert subtitles.count("-->") == 2

@@ -59,6 +59,17 @@ def test_read_aloud_splits_at_single_and_double_danda():
     assert sentences("यह एक है। यह दो है॥अंत") == ["यह एक है।", "यह दो है॥", "अंत"]
 
 
+@pytest.mark.parametrize("first, second", [
+    ("كيف حالك؟", "أنا بخير."),
+    ("یہ ایک جملہ ہے۔", "یہ دوسرا ہے۔"),
+    ("यह वाक्य है।", "यह दूसरा है।"),
+    ("“यह वाक्य है॥”", "यह दूसरा है।"),
+    ("How are you?", "I am fine."),
+])
+def test_read_aloud_preserves_sentence_endings(first, second):
+    assert sentences(f"{first} {second}") == [first, second]
+
+
 def test_mixed_scripts_keep_ascii_word_boundaries():
     assert sentences("開始。Dr. Lee?Yes!Go. Next.") == ["開始。", "Dr. Lee?Yes!Go.", "Next."]
 
@@ -219,6 +230,29 @@ def test_clean_drops_obsidian_embeds_and_comments():
     assert clean("keep `%%code%%`") == "keep"
 
 
+@pytest.mark.parametrize(("text", "spoken"), [
+    ("{{< youtube abc >}}", ""),
+    ("Text {{% note %}}Hi{{% /note %}}", "Text Hi"),
+    ("{{<note>}}**Read this**{{</note>}}.", "Read this."),
+    ("Use {{ name }} here.", "Use {{ name }} here."),
+    ("Use `{{< youtube >}}` here.", "Use {{< youtube >}} here."),
+    ("Use `{{% note %}}` here.", "Use {{% note %}} here."),
+    ("{{< unfinished %}}", "{{< unfinished %}}"),
+])
+def test_clean_skips_hugo_shortcodes_outside_code_spans(text, spoken):
+    assert clean(text) == spoken
+
+
+@pytest.mark.parametrize(("text", "spoken"), [
+    ("[TOC]", ""),
+    ("[[_TOC_]]", ""),
+    ("First.\r\n  [TOC]\t\r\n[[_TOC_]]\r\nLast.", "First.\nLast."),
+    ("See [TOC] here.", "See [TOC] here."),
+])
+def test_clean_skips_only_standalone_toc_lines(text, spoken):
+    assert clean(text) == spoken
+
+
 @pytest.mark.parametrize(("start", "end"), [("<!--", "-->"), ("%%", "%%")])
 def test_chapters_skip_comments_across_paragraphs(start, end):
     hidden = f"{start}\nNotes\n\n## Removed\n\n**Secret:** Draft.\n{end}"
@@ -233,6 +267,11 @@ def test_chapter_comment_markers_in_code_or_without_a_closer():
     ]
     raw = "Use `<!--` to open.\n\n## Real\n\n<!--\nNotes\n\n## Removed\n-->\n\nBye."
     assert chapters(raw) == [("Use <!-- to open.", "Use <!-- to open."), ("Real", "Bye.")]
+
+
+def test_clean_keeps_an_escaped_pipe_at_the_end_of_a_table_row():
+    table = "Name | Note\n--- | ---\n" + r"pipe | ends with \|"
+    assert clean(table) == "Name pipe, Note ends with |."
 
 
 def test_clean_keeps_text_directly_below_a_table():
@@ -398,11 +437,45 @@ def test_reference_definitions_do_not_become_chapters():
     assert chapters(raw) == [("See the manual.", "See the manual.")]
 
 
+def test_reading_wrapped_paragraphs_follows_the_sentences():
+    raw = (
+        "The meeting was moved to Friday because\r\n"
+        "the room is not free on Thursday. Please\r\n"
+        "tell the others."
+    )
+    expected = [
+        "The meeting was moved to Friday because the room is not free on Thursday.",
+        "Please tell the others.",
+    ]
+    assert sentences(clean(raw)) == expected
+    assert [s for _, body in chapters(raw) for s in sentences(body)] == expected
+
+
+@pytest.mark.parametrize(("raw", "spoken"), [
+    ("- a wrapped\n  item\n- next\n- last", "a wrapped item\nnext\nlast"),
+    ("1. first\n   item\n   - nested\n2. last", "first item\nnested\nlast"),
+    ("> an example\n> with a wrap\noutside", "an example with a wrap\noutside"),
+    ("## Heading\nfirst\nparagraph\n\nnext", "Heading\nfirst paragraph\n\nnext"),
+    ("Intro\nHeading\n===\nfirst\nparagraph", "Intro\nHeading\nfirst paragraph"),
+    ("First\nparagraph\n[TOC]\nNext\nparagraph", "First paragraph\nNext paragraph"),
+    ("First\nparagraph\n[[_TOC_]]\nNext\nparagraph", "First paragraph\nNext paragraph"),
+    ("今天天气\n很好。", "今天天气很好。"),
+    ("你好，\n世界。", "你好，世界。"),
+    ("明日は\n晴れです。", "明日は晴れです。"),
+])
+def test_clean_joins_only_soft_breaks(raw, spoken):
+    assert clean(raw) == spoken
+
+
+def test_wrapped_text_keeps_explicit_breaks():
+    assert sentences(clean("one  \ntwo\\\nthree<br>four")) == ["one", "two", "three", "four"]
+
+
 def test_clean_drops_indented_code_blocks():
     assert clean("text\n\n    x = 1\n    y = 2\n\nafter") == "text\n\nafter"
     assert clean("\tx = 1\n\nafter") == "after"
     # A list continuation is indented but not preceded by a blank line.
-    assert clean("- item\n    more text") == "item\n more text"
+    assert clean("- item\n    more text") == "item more text"
 
 
 def test_clean_keeps_list_continuations_and_nested_lists_after_blank_lines():
@@ -1330,3 +1403,23 @@ def test_toml_front_matter_edge_cases_keep_text():
     assert "title:" in clean("---\ntitle: x\n+++\n\nAfter.")
     assert chapters('+++\ntitle = "x"\n---\na = "y"\n+++\n\n# Body\n\nHello.') == [("Body", "Hello.")]
     assert 'title = "x"' in clean('---\ntitle: a\n---\n+++\ntitle = "x"\n+++\n\nAfter.')
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("## Install {#install}", "Install"),
+        ("## Install {#install .wide}", "Install"),
+        ("## Install {#install .wide role=tab}", "Install"),
+        ("## Install ## {#install}", "Install"),
+        ("## The {name} field", "The {name} field"),
+        ("## Use {x}", "Use {x}"),
+    ],
+)
+def test_clean_heading_attributes(raw, expected):
+    assert reading.clean(raw) == expected
+
+
+def test_chapters_heading_attributes():
+    assert reading.chapters("## Install {#install}\n\nRun setup.") == [
+        ("Install", "Run setup.")
+    ]

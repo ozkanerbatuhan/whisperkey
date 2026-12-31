@@ -450,6 +450,24 @@ def test_valid_copy_modifier_is_preserved(config_cls, tmp_path, capsys, modifier
     assert "copy_modifier" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("modifier", ["strg", "shfit", "ctrl+shfit", "ctrl, shift"])
+def test_unknown_translate_modifier_warns_and_stays_off(config_cls, tmp_path, capsys, modifier):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"translate_modifier": modifier, "beam_size": 3}), encoding="utf-8")
+
+    assert config_cls.load() == config_cls(translate_modifier="", beam_size=3)
+    assert f"[warning] translate_modifier is invalid ({modifier!r}); using default" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("modifier", ["", "shift", "control", "left ctrl", "ctrl+shift"])
+def test_valid_translate_modifier_is_preserved(config_cls, tmp_path, capsys, modifier):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"translate_modifier": modifier}), encoding="utf-8")
+
+    assert config_cls.load().translate_modifier == modifier
+    assert "translate_modifier" not in capsys.readouterr().out
+
+
 def test_discover_only_paired_piper_voices(config_module, tmp_path):
     assert config_module.list_voices(tmp_path) == []
     voices = tmp_path / "voices"

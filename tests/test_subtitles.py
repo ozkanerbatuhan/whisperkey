@@ -77,6 +77,23 @@ def test_word_cues_preserve_other_boundaries(left, right):
     assert build_cues([(0, 2, left + right)], [words], 2) == words
 
 
+@pytest.mark.parametrize("first, second", [
+    ("كيف حالك؟", "أنا بخير."),
+    ("یہ ایک جملہ ہے۔", "یہ دوسرا ہے۔"),
+    ("यह वाक्य है।", "यह दूसरा है।"),
+    ("“यह वाक्य है॥”", "यह दूसरा है।"),
+    ("How are you?", "I am fine."),
+])
+def test_word_cues_preserve_sentence_endings(first, second):
+    text = f"{first} {second}"
+    words = [(i / 4, (i + 1) / 4, " " + word) for i, word in enumerate(text.split())]
+    split = len(first.split()) / 4
+    end = words[-1][1]
+    assert build_cues([(0, end, " " + text)], [words], end) == [
+        (0, split, " " + first), (split, end, " " + second),
+    ]
+
+
 def test_word_cues_split_real_sentences_and_keep_a_final_abbreviation():
     words = [(0, 1, "Done."), (1, 2, " At"), (2, 3, " 5"), (3, 4, " p.m.")]
     assert build_cues([(0, 4, "Done. At 5 p.m.")], [words], 4) == [

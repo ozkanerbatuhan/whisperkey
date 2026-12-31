@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `--doctor`, a short setup report for bug reports that does not load or download models or print private settings (#412)
 - Add `pauses.py`, which cuts a long recording into parts at pauses; dictation does not use it yet (#196)
 - Add optional local Kokoro ONNX (`kokoro-onnx`) read-aloud and `--speak` WAV export engine, selected at startup via `tts_engine` (#111)
 - Add a Scoop manifest (`scoop/whisperkey.json`) that installs the released Windows wheel into a private Python 3.12 virtual environment with `whisperkey` and `whisperkey-silent` shims (#110)
@@ -62,10 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Skip Hugo shortcode tags and standalone table of contents markers when reading aloud (#410)
+- Split read-aloud sentences and subtitle cues at Arabic question marks, Urdu full stops, and single or double danda marks (#408)
+- Read wrapped paragraphs, list items and quotes without pausing at soft line breaks (#404)
 - Warn when the microphone stops during dictation and transcribe the audio captured so far (#378)
 - Keep common abbreviations and in-sentence citations together when reading aloud (#368)
 - Reject typing, editing, window and paste shortcuts in every global shortcut field in Settings (#365).
 - Warn and fall back to Ctrl when `copy_modifier` names an unknown key. An empty value still disables copy-only mode (#369).
+- Warn and disable translation when `translate_modifier` names an unknown key, matching `copy_modifier` validation. An empty value still means off (#409).
 - Read Obsidian callouts aloud by title or, when untitled, by type, skipping the fold marker (#366)
 - Skip LaTeX formulas in `\(...\)` and `\[...\]` when reading aloud (#367).
 - Keep HTML tags, line breaks, and comments inside inline code spans when reading aloud
@@ -108,6 +113,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ignore a voice target with an invalid timestamp instead of interrupting dictation or using a stale session
 - Stop hands-free dictation in steady room noise (#223)
 - Say when there is nothing to read aloud (#254)
+- Keep Save in view and scroll Settings on small screens and at larger display scales (#381)
 - Leave the running config unchanged when Settings rejects a value (#253)
 - Apply the read-aloud file and speed from Settings without a restart (#252)
 - Report a missing voice model or microphone and show voice commands as off until they are switched on again (#245)
@@ -117,6 +123,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Skip multi-paragraph HTML and Obsidian comments before splitting read-aloud chapters (#314)
 - Report stream errors when resuming or replaying read-aloud text instead of getting stuck (#250)
 - Refresh the recognizer when voice phrases change while idle (#244)
+- Reopen a stalled voice-command microphone and report a persistent failure (#379)
 - Keep dictation tails unless a spoken command stopped recording (#243)
 - Show the configured silence and the real dictation target in the voice commands dialog (#246)
 - Check the language code of `--transcribe` before loading the model, and accept uppercase codes (#251)
