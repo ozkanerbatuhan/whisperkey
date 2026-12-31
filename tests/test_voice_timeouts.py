@@ -4,7 +4,7 @@ import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -239,6 +239,110 @@ def test_short_loud_frame_still_extends_silence_after_speech(dictation):
 def drain_shortcuts(app):
     app._shortcuts.put(None)
     app._shortcut_worker()
+
+
+@pytest.fixture
+def mic(dictation):
+    app, clock, audio = dictation
+    # Run the real UI queue and worker, with no Tk, audio device or clipboard.
+    del app._show
+    app.ui_q = queue.Queue()
+    app.root, app.tray, app.panel = Mock(), Mock(), Mock()
+    app.overlay = Mock(reading=False)
+    app.recorder.configure_mock(using_default=False, receiving=False, last_block_at=0.0, level=0.0)
+    app._failed_job = None
+    app._paste = Mock(return_value=True)
+    app._deliver_to_session = Mock(return_value=(True, "typed"))
+    return app, clock, audio
+
+
+@pytest.mark.parametrize("voice", [False, True])
+def test_mic_stops_and_partial_audio_is_delivered_once(mic, voice):
+    app, clock, audio = mic
+    del audio[1600:]  # shorter than min_duration, but not an accidental tap
+    if voice:
+        assert app._on_voice("dictate", "listen")
+    else:
+        app.listener = None
+        app._press(clock.now, False)
+    clock.now += 3
+    app.recorder.receiving = True
+    app.recorder.last_block_at = clock.now
+    app.recorder.level = 0.8
+    app._pump()
+    app.overlay.set_level.assert_called_with(0.8)
+
+    app.recorder.receiving = False
+    clock.now += 1.5
+    app._pump()
+    assert not app.machine.recording and not app.recorder.active
+    assert not app._voice_dictation
+    if voice:
+        assert app.listener.state == "idle"
+    app.recorder.cancel.assert_not_called()
+    app.recorder.stop.assert_called_once_with()
+    app._beep.assert_has_calls([call("start"), call("fail")])
+
+    # Even an immediate result must not replace the warning before it is painted.
+    app._engine_state("loading", "warming up")
+    app.engine.transcribe.return_value = SimpleNamespace(
+        text="captured words", language="en", audio_sec=0.1, elapsed=0.01)
+    app.jobs.put((None, False, False, False, False))
+    app._worker()
+    app._pump()
+    app._pump()
+    app.engine.transcribe.assert_called_once_with(audio)
+    if voice:
+        app._deliver_to_session.assert_called_once_with("captured words", False)
+        app._paste.assert_not_called()
+    else:
+        app._paste.assert_called_once_with("captured words", app.cfg.paste_keys,
+                                           app.cfg.restore_clipboard)
+    assert app._beep.call_args_list == [call("start"), call("fail")]
+    app.overlay.show.assert_called_with("mic stopped - ending missing", T.FAIL, 2500, False)
+
+
+def test_mic_never_starts_and_held_key_waits_for_release(mic):
+    app, clock, audio = mic
+    audio.clear()
+    app.cfg.overlay = False
+    app._on_down()
+    drain_shortcuts(app)
+    clock.now += 1.5
+    app._pump()
+    app._pump()
+    app.tray.set_tooltip.assert_called_with("mic stopped - no audio")
+    app.overlay.show.assert_not_called()
+    app._on_down()  # auto-repeat
+    app._on_up()
+    drain_shortcuts(app)
+    app.recorder.start.assert_called_once_with()
+    app.recorder.stop.assert_called_once_with()
+    assert not app.machine.recording and app.jobs.empty()
+    assert app._beep.call_args_list == [call("start"), call("fail")]
+    app._on_down()
+    drain_shortcuts(app)
+    assert app.recorder.active
+
+
+def test_late_first_block_and_short_gap_recover(mic):
+    app, clock, audio = mic
+    app._press(clock.now, False)
+    clock.now += 1.4  # after the fake device spent ten seconds opening
+    app._pump()
+    assert app.recorder.active
+    for _ in range(2):
+        app.recorder.receiving = True
+        app.recorder.last_block_at = clock.now
+        app._pump()
+        clock.now += 1.4
+        app.recorder.receiving = False
+        app._pump()
+        assert app.recorder.active
+    app.recorder.receiving = True
+    app._release(clock.now)
+    assert app._beep.call_args_list == [call("start"), call("stop")]
+    assert app.jobs.get_nowait() == (audio, False, False, False, False)
 
 
 def test_tap_keeps_key_timing_despite_slow_mic_start(dictation):

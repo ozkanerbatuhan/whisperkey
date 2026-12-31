@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from functools import partial
 
 import numpy as np
 import sounddevice as sd
@@ -42,6 +43,14 @@ def resolve_device(name: str):
     return None
 
 
+def _close_stream(stream) -> None:
+    try:
+        streams.close(stream)
+    except Exception as exc:
+        # A disconnected device can fail on stop or close. Keep the captured frames.
+        print(f"[warning] could not close microphone: {exc}")
+
+
 class Recorder:
     """Collects audio block by block. `level` feeds the overlay meter."""
 
@@ -54,7 +63,8 @@ class Recorder:
         self._level = 0.0
         self._lock = threading.Lock()
         self._active = False
-        self._last_block = 0.0
+        self._generation = 0
+        self.last_block_at = 0.0
         self.started_at = 0.0
 
     @property
@@ -65,30 +75,34 @@ class Recorder:
     def receiving(self) -> bool:
         """True while audio blocks keep arriving. A cancelled recording or a lost
         microphone stops the blocks, so this turns false within a second."""
-        return self._active and time.monotonic() - self._last_block < 1.0
+        return self._active and time.monotonic() - self.last_block_at < 1.0
 
     @property
     def level(self) -> float:
         """Current level, roughly normalized to 0..1."""
-        return self._level
+        return self._level if self.receiving else 0.0
 
-    def _callback(self, indata, frames, time_info, status) -> None:
+    def _callback(self, generation, indata, frames, time_info, status) -> None:
         # an xrun status is not worth aborting the recording over; the audio
         # is copied either way
         block = indata.copy()
-        self._last_block = time.monotonic()
-        with self._lock:
-            self._frames.append(block)
         rms = float(np.sqrt(np.mean(np.square(block))))
         # log scale: speech typically lands in the 0.01-0.3 RMS range
-        self._level = min(1.0, max(0.0, (np.log10(rms + 1e-6) + 2.6) / 2.0))
+        level = min(1.0, max(0.0, (np.log10(rms + 1e-6) + 2.6) / 2.0))
+        with self._lock:
+            # A stream closing in the background may still call back after a restart.
+            if generation != self._generation:
+                return
+            self._frames.append(block)
+            self.last_block_at = time.monotonic()
+            self._level = level
 
     def start(self, *, allow_refresh: bool = True) -> None:
         if self._active:
             return
         with self._lock:
             self._frames = []
-        self._last_block = 0.0
+        self.last_block_at = 0.0
         try:
             self._stream, self.using_default = streams.record(
                 sd, resolve_device, self.device,
@@ -96,7 +110,7 @@ class Recorder:
                 samplerate=self.samplerate,
                 channels=1,
                 dtype="float32",
-                callback=self._callback,
+                callback=partial(self._callback, self._generation),
             )
             if self.using_default:
                 print(f"[warning] microphone '{self.device}' not found; using the default")
@@ -107,13 +121,18 @@ class Recorder:
         self._active = True
 
     def _close(self) -> None:
+        receiving = self.receiving
         self._active = False
-        self._level = 0.0
-        if self._stream is not None:
-            try:
-                streams.close(self._stream)
-            finally:
-                self._stream = None
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            if receiving:
+                _close_stream(stream)
+            else:
+                # A vanished device can hang in PortAudio. Don't wait to submit the audio.
+                threading.Thread(target=_close_stream, args=(stream,), daemon=True).start()
+        with self._lock:
+            self._generation += 1
+            self._level = 0.0
 
     def stop(self) -> np.ndarray | None:
         """End the recording and return what was captured."""
