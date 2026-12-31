@@ -120,6 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Skip multi-paragraph HTML and Obsidian comments before splitting read-aloud chapters (#314)
 - Report stream errors when resuming or replaying read-aloud text instead of getting stuck (#250)
 - Refresh the recognizer when voice phrases change while idle (#244)
+- Reopen a stalled voice-command microphone and report a persistent failure (#379)
 - Keep dictation tails unless a spoken command stopped recording (#243)
 - Show the configured silence and the real dictation target in the voice commands dialog (#246)
 - Check the language code of `--transcribe` before loading the model, and accept uppercase codes (#251)

@@ -43,6 +43,8 @@ CAPTURE_GRACE = 1.5                 # s to start talking after a bare name
 CAPTURE_PAUSE = 0.8                 # s of quiet that ends the command sentence
 CAPTURE_MAX = 5.0                   # s, longest command sentence
 VERIFICATION_MAX_AGE = 3.0          # s, maximum wait before verifying a completed capture
+STREAM_STALL_TIMEOUT = 5.0          # s without mic callbacks before restarting the stream
+STREAM_RESTART_BACKOFF = (0.5, 1.0, 2.0)  # s, bounded increasing restart delays
 
 
 class Listener:
@@ -90,6 +92,7 @@ class Listener:
         self._running = False
         self._generation = 0
         self._lifecycle_lock = threading.Lock()
+        self._stop_event = threading.Event()
         self._recent: deque = deque(maxlen=6)   # (time, free final text)
         self._peak_rms = 0.0
         self._level_at = 0.0
@@ -126,12 +129,14 @@ class Listener:
             self._generation += 1
             gen = self._generation
             self._running = True
+            self._stop_event = threading.Event()
         threading.Thread(target=self._run, args=(gen,), daemon=True).start()
 
     def stop(self) -> None:
         with self._lifecycle_lock:
             self._generation += 1
             self._running = False
+            self._stop_event.set()
         try:
             self._mic.put_nowait(None)
         except queue.Full:
@@ -152,6 +157,7 @@ class Listener:
                 return
             self._generation += 1
             self._running = False
+            self._stop_event.set()
         try:
             self._mic.put_nowait(None)
         except queue.Full:
@@ -160,11 +166,16 @@ class Listener:
         self.on_command("voice_error", message)
 
     def _run(self, gen: int | None = None) -> None:
-        if gen is None:
-            gen = self._generation
+        with self._lifecycle_lock:
+            if gen is None:
+                gen = self._generation
+            if not self._running or self._generation != gen:
+                return
+            stop_event = self._stop_event
 
         def still_running() -> bool:
-            return self._running and self._generation == gen
+            with self._lifecycle_lock:
+                return self._running and self._generation == gen
 
         try:
             from livekit import rtc
@@ -190,8 +201,9 @@ class Listener:
         apm = rtc.AudioProcessingModule(echo_cancellation=True, high_pass_filter=True,
                                         noise_suppression=True, auto_gain_control=True)
         owner = object()
-        try:
-            stream = streams.start_pausable(
+
+        def open_stream():
+            return streams.start_pausable(
                 owner,
                 sd.InputStream,
                 is_running=still_running,
@@ -203,6 +215,9 @@ class Listener:
                 device=self.device,
                 callback=self._callback,
             )
+
+        try:
+            stream = open_stream()
         except Exception as exc:
             self._fail("microphone did not open", exc, gen=gen)
             return
@@ -212,13 +227,41 @@ class Listener:
 
         try:
             batch: list[bytes] = []
+            last_block = time.monotonic()
+            attempts = 0
             while still_running():
                 try:
                     item = self._mic.get(timeout=0.5)
                 except queue.Empty:
+                    if time.monotonic() - last_block < STREAM_STALL_TIMEOUT:
+                        continue
+                    # A clock jump on resume is one stall, not a series of failures.
+                    streams.close_pausable(owner)
+                    error = TimeoutError("no microphone audio")
+                    while attempts < len(STREAM_RESTART_BACKOFF):
+                        delay = STREAM_RESTART_BACKOFF[attempts]
+                        attempts += 1
+                        if stop_event.wait(delay) or not still_running():
+                            return
+                        try:
+                            if open_stream() is None:
+                                return
+                        except Exception as exc:
+                            error = exc
+                            continue
+                        batch.clear()
+                        last_block = time.monotonic()
+                        break
+                    else:
+                        self._fail("microphone stream stalled", error, gen=gen)
+                        return
                     continue
                 if item is None:
                     continue
+                # A successful open isn't enough. Even a silent block is proof
+                # that the device has started delivering data again.
+                last_block = time.monotonic()
+                attempts = 0
                 captured_at, mic = item
                 if len(mic) != FRAME:
                     continue
