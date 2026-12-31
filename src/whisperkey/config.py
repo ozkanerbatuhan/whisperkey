@@ -388,7 +388,7 @@ class Config:
                         continue
                 if key == "paste_keys" and not _valid_paste_keys(value, "paste_keys", "using default"):
                     continue
-                if key == "copy_modifier" and value.strip():
+                if key in ("copy_modifier", "translate_modifier") and value.strip():
                     from .platform.keyboard import parse_hotkey
 
                     try:
@@ -397,7 +397,7 @@ class Config:
                         steps = ()
                     # "ctrl+shift" can be held; a sequence such as "a, b" cannot.
                     if len(steps) != 1:
-                        print(f"[warning] copy_modifier is invalid ({value!r}); using default")
+                        print(f"[warning] {key} is invalid ({value!r}); using default")
                         continue
                 if key == "language" and value not in LANGUAGES:
                     print(f"[warning] language is invalid ({value!r}); using default")
