@@ -329,7 +329,7 @@ def clean(text: str) -> str:
 
 def _clean_markup(text: str) -> str:
     """`clean()` for text whose code blocks are already gone."""
-    text = _drop_setext_underlines(text)
+    text = _drop_setext_underlines(_join_wrapped_lines(text))
     # A tag can close with ">" on its own line. Join it, or it looks like a quote.
     text = re.sub(r"(</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?)\n[ \t]*>", r"\1>", text)
     # Expose quoted table rows before table detection, while alert markers are literal.
@@ -372,7 +372,7 @@ def _clean_markup(text: str) -> str:
             code_mark *= 2
         text = _ESCAPED_OR_CODE.sub(_mask_markup_code, text)
     # Strip generator markers before HTML tags or wikilinks can consume part of them.
-    text = re.sub(r"^[ \t]*(?:\[TOC\]|\[\[_TOC_\]\])[ \t]*(?:\n|$)", "", text, flags=re.M)
+    text = _TOC_LINE.sub("", text)
     text = re.sub(r"\{\{(?:<[^{}\n]*>|%[^{}\n]*%)\}\}", "", text)
     # Before the arrow rule, which would turn the closing "-->" into ", ".
     text = re.sub(_HTML_COMMENT, " ", text, flags=re.S)
@@ -630,6 +630,44 @@ def sentences(text: str) -> list[str]:
 
 # A setext underline: a line of only "=" or only "-" right below the heading text.
 _SETEXT_UNDERLINE = re.compile(r"^[ \t]*(?:=+|-+)[ \t]*$")
+_TOC_LINE = re.compile(r"^[ \t]*(?:\[TOC\]|\[\[_TOC_\]\])[ \t]*(?:\n|$)", re.M)
+_CJK = re.compile(r"[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff01-\uff60]")
+
+
+def _join_wrapped_lines(text: str) -> str:
+    """Unwrap prose while the quote, list and heading markers are still visible."""
+    lines = text.splitlines()
+    parts = []
+    previous = quote = ""
+    for i, line in enumerate(lines):
+        prefix = _QUOTE_PREFIX.match(line)
+        marker = prefix.group().rstrip() if prefix else ""
+        content = line[len(marker):].strip()
+        # Preserve block boundaries and leave tables and math for their own parsers.
+        prose = (
+            re.search(r"[^\W_]", content) and "|" not in content and "$" not in content
+            and not content.startswith(("#", ":", "[!", "&gt;"))
+            and not _TOC_LINE.fullmatch(content)
+            and not re.match(r"\[[^\]]+\]:", content)
+            and not (i + 1 < len(lines) and _SETEXT_UNDERLINE.match(lines[i + 1]))
+        )
+        if (
+            previous and prose and marker == quote
+            and not _LIST_ITEM.match(content)
+            and (content[0].isalnum() or content[0] in _OPENERS)
+            and not (re.match(_YAML_KEY, previous) and re.match(_YAML_KEY, content))
+        ):
+            parts[-1] = parts[-1].rstrip()
+            if not (_CJK.match(previous[-1]) and _CJK.match(content)):
+                parts.append(" ")
+            parts.append(line[len(marker):].lstrip())
+        else:
+            if parts:
+                parts.append("\n")
+            parts.append(line)
+        previous = content if prose and not line.endswith(("  ", "\\", ">")) else ""
+        quote = marker
+    return "".join(parts)
 
 
 def _drop_setext_underlines(text: str) -> str:
