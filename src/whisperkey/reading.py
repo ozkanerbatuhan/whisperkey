@@ -95,6 +95,9 @@ def _drop_indented_code(text: str) -> str:
             while i < len(lines) and (
                 not lines[i].strip() or _indent_width(lines[i]) >= code_threshold
             ):
+                # Keep a standalone closing tag for a block started before the blank line.
+                if _RAW_HTML_CLOSE.fullmatch(lines[i].strip()):
+                    kept.extend((lines[i].strip(), ""))
                 i += 1
             continue
 
@@ -283,6 +286,44 @@ _COMMENT_OR_CODE = re.compile(
 )
 
 
+_RAW_HTML_CLOSE = re.compile(r"</(?P<close>script|style)\s*>", re.I)
+_HTML_BLOCK_TOKEN = re.compile(
+    rf"{_ESCAPED_OR_CODE.pattern}|{_HTML_COMMENT}|{_OBSIDIAN_COMMENT}|"
+    r"""<(?P<open>script|style)(?:\s(?:[^"'<>]|"[^"]*"|'[^']*')*)?>|"""
+    rf"{_RAW_HTML_CLOSE.pattern}",
+    re.I | re.S,
+)
+
+
+def _drop_scripts_and_styles(text: str) -> str:
+    """Removes complete script and style blocks before splitting paragraphs."""
+    if "</" not in text:
+        return text
+    # Track both tags so an unclosed one cannot hide the rest of the document.
+    starts: dict[str, int] = {}
+    spans: list[tuple[int, int]] = []
+    for match in _HTML_BLOCK_TOKEN.finditer(text):
+        if opening := match["open"]:
+            starts.setdefault(opening.lower(), match.start())
+        elif closing := match["close"]:
+            pos = starts.pop(closing.lower(), None)
+            if pos is None:
+                continue
+            # A script can contain a complete style block in a string.
+            while spans and spans[-1][0] > pos:
+                spans.pop()
+            spans.append((pos, match.end()))
+            starts = {tag: offset for tag, offset in starts.items() if offset < pos}
+
+    kept = []
+    start = 0
+    for left, right in spans:
+        kept.append(text[start:left])
+        start = right
+    kept.append(text[start:])
+    return " ".join(kept)
+
+
 def _drop_comments(text: str) -> str:
     """Drop complete HTML and Obsidian comments outside inline code spans."""
     if "<!--" not in text and "%%" not in text:
@@ -324,7 +365,8 @@ def _drop_backslash_math(text: str) -> str:
 
 def clean(text: str) -> str:
     """Markdown → plain speech: drop code, links and markup; read short tables."""
-    return _clean_markup(_drop_indented_code(_without_fences(_drop_front_matter(text))))
+    text = _without_fences(_drop_front_matter(text))
+    return _clean_markup(_drop_scripts_and_styles(_drop_indented_code(text)))
 
 
 _INLINE_FOOTNOTE = re.compile(r"(?<!\\)\^\[(?:[^\[\]\n]|\[[^\[\]\n]*\](?:\([^()\n]*\))?)*\]")
@@ -720,6 +762,7 @@ def chapters(raw: str) -> list[tuple[str, str]]:
     raw = _drop_front_matter(raw)
     raw = _without_fences(raw)
     raw = _drop_indented_code(raw)
+    raw = _drop_scripts_and_styles(raw)
     raw = _drop_comments(raw)
     out: list[list[str]] = []          # [title, body]
     marked = False

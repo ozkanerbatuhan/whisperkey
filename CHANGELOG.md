@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Skip complete HTML script and style blocks when reading aloud, including blocks spanning paragraphs (#405)
 - Skip Hugo shortcode tags and standalone table of contents markers when reading aloud (#410)
 - Split read-aloud sentences and subtitle cues at Arabic question marks, Urdu full stops, and single or double danda marks (#408)
 - Read wrapped paragraphs, list items and quotes without pausing at soft line breaks (#404)
