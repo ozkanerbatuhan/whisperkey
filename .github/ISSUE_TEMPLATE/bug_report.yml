@@ -30,6 +30,14 @@ body:
       label: GPU and model
       placeholder: RTX 3060 / CPU only, large-v3-turbo
   - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `python -m whisperkey --doctor`
+      description: Paste the short setup report (or `whisperkey.bat --doctor`); it contains no private settings.
+      render: text
+    validations:
+      required: false
+  - type: textarea
     id: console
     attributes:
       label: Console output

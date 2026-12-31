@@ -2,6 +2,7 @@
 
   python -m whisperkey              run normally
   python -m whisperkey --devices    list microphones
+  python -m whisperkey --doctor     print a short setup report for bug reports
   python -m whisperkey --selftest X transcribe a file (no GUI, no microphone)
   python -m whisperkey --warmup     download/load the model and exit
   python -m whisperkey --transcribe [--raw] [--language xx] [--translate] [--format srt|vtt|txt] [--force] A.wav B.wav ...
@@ -44,6 +45,12 @@ def _devices() -> int:
     for idx, name, channels in list_devices():
         print(f"  [{idx}] {name}  ({channels} channels)")
     return 0
+
+
+def _doctor() -> int:
+    from .doctor import report
+
+    return report()
 
 
 def _selftest(path: str, cfg: Config) -> int:
@@ -294,6 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands = parser.add_mutually_exclusive_group()
     commands.add_argument("--devices", action="store_true", help="list microphones")
+    commands.add_argument("--doctor", action="store_true", help="print a short setup report")
     commands.add_argument("--warmup", action="store_true", help="load the model and exit")
     commands.add_argument("--selftest", metavar="FILE", help="transcribe a test recording")
     commands.add_argument("--transcribe", action="store_true", help="write one JSON line per file")
@@ -337,6 +345,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.devices:
         return _devices()
+    if args.doctor:
+        return _doctor()
     cfg = Config.load()
     if args.warmup:
         return _warmup(cfg)
