@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Choose Piper or Kokoro and the matching voice in Settings; restart for engine or Kokoro voice changes (#383)
+
 - Add `pauses.py`, which cuts a long recording into parts at pauses; dictation does not use it yet (#196)
 - Add optional local Kokoro ONNX (`kokoro-onnx`) read-aloud and `--speak` WAV export engine, selected at startup via `tts_engine` (#111)
 - Add a Scoop manifest (`scoop/whisperkey.json`) that installs the released Windows wheel into a private Python 3.12 virtual environment with `whisperkey` and `whisperkey-silent` shims (#110)

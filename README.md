@@ -267,9 +267,14 @@ them, so nothing else is swallowed.
 **Kokoro (optional).** To use local 24 kHz [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx)
 voices instead of Piper, install the `kokoro` extra (`pip install "whisperkey-win[kokoro]"`
 or `uv pip install --python .venv/Scripts/python.exe kokoro-onnx`), place local
-`kokoro-v1.0.onnx` and `voices-v1.0.bin` files in `voices/`, and set
-`tts_engine` in `config.json` (selected at startup; the live voice picker in
-Settings stays for Piper voices):
+`kokoro-v1.0.onnx` and `voices-v1.0.bin` files in `voices/`. In Settings under
+Read aloud, choose Engine `kokoro` and a Voice from the local voice pack. Save
+and restart WhisperKey to use the new engine or Kokoro voice. Piper voice
+changes still apply without restarting when Piper is running. Settings shows
+missing Kokoro files or dependencies. Kokoro playback is capped at 2.0x without
+changing the saved Piper speed.
+
+For custom file paths or a manual language override, edit `config.json`:
 
 ```json
 "tts_engine": "kokoro",
