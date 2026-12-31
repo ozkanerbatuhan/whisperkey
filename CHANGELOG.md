@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Skip Hugo shortcode tags and standalone table of contents markers when reading aloud (#410)
 - Split read-aloud sentences and subtitle cues at Arabic question marks, Urdu full stops, and single or double danda marks (#408)
 - Read wrapped paragraphs, list items and quotes without pausing at soft line breaks (#404)
+- Do not read Obsidian block ids, inline footnotes, or block ids in `[[...]]` links, and read `[[Note#Heading]]` as note and heading names (#407)
 - Keep common abbreviations and in-sentence citations together when reading aloud (#368)
 - Reject typing, editing, window and paste shortcuts in every global shortcut field in Settings (#365).
 - Warn and fall back to Ctrl when `copy_modifier` names an unknown key. An empty value still disables copy-only mode (#369).
