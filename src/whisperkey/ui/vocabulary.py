@@ -12,26 +12,27 @@ FIELD = dict(bg=T.WELL, fg=T.INK, insertbackground=T.INK, relief="flat",
 
 class Vocabulary(tk.Frame):
     def __init__(self, parent, cfg):
-        super().__init__(parent, bg=T.SHELL, padx=8, pady=8)
+        self.px = px = T.Pixels(parent)
+        super().__init__(parent, bg=T.SHELL, padx=px(8), pady=px(8))
         tk.Label(self, text="Initial prompt", bg=T.SHELL, fg=T.INK,
                  font=T.FONT_UI_SEMI).pack(anchor="w")
         tk.Label(self, text="Give Whisper examples of names or technical terms.",
                  bg=T.SHELL, fg=T.INK_DIM, font=T.FONT_UI).pack(anchor="w")
         self.prompt = tk.Text(self, width=36, height=5, wrap="word", undo=True, **FIELD)
         self.prompt.insert("1.0", cfg.initial_prompt)
-        self.prompt.pack(fill="x", pady=(6, 16))
+        self.prompt.pack(fill="x", pady=(px(6), px(16)))
 
         tk.Label(self, text="Word replacements", bg=T.SHELL, fg=T.INK,
                  font=T.FONT_UI_SEMI).pack(anchor="w")
         header = tk.Frame(self, bg=T.SHELL)
-        header.pack(fill="x", padx=(0, 50), pady=(6, 0))
+        header.pack(fill="x", padx=(0, px(50)), pady=(px(6), 0))
         for label in ("Heard", "Written"):
             tk.Label(header, text=label, width=1, anchor="w", bg=T.SHELL,
                      fg=T.INK_DIM, font=T.FONT_UI).pack(side="left", fill="x", expand=True)
         tk.Button(self, text="+ Add replacement", command=self._add, bg=T.WELL, fg=T.AMBER,
-                  relief="flat", font=T.FONT_UI_SEMI).pack(side="bottom", anchor="w", pady=6)
+                  relief="flat", font=T.FONT_UI_SEMI).pack(side="bottom", anchor="w", pady=px(6))
 
-        self.canvas = tk.Canvas(self, width=1, height=160, bg=T.SHELL, highlightthickness=0)
+        self.canvas = tk.Canvas(self, width=1, height=px(160), bg=T.SHELL, highlightthickness=0)
         scroll = ttk.Scrollbar(self, command=self.canvas.yview, style="d.Vertical.TScrollbar")
         scroll.pack(side="right", fill="y")
         self.canvas.configure(yscrollcommand=scroll.set)
@@ -47,12 +48,12 @@ class Vocabulary(tk.Frame):
 
     def _row(self, heard, written):
         row = tk.Frame(self.body, bg=T.SHELL)
-        row.pack(fill="x", pady=3)
+        row.pack(fill="x", pady=self.px(3))
         fields = []
         for value in (heard, written):
             entry = tk.Entry(row, width=1, **FIELD)
             entry.insert(0, value)
-            entry.pack(side="left", fill="x", expand=True, padx=(0, 5))
+            entry.pack(side="left", fill="x", expand=True, padx=(0, self.px(5)))
             fields.append(entry)
         self.rows.append(fields)
 

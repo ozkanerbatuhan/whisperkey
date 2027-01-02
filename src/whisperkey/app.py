@@ -238,7 +238,9 @@ class App:
 
     def _release(self, now: float) -> None:
         with self._recording_lock:
-            self._key_limit_reached = False
+            if self._key_limit_reached:
+                self._key_limit_reached = False
+                return
             action = self.machine.key_up(now)
             if action is Action.STOP:
                 self._stop()
@@ -512,16 +514,22 @@ class App:
             self._recording_lock.release()
 
     def _tick_voice_locked(self) -> None:
-        # Key recordings have a limit even when the voice listener is disabled.
-        if (
-            self.recorder.active
-            and not self._voice_dictation
-            and self.cfg.max_duration > 0
-            and time.monotonic() - self.recorder.started_at >= self.cfg.max_duration
-        ):
-            self._key_limit_reached = self.machine.mode is Mode.HOLD
-            self.machine.voice_stop()
-            self._stop(at_limit=True)
+        # Check both kinds of dictation before the listener's silence timeouts.
+        rec = self.recorder
+        if rec.active:
+            now = time.monotonic()
+            # Some devices take a moment to deliver the first block after opening.
+            mic_lost = not rec.receiving and now - max(rec.started_at, rec.last_block_at) >= 1.5
+            at_limit = (
+                not self._voice_dictation
+                and self.cfg.max_duration > 0
+                and now - rec.started_at >= self.cfg.max_duration
+            )
+            if mic_lost or at_limit:
+                if self.machine.mode is Mode.HOLD:
+                    self._key_limit_reached = True
+                self.machine.voice_stop()
+                self._stop(at_limit=at_limit, mic_lost=mic_lost)
         ls = self.listener
         if ls is None:
             # Disabling voice commands removes the speech signal needed by dictation.
@@ -581,6 +589,7 @@ class App:
             self._copy_only = self._translate = False
             self._fail(f"microphone did not open: {exc}")
             return
+        self._mic_warning_until = 0.0
         if voice:
             self._voice_started = self.recorder.started_at
             if self.listener is not None:
@@ -591,7 +600,8 @@ class App:
         self._beep("start")
         self._show_recording(self._recording_label())
 
-    def _stop(self, *, at_limit: bool = False, spoken_stop: bool = False) -> None:
+    def _stop(self, *, at_limit: bool = False, spoken_stop: bool = False,
+              mic_lost: bool = False) -> None:
         samplerate = self.recorder.samplerate
         audio = self.recorder.stop()
         self._sync_recorder()
@@ -603,15 +613,19 @@ class App:
             self._voice_ended = time.monotonic()
             self._send_pending = False
             self._typed_pid = None
-        self._beep("stop")
-        # A configured time limit should submit even a short recording; a manual
-        # stop still filters accidental taps, and empty audio is never submitted.
-        if audio is None or len(audio) == 0 or (
-            not at_limit and len(audio) / samplerate < self.cfg.min_duration
-        ):
-            self._hide()
-            return
-        self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
+        empty = audio is None or len(audio) == 0
+        if mic_lost:
+            self._mic_warning_until = time.monotonic() + 2.5
+            self._fail("mic stopped - no audio" if empty else "mic stopped - ending missing")
+            if empty:
+                return
+        else:
+            self._beep("stop")
+            # Only a manual stop filters out short, accidental taps.
+            if empty or (not at_limit and len(audio) / samplerate < self.cfg.min_duration):
+                self._hide()
+                return
+            self._show("time limit, sending" if at_limit else "transcribing", T.AMBER, busy=True)
         self._job_waiting = True
         if translate:
             audio = _TranslationRequest(audio)
@@ -626,6 +640,7 @@ class App:
     # ---------------------------------------------------------------- worker
 
     _job_waiting = False    # a dictation waits for the engine
+    _mic_warning_until = 0.0  # a fast transcription must not replace the warning immediately
 
     def _engine_state(self, kind: str, message: str) -> None:
         # The engine starts together with the recording, so these arrive while
@@ -633,6 +648,8 @@ class App:
         if self.recorder.active:
             return
         if kind in ("downloading", "loading"):
+            if time.monotonic() < self._mic_warning_until:
+                return
             if self._job_waiting:
                 self._show(message, T.AMBER, busy=True)
             elif kind == "downloading":
@@ -693,7 +710,8 @@ class App:
             if not result.text:
                 _log(f"[whisperkey] no speech found ({result.audio_sec:.1f} s of silence)")
                 self._drop_failed()
-                self._show("no speech", T.FAIL, 1800)
+                if time.monotonic() >= self._mic_warning_until:
+                    self._show("no speech", T.FAIL, 1800)
                 continue
 
             # The recording survived. A newer dictation replaces a failed one,
@@ -719,11 +737,11 @@ class App:
                 self._fail(f"delivery failed: {exc}")
                 continue
             label = label or self._preview(result.text)
-            if ok:
+            if not ok:
+                self._fail(label)
+            elif time.monotonic() >= self._mic_warning_until:
                 self._beep("done")
                 self._show(label, T.DONE, 1100)
-            else:
-                self._fail(label)
 
     SEND_GRACE = 15.0   # s after a spoken dictation in which "send" still applies
 

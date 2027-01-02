@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `--doctor`, a short setup report for bug reports that does not load or download models or print private settings (#412)
 - Choose Piper or Kokoro and the matching voice in Settings; restart for engine or Kokoro voice changes (#383)
-
 - Add `pauses.py`, which cuts a long recording into parts at pauses; dictation does not use it yet (#196)
 - Add optional local Kokoro ONNX (`kokoro-onnx`) read-aloud and `--speak` WAV export engine, selected at startup via `tts_engine` (#111)
 - Add a Scoop manifest (`scoop/whisperkey.json`) that installs the released Windows wheel into a private Python 3.12 virtual environment with `whisperkey` and `whisperkey-silent` shims (#110)
@@ -64,8 +64,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Skip complete HTML script and style blocks when reading aloud, including blocks spanning paragraphs (#405)
 - Skip Hugo shortcode tags and standalone table of contents markers when reading aloud (#410)
 - Split read-aloud sentences and subtitle cues at Arabic question marks, Urdu full stops, and single or double danda marks (#408)
+- Read wrapped paragraphs, list items and quotes without pausing at soft line breaks (#404)
+- Do not read Obsidian block ids, inline footnotes, or block ids in `[[...]]` links, and read `[[Note#Heading]]` as note and heading names (#407)
+- Warn when the microphone stops during dictation and transcribe the audio captured so far (#378)
 - Keep common abbreviations and in-sentence citations together when reading aloud (#368)
 - Reject typing, editing, window and paste shortcuts in every global shortcut field in Settings (#365).
 - Warn and fall back to Ctrl when `copy_modifier` names an unknown key. An empty value still disables copy-only mode (#369).
@@ -122,6 +126,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Skip multi-paragraph HTML and Obsidian comments before splitting read-aloud chapters (#314)
 - Report stream errors when resuming or replaying read-aloud text instead of getting stuck (#250)
 - Refresh the recognizer when voice phrases change while idle (#244)
+- Reopen a stalled voice-command microphone and report a persistent failure (#379)
 - Keep dictation tails unless a spoken command stopped recording (#243)
 - Show the configured silence and the real dictation target in the voice commands dialog (#246)
 - Check the language code of `--transcribe` before loading the model, and accept uppercase codes (#251)

@@ -446,6 +446,7 @@ using the CPU until the app is restarted.
 ```
 whisperkey.bat                    run with a console
 whisperkey.bat --devices          list microphones
+whisperkey.bat --doctor           short setup report for a bug report
 whisperkey.bat --warmup           download and load the model
 whisperkey.bat --selftest a.wav   transcribe a file (no GUI, no microphone)
 transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
@@ -453,6 +454,14 @@ transcribe.bat a.wav b.wav        transcribe files for another program: one JSON
 whisperkey.bat --speak notes.md --output notes.wav
                                   render text or markdown to a WAV file
 ```
+
+`python -m whisperkey --doctor` prints a short report to paste into a bug report:
+whisperkey, Python and Windows versions, the data folder, whether `config.json` was
+read without warnings, the configured Whisper model and whether it is downloaded,
+GPU availability, microphones and the selected one, and the read-aloud and
+voice-command files. It does not load or download any model, leaves out private
+settings (`initial_prompt`, `replacements`, dictated text) and shows the user folder
+as `~`. It works while whisperkey is already running in the tray.
 
 Running `whisperkey.bat` with arguments (such as `--speak notes.md --output notes.wav`
 or `--selftest a.wav`) keeps your current working directory so relative paths resolve

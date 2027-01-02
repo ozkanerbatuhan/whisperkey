@@ -10,8 +10,14 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from whisperkey.config import Config, clamp_tts_speed
-from whisperkey.kokoro import kokoro_voice_choices, kokoro_voice_language
+SRC = Path(__file__).resolve().parents[1] / "src"
+sys.path.insert(0, str(SRC))
+
+from whisperkey.config import Config, clamp_tts_speed  # noqa: E402
+from whisperkey.kokoro import (  # noqa: E402
+    kokoro_voice_choices,
+    kokoro_voice_language,
+)
 
 
 class KokoroSettingsTests(unittest.TestCase):
@@ -80,7 +86,7 @@ class SettingsSelectionTests(unittest.TestCase):
         })
         modules.start()
         self.addCleanup(modules.stop)
-        source = Path(__file__).resolve().parents[1] / "src" / "whisperkey" / "ui"
+        source = SRC / "whisperkey" / "ui"
         for name in ("vocabulary", "settings"):
             spec = importlib.util.spec_from_file_location(f"whisperkey.ui.{name}",
                                                           source / f"{name}.py")

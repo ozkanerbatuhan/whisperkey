@@ -437,11 +437,45 @@ def test_reference_definitions_do_not_become_chapters():
     assert chapters(raw) == [("See the manual.", "See the manual.")]
 
 
+def test_reading_wrapped_paragraphs_follows_the_sentences():
+    raw = (
+        "The meeting was moved to Friday because\r\n"
+        "the room is not free on Thursday. Please\r\n"
+        "tell the others."
+    )
+    expected = [
+        "The meeting was moved to Friday because the room is not free on Thursday.",
+        "Please tell the others.",
+    ]
+    assert sentences(clean(raw)) == expected
+    assert [s for _, body in chapters(raw) for s in sentences(body)] == expected
+
+
+@pytest.mark.parametrize(("raw", "spoken"), [
+    ("- a wrapped\n  item\n- next\n- last", "a wrapped item\nnext\nlast"),
+    ("1. first\n   item\n   - nested\n2. last", "first item\nnested\nlast"),
+    ("> an example\n> with a wrap\noutside", "an example with a wrap\noutside"),
+    ("## Heading\nfirst\nparagraph\n\nnext", "Heading\nfirst paragraph\n\nnext"),
+    ("Intro\nHeading\n===\nfirst\nparagraph", "Intro\nHeading\nfirst paragraph"),
+    ("First\nparagraph\n[TOC]\nNext\nparagraph", "First paragraph\nNext paragraph"),
+    ("First\nparagraph\n[[_TOC_]]\nNext\nparagraph", "First paragraph\nNext paragraph"),
+    ("今天天气\n很好。", "今天天气很好。"),
+    ("你好，\n世界。", "你好，世界。"),
+    ("明日は\n晴れです。", "明日は晴れです。"),
+])
+def test_clean_joins_only_soft_breaks(raw, spoken):
+    assert clean(raw) == spoken
+
+
+def test_wrapped_text_keeps_explicit_breaks():
+    assert sentences(clean("one  \ntwo\\\nthree<br>four")) == ["one", "two", "three", "four"]
+
+
 def test_clean_drops_indented_code_blocks():
     assert clean("text\n\n    x = 1\n    y = 2\n\nafter") == "text\n\nafter"
     assert clean("\tx = 1\n\nafter") == "after"
     # A list continuation is indented but not preceded by a blank line.
-    assert clean("- item\n    more text") == "item\n more text"
+    assert clean("- item\n    more text") == "item more text"
 
 
 def test_clean_keeps_list_continuations_and_nested_lists_after_blank_lines():
@@ -1389,3 +1423,108 @@ def test_chapters_heading_attributes():
     assert reading.chapters("## Install {#install}\n\nRun setup.") == [
         ("Install", "Run setup.")
     ]
+
+def test_obsidian_block_ids_heading_links_and_inline_footnotes_are_not_read():
+    assert clean("The deadline is Friday. ^deadline") == "The deadline is Friday."
+    assert clean("^deadline\n\nAfter.") == "After."
+    assert clean("See [[Notes#Budget]] and [[#Budget]].") == "See Notes, Budget and Budget."
+    assert clean("See [[Notes^abc]].") == "See Notes."
+    assert clean("See [[Notes#Budget^abc]].") == "See Notes, Budget."
+    assert clean("See [[Notes#Budget|the plan]].") == "See the plan."
+    assert clean("It grew.^[Source: annual report.] Then it fell.") == "It grew. Then it fell."
+    assert clean("It grew.^[See [the report](https://example.com).] Then.") == "It grew. Then."
+    assert clean("x^2 and a^2 + b^2") == "x^2 and a^2 + b^2"
+    assert clean("A ^ in the middle ^abc") == "A ^ in the middle"
+
+
+@pytest.mark.parametrize(("start", "end"), [
+    ("<script>", "</script>"),
+    ('<ScRiPt type="module">', "</SCRIPT>"),
+    ('<STYLE media="screen">', "</style>"),
+])
+def test_read_aloud_skips_script_and_style_blocks(start, end):
+    inline = f"Before{start}hidden{end}after."
+    assert clean(inline) == "Before after."
+    assert chapters(inline) == [("Before after.", "Before after.")]
+    block = f"{start}\nlet x = 1;\n\n## Hidden\n\np {{ color: red }}\n{end}"
+    raw = f"Before.\n\n{block}\n\nAfter."
+    assert clean(raw).split() == ["Before.", "After."]
+    assert chapters(raw) == [("Before.", "Before."), ("After.", "After.")]
+
+
+@pytest.mark.parametrize("tag", ["script", "style"])
+def test_read_aloud_keeps_code_examples_and_text_after_unclosed_tags(tag):
+    example = f"Use `<{tag}>` and `</{tag}>`."
+    spoken = example.replace("`", "")
+    assert clean(example) == spoken
+    assert chapters(example) == [(spoken, spoken)]
+    raw = f"Before.\n\n<{tag}>Still here.\n\nAfter."
+    assert clean(raw).split() == ["Before.", "Still", "here.", "After."]
+    assert [body for _, body in chapters(raw)] == ["Before.", "Still here.", "After."]
+
+
+def test_read_aloud_ignores_closing_tag_in_code():
+    raw = "Before.\n\n<script>Still here.\n\nType `</script>` here."
+    assert clean(raw).split() == ["Before.", "Still", "here.", "Type", "</script>", "here."]
+    assert [body for _, body in chapters(raw)] == ["Before.", "Still here.", "Type </script> here."]
+
+
+def test_read_aloud_skips_script_with_quoted_angle_and_indented_closer():
+    raw = "Before.\n\n<script data-test='x < y'>hidden()\n\n    </script>\n\nAfter."
+    assert clean(raw).split() == ["Before.", "After."]
+    assert chapters(raw) == [("Before.", "Before."), ("After.", "After.")]
+
+
+def test_many_unclosed_script_tags_keep_the_text():
+    raw = "<script>" * 10000 + "Keep this.</p>"
+    start = time.perf_counter()
+    assert clean(raw) == "Keep this."
+    assert chapters(raw) == [("Keep this.", "Keep this.")]
+    assert time.perf_counter() - start < 1
+
+
+def test_read_aloud_skips_script_containing_style_markup():
+    raw = 'Before. <script>const css = "<style>body{}</style>"; alert(2);</script> After.'
+    assert clean(raw) == "Before. After."
+    assert chapters(raw) == [("Before. After.", "Before. After.")]
+
+
+def test_opening_script_tag_in_comment_does_not_hide_prose():
+    raw = "Before. %% <script> %% Keep this. <script>skip()</script> After."
+    assert clean(raw) == "Before. Keep this. After."
+    assert [body for _, body in chapters(raw)] == ["Before. Keep this. After."]
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_indented_script_example_does_not_hide_later_paragraphs(newline):
+    raw = "Before.\n\n    <script>\n\nKeep this.\n\n<script>hidden()</script>"
+    raw = raw.replace("\n", newline)
+    assert clean(raw).split() == ["Before.", "Keep", "this."]
+    assert [body for _, body in chapters(raw)] == ["Before.", "Keep this."]
+
+
+@pytest.mark.parametrize("raw", [
+    "<style>1</style> <script>2</script> Keep me.",
+    "  <script>hidden()</script> Keep me.",
+    '    const example = "<script>";\n\nKeep me.\n\n<script>skip()</script>',
+])
+def test_script_removal_preserves_nearby_prose(raw):
+    assert clean(raw) == "Keep me."
+    assert chapters(raw) == [("Keep me.", "Keep me.")]
+
+
+def test_script_in_list_continuation_is_not_read_aloud():
+    raw = "- Item\n\n    <script>skip()</script>\n\n  Keep me."
+    assert clean(raw).split() == ["Item", "Keep", "me."]
+    assert [body for _, body in chapters(raw)] == ["Item", "Keep me."]
+
+
+def test_indented_html_example_does_not_change_the_following_heading():
+    raw = "Before.\n\n    <script>skip()</script>\n\n# Heading\n\nAfter."
+    assert chapters(raw) == [("Before.", "Before."), ("Heading", "After.")]
+
+
+def test_closing_tag_inside_indented_string_does_not_hide_prose():
+    raw = '<script>Keep this.\n\n    const example = "</script>";\n\nAfter.'
+    assert clean(raw).split() == ["Keep", "this.", "After."]
+    assert [body for _, body in chapters(raw)] == ["Keep this.", "After."]
