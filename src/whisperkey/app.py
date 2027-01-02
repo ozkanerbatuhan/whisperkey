@@ -94,6 +94,7 @@ class App:
         self.tray = Tray(self)
         # the voice itself loads lazily (warm()), so an unused speaker costs nothing
         self._tts_engine = cfg.tts_engine
+        self._tts_kokoro_selection = (cfg.tts_kokoro_voice, cfg.tts_kokoro_lang)
         voice_path, loader = self._tts_loader(cfg)
         self.speaker = Speaker(voice_path, cfg.tts_source, cfg.tts_speed,
                                on_error=lambda msg: self._ui(self._show, msg, T.FAIL, 3000),
@@ -973,6 +974,13 @@ class App:
         self.cfg.save()
         if self._settings is not None:
             self._settings.vars["tts_voice"].set(self.cfg.tts_voice)
+
+    def tts_restart_required(self) -> bool:
+        return (
+            self.cfg.tts_engine != self._tts_engine
+            or (self._tts_engine == "kokoro" and self._tts_kokoro_selection
+                != (self.cfg.tts_kokoro_voice, self.cfg.tts_kokoro_lang))
+        )
 
     def apply_settings(self, reload_model: bool, rebind: bool) -> None:
         self.machine.tap_threshold = self.cfg.tap_threshold

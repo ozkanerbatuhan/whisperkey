@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import tkinter as tk
 from dataclasses import replace
+from pathlib import Path
 from tkinter import ttk
 
 from .. import commands
 from ..audio import list_devices
 from ..config import (
     COMPUTE,
+    DATA_DIR,
     DEVICES,
+    KOKORO_SPEED_MAX,
     LANGUAGE_CHOICES,
+    TTS_ENGINES,
     TTS_SPEED_MAX,
     TTS_SPEED_MIN,
     check_number,
     list_voices,
 )
 from ..hotkeys import check_hotkey, conflicts, pretty
+from ..kokoro import kokoro_voice_choices, kokoro_voice_language
 from ..platform import dark_titlebar, foreground_area
 from ..startup import enabled as starts_with_windows
 from . import theme as T
@@ -216,7 +221,7 @@ class SettingsWindow:
                  font=T.FONT_UI, anchor="w").grid(
             row=self.row, column=0, sticky="w", pady=self.px(2), padx=(0, self.px(16)))
 
-    def _combo(self, key: str, text: str, values: list[str], value: str) -> None:
+    def _combo(self, key: str, text: str, values: list[str], value: str) -> ttk.Combobox:
         self._label(text)
         var = tk.StringVar(value=value)
         self.vars[key] = var
@@ -226,6 +231,7 @@ class SettingsWindow:
         # Scroll the form before the class binding can change a closed selection.
         combo.bind("<MouseWheel>", self._wheel)
         self.row += 1
+        return combo
 
     def _entry(self, key: str, text: str, value: str, width: int = 26) -> None:
         self._label(text)
@@ -328,12 +334,17 @@ class SettingsWindow:
         self._keyfield("tts_key", "Read / pause (Backspace = off)", cfg.tts_key, True)
         self._keyfield("tts_prev_key", "Previous chapter", cfg.tts_prev_key, True)
         self._keyfield("tts_next_key", "Next chapter", cfg.tts_next_key, True)
-        voices = list_voices()
-        if cfg.tts_voice and cfg.tts_voice not in voices:
-            voices.append(cfg.tts_voice)
-        self._combo("tts_voice", "Voice", voices, cfg.tts_voice)
-        self._entry("tts_speed", f"Speed ({TTS_SPEED_MIN:g}-{TTS_SPEED_MAX:g})",
-                    cfg.tts_speed, 10)
+        engine = self._combo("tts_engine", "Engine", TTS_ENGINES, cfg.tts_engine)
+        self._tts_voice = self._combo("tts_voice", "Voice", [], cfg.tts_voice)
+        self.vars["tts_kokoro_voice"] = tk.StringVar(value=cfg.tts_kokoro_voice)
+        self._tts_note = tk.Label(self.body, bg=T.SHELL, fg=T.INK_DIM, font=T.FONT_UI,
+                                  wraplength=self.px(350), justify="left", anchor="w")
+        self._tts_note.grid(row=self.row, column=0, columnspan=2, sticky="w", pady=self.px(2))
+        self.row += 1
+        self._entry("tts_speed", "Speed", cfg.tts_speed, 10)
+        engine.bind("<<ComboboxSelected>>", self._tts_engine_changed)
+        self._tts_voice.bind("<<ComboboxSelected>>", self._tts_engine_changed)
+        self._tts_engine_changed()
         self._entry("tts_source", "File to read", cfg.tts_source)
 
         self._section("Voice commands")
@@ -411,6 +422,36 @@ class SettingsWindow:
         self.app.sounds.set_volume(self.vars["sound_volume"].get() / 100)
         self.app.sounds.preview("done")
 
+    def _kokoro_choices(self) -> tuple[list[str], str]:
+        return kokoro_voice_choices(
+            DATA_DIR / Path(self.cfg.tts_kokoro_model).expanduser(),
+            DATA_DIR / Path(self.cfg.tts_kokoro_voices).expanduser(),
+        )
+
+    def _tts_engine_changed(self, event=None) -> None:
+        engine = self.vars["tts_engine"].get()
+        if engine == "kokoro":
+            key = "tts_kokoro_voice"
+            voices, problem = self._kokoro_choices()
+            maximum = KOKORO_SPEED_MAX
+        else:
+            key = "tts_voice"
+            voices, problem = list_voices(), ""
+            maximum = TTS_SPEED_MAX
+        selected = self.vars[key].get()
+        if selected and selected not in voices:
+            if engine == "kokoro" and not problem:
+                problem = "selected voice not in pack"
+            voices.append(selected)
+        self._tts_voice.configure(textvariable=self.vars[key], values=voices)
+        note = f"Speed {TTS_SPEED_MIN:g}-{maximum:g}x in use."
+        if engine == "kokoro":
+            note += " Higher saved speeds are capped during reading."
+        note += " Engine and Kokoro voice changes need a restart."
+        if problem:
+            note = f"Kokoro unavailable: {problem}. " + note
+        self._tts_note.configure(text=note)
+
     # -- saving
 
     def save(self) -> None:
@@ -481,6 +522,18 @@ class SettingsWindow:
                 self.note.configure(text=problem, fg=T.FAIL)
                 return
 
+        tts_engine = self.vars["tts_engine"].get()
+        kokoro_voice = self.vars["tts_kokoro_voice"].get()
+        if tts_engine == "kokoro":
+            # Do not block unrelated settings for an existing, unavailable configuration.
+            if cfg.tts_engine != tts_engine or cfg.tts_kokoro_voice != kokoro_voice:
+                voices, problem = self._kokoro_choices()
+                if problem or kokoro_voice not in voices:
+                    self.note.configure(
+                        text=f"Kokoro unavailable: {problem or 'voice not in pack'}", fg=T.FAIL,
+                    )
+                    return
+
         mic = self.vars["input_device"].get()
         cfg.input_device = "" if mic == DEFAULT_MIC else mic
         for key in ("model", "device", "compute_type", "language", "paste_keys"):
@@ -491,9 +544,15 @@ class SettingsWindow:
         for key in ("keep_warm", "restore_clipboard", "overlay", "beep", "voice",
                     "spoken_punctuation"):
             setattr(cfg, key, bool(self.vars[key].get()))
-        tts_voice = self.vars["tts_voice"].get()
-        if tts_voice:
-            cfg.tts_voice = tts_voice
+        cfg.tts_engine = tts_engine
+        if tts_engine == "kokoro":
+            if kokoro_voice != cfg.tts_kokoro_voice:
+                cfg.tts_kokoro_lang = kokoro_voice_language(kokoro_voice, cfg.tts_kokoro_lang)
+            cfg.tts_kokoro_voice = kokoro_voice
+        else:
+            tts_voice = self.vars["tts_voice"].get()
+            if tts_voice:
+                cfg.tts_voice = tts_voice
         cfg.tts_source = self.vars["tts_source"].get().strip() or cfg.tts_source
         cfg.voice_target = self.vars["voice_target"].get().strip()
         cfg.voice_name = voice_name
@@ -521,7 +580,9 @@ class SettingsWindow:
                 fg=T.FAIL,
             )
             return
-        self.note.configure(text="Saved", fg=T.DONE)
+        message = ("Saved - restart for engine/voice change"
+                   if self.app.tts_restart_required() else "Saved")
+        self.note.configure(text=message, fg=T.DONE)
 
     def close(self) -> None:
         if self._capturing is not None:

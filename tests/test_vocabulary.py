@@ -38,6 +38,7 @@ def window(monkeypatch):
     win.cfg = Config()
     win.cfg.save = Mock()
     win.app, win.note, win.tabs = Mock(), Mock(), Mock()
+    win.app.tts_restart_required.return_value = False
     win.keyfields = {}
     win.vars = {k: field(str(v) if type(v) in (int, float) else v)
                 for k, v in vars(win.cfg).items()}
